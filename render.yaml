@@ -1,0 +1,20 @@
+# Render reads this file to set up the service. The two values marked `sync: false` are asked
+# for during setup and are never stored in this file.
+services:
+  - type: web
+    name: stockroom
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: FILE_STORE
+        value: mongodb
+      - key: MONGODB_URI
+        sync: false
+      - key: SIGNUP_CODE
+        sync: false

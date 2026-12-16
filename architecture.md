@@ -1,0 +1,73 @@
+# Architecture
+
+One Node.js process serves the React app and the API.
+
+```
+Browser                              Server                          Storage
+React, Vite                          Express, tRPC
+Tesseract.js, PDF.js, ZXing  ----->  router.ts   checks input
+                                     services/   rules and queries -> MongoDB (official driver)
+                                     services/files.ts ------------> private folder or MongoDB
+```
+
+| Folder | Contents |
+| --- | --- |
+| `shared/` | Pure functions: invoice and label reading, quantities, dates, balances |
+| `server/` | API, sign-in, rules, MongoDB access, file storage |
+| `client/` | Screens and the in-browser OCR |
+| `tests/` | `unit` for `shared/`, `integration` for the API on a real MongoDB |
+
+## Where this version came from
+
+It was built new from the project brief, because the earlier repository wasn't available. So:
+
+- There is no relational database. Accounts, which the brief left to the existing platform, are stored in MongoDB here.
+- The earlier prototype's data in `localStorage` and IndexedDB is not imported and not touched. An importer needs that prototype's code or an export, to know its format.
+- Barcodes use `zxing-wasm`, the C++ build of ZXing. The JavaScript port missed a clear Code 128 label in testing unless it was tightly cropped.
+
+## Collections
+
+| Collection | Holds | Key indexes |
+| --- | --- | --- |
+| `teams`, `users` | Workspaces and people. Passwords are hashed with scrypt | unique invite code, unique email |
+| `sessions` | SHA-256 of each cookie token | expires automatically |
+| `files` | File details, fingerprint and private storage key | team + fingerprint |
+| `invoices` | Header, embedded lines, OCR suggestion, history | one confirmed copy per supplier and number |
+| `receivingBatches` | Deliveries and their invoice link | team + invoice |
+| `receivingPhotos` | Photo details and the editable label values | team + batch, team + fingerprint, one sample per team |
+| `receipts` | Confirmed and undone receipts | **one active receipt per photo** |
+
+Quantities are numbers with a `unit` field that is always `units`. Lines saved by the first version can hold
+another unit: they can't be received against until someone reopens the invoice and enters the quantity in units. Invoice dates are `YYYY-MM-DD` text, since they are
+calendar days. Events are stored as UTC times.
+
+## Decisions
+
+**Lines are embedded in the invoice.** Header and lines save in one atomic write, with no need for
+transactions. Each line keeps a permanent ID that receipts point to. A line with receipts can't be
+removed.
+
+**Balances are never stored.** They are summed from confirmed receipts on each read, so they can't drift.
+
+**Confirming is idempotent in the database.** A unique index allows one active receipt per photo, so
+double taps, retries and two people confirming at once still produce one receipt.
+
+**Edits can't silently overwrite each other.** Each invoice save carries the version it started from,
+and an outdated one is refused.
+
+**Teams are the privacy boundary.** Services take the signed-in person and filter on their team.
+Another team's record looks the same as one that doesn't exist.
+
+**File contents can live on disk or in MongoDB** (`FILE_STORE`). Disk is the default. GridFS is for hosts
+that wipe their disk on restart. Switching does not move existing files. Either way they are served only
+through the signed-in, team-checked route.
+
+**Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
+teammates join with their invite code.
+
+## Known limits
+
+- The limits on wrong passwords and codes are kept in memory, so they are per server process.
+- There is no password reset by email, because no mail service is set up.
+- OCR can misread characters such as B/8 and O/0. Look-alike product codes trigger a warning, but the review step is the real safeguard.
+- Files whose upload finished but were never attached to a record are not cleaned up.

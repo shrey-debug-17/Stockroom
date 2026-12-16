@@ -1,0 +1,15 @@
+{
+  "name": "Stockroom",
+  "short_name": "Stockroom",
+  "description": "Check what arrived against what was ordered.",
+  "start_url": "/invoices",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eceff3",
+  "theme_color": "#1a4fa3",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

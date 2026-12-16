@@ -1,0 +1,53 @@
+import type { Worker } from "tesseract.js";
+
+/** Tesseract page modes used here. */
+export const MODE = { auto: "3", block: "6", sparse: "11" } as const;
+
+export interface OcrLine {
+  text: string;
+  /** Vertical position as a fraction of the image height. */
+  top: number;
+  bottom: number;
+}
+
+let worker: Promise<Worker> | null = null;
+let queue: Promise<unknown> = Promise.resolve();
+
+async function start(): Promise<Worker> {
+  const { createWorker, OEM } = await import("tesseract.js");
+  return createWorker("eng", OEM.LSTM_ONLY, {
+    workerPath: "/ocr/worker.min.js",
+    corePath: "/ocr/core",
+    langPath: "/ocr/lang",
+    workerBlobURL: false,
+  });
+}
+
+/** One worker, one job at a time: phones run out of memory with more. */
+export function recognise(
+  image: HTMLCanvasElement,
+  mode: (typeof MODE)[keyof typeof MODE],
+  whitelist = "",
+): Promise<{ text: string; lines: OcrLine[] }> {
+  const job = queue.then(async () => {
+    worker ??= start().catch((error: unknown) => {
+      worker = null;
+      throw error;
+    });
+    const w = await worker;
+    await w.setParameters({
+      tessedit_pageseg_mode: mode as never,
+      tessedit_char_whitelist: whitelist,
+      preserve_interword_spaces: "1",
+      user_defined_dpi: "300",
+    });
+    const { data } = await w.recognize(image, {}, { text: true, blocks: true });
+    const lines = (data.blocks ?? [])
+      .flatMap((b) => b.paragraphs)
+      .flatMap((p) => p.lines)
+      .map((l) => ({ text: l.text, top: l.bbox.y0 / image.height, bottom: l.bbox.y1 / image.height }));
+    return { text: data.text, lines };
+  });
+  queue = job.catch(() => undefined);
+  return job;
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+storage/
+.data/
+.env
+.env.*
+!.env.example
+*.log
+# Copied from node_modules by `npm run assets`
+client/public/ocr/
+client/public/pdfjs/

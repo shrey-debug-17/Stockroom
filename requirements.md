@@ -1,0 +1,44 @@
+# Requirements
+
+## Invoices
+
+- Add an invoice by photographing it or by choosing a file. Phones open their own camera app, and computers get a live camera window.
+- Accept JPEG, PNG, WebP and PDF, up to 25 MB. Use a PDF's own text where it has any, and OCR its scanned pages.
+- Read photos in four passes: whole page, header, order rows, product codes.
+- Suggest supplier, invoice number, date, product code and ordered quantity. Every value is editable, and a value that can't be read stays empty.
+- Nothing becomes an expected quantity until a person confirms the invoice.
+- The same supplier and invoice number can be confirmed only once. The same file uploaded twice is flagged.
+- Search by invoice number, supplier, product code or description.
+
+Regression case, which must keep passing: supplier `Autonics Automation India Pvt. Ltd.` (also when
+split as `Autonics Aut` / `omation India Pvt. Ltd,`), number `AUTO/26-27/3316`, date `14-12-2026`
+stored as `2026-12-14`, code `B2PB-B1D`, quantity `20` units. GSTIN, CIN, PAN, dates and other
+references are never returned as the invoice number. The original invoice image is not in this project.
+
+## Receiving
+
+- Photos go into a delivery that is linked to an invoice, or left unlinked until the invoice arrives.
+- Suggest product name, code, batch or lot, barcode and printed quantity.
+- The printed quantity is units per box. Units per box x boxes gives a suggested total. All are editable and the sum is shown.
+- With no readable quantity, assume one unit per box and say so on screen.
+- A receipt counts only after a person confirms it against one exact line of a confirmed invoice.
+- Confirming again never counts twice. A receipt can be undone with a reason, and stays in the history.
+- Received, pending and excess are separate figures.
+- Identical photos are flagged. Counting a second copy needs an explicit tick.
+- The sample label (`CSTC-E80LN`, CURRENT TRANSFORMER (CT), Autonics, 10 EA, no batch, no barcode) stays unlinked and can't affect a balance.
+- Counting boxes in receiving photos is requested but not built yet. It is waiting for a decision on which detection approach to use. Until then the receiver enters the number of boxes.
+
+## Units
+
+- Products are always counted in units, on invoices and on receipts. There is no unit to choose.
+- EA, Nos, Pcs and Units all mean units. A quantity printed in anything else, such as "5 Boxes", is never converted. The field stays empty, shows what was printed, and asks for the number of units.
+- The sample label keeps its printed "10 EA".
+
+## Data and privacy
+
+- Records live in MongoDB, reached only from the server. Files live in private storage, never at a public address.
+- Every read and write is limited to the signed-in person's team.
+- Confirming, reopening, removing and undoing record who did it and when.
+- OCR and barcode reading run in the browser. No image or text goes to an outside service.
+- On a public address, starting a new team needs a setup code chosen by whoever runs the app.
+- No secrets or customer data in source control, browser code, logs or tests.

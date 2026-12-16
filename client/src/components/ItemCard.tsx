@@ -1,0 +1,328 @@
+import { Minus, Plus, RotateCw } from "lucide-react";
+import { useState } from "react";
+import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
+import { compareCodes } from "../../../shared/reconcile";
+import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
+import { skipReading, startLabelReading, useReading } from "../readings";
+import { FileView } from "./FileView";
+import { toast } from "./toast";
+import { amount, ConfirmButton, Field, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "./ui";
+
+const lineName = (l: { productCode: string; description: string }) => l.productCode || l.description;
+
+export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
+  const reading = useReading(item.id);
+  const [turns, setTurns] = useState(0);
+  const waiting = item.state === "unread" && item.fileId !== null;
+  const title = item.productCode || item.productName || (waiting ? "New photo" : "New item");
+
+  return (
+    <article className={`item ${item.receipt ? "is-confirmed" : ""}`}>
+      <header className="item-head">
+        <h2 className="code">{title}</h2>
+        {item.receipt ? <span className="tag tag-good">Confirmed</span> : item.sample ? <span className="tag">Sample</span> : <span className="tag tag-check">Not counted yet</span>}
+      </header>
+      <div className={item.fileId ? "item-body" : ""}>
+        {item.fileId && (
+          <div className="item-photo">
+            <FileView fileId={item.fileId} mime="image/jpeg" alt={`Label photo for ${title}`} quarterTurns={turns} />
+            {item.state !== "edited" && !item.receipt && !reading && (
+              <div className="actions">
+                <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
+                  <RotateCw aria-hidden /> Turn
+                </button>
+                <button type="button" className="link" onClick={() => startLabelReading(item.id, item.fileId!, turns)}>
+                  Read again
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="item-detail">
+          {item.sample || item.receipt ? (
+            <Summary item={item} batch={batch} />
+          ) : reading ? (
+            <ReadingStatus
+              reading={reading}
+              onRetry={() => startLabelReading(item.id, item.fileId!, turns)}
+              onSkip={() => void skipReading("label", item.id).catch((e: unknown) => toast(messageOf(e), "error"))}
+            />
+          ) : waiting ? (
+            <div className="actions">
+              <button type="button" className="button button-main" onClick={() => startLabelReading(item.id, item.fileId!, turns)}>
+                Read label
+              </button>
+              <button type="button" className="button" onClick={() => void skipReading("label", item.id).catch((e: unknown) => toast(messageOf(e), "error"))}>
+                Type it in
+              </button>
+            </div>
+          ) : (
+            // A new reading or an undone receipt starts the form again from the stored values.
+            <ItemForm key={`${batch.invoice?.id}/${item.perBoxSource}/${item.productCode}/${item.total}/${item.voided.length}`} item={item} batch={batch} />
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Summary({ item, batch }: { item: Item; batch: Batch }) {
+  const [reason, setReason] = useState("");
+  const undo = trpc.receiving.void.useMutation({
+    onSuccess: async () => {
+      toast("Receipt undone");
+      await refreshAll();
+    },
+  });
+  const line = batch.invoice?.lines.find((l) => l.id === item.invoiceLineId);
+  const facts = [
+    ["Product", item.productName],
+    ["Manufacturer", item.manufacturer],
+    ["Batch or lot", item.batchCode || (item.sample ? "None on the label" : "")],
+    ["Barcode", item.barcode || (item.sample ? "None on the label" : "")],
+    [item.sample ? "Printed quantity" : "Counted", `${amount(item.total, item.unit)}${item.sample ? "" : ` (${show(item.unitsPerBox)} per box, ${amount(item.boxes, "boxes")})`}`],
+    ["Invoice line", line ? lineName(line) : ""],
+  ].filter(([, value]) => value);
+  return (
+    <>
+      <dl className="facts">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {item.receipt && (
+        <>
+          <p className="quiet">
+            Confirmed by {item.receipt.confirmed.name}, {when(item.receipt.confirmed.at)}
+          </p>
+          <ConfirmButton
+            label="Undo receipt"
+            question="Take this quantity back out of the invoice balance?"
+            confirmLabel="Undo receipt"
+            onConfirm={() => undo.mutate({ photoId: item.id, reason: reason || "No reason given" })}
+          >
+            <Field label="Reason" value={reason} onChange={setReason} />
+          </ConfirmButton>
+        </>
+      )}
+      <Voided item={item} />
+    </>
+  );
+}
+
+function Voided({ item }: { item: Item }) {
+  if (item.voided.length === 0) return null;
+  return (
+    <ul className="quiet voided">
+      {item.voided.map((v) => (
+        <li key={v.id}>
+          {amount(v.total, v.unit)} undone by {v.voided!.name}, {when(v.voided!.at)}: {v.voided!.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
+  const lines = batch.invoice?.lines ?? [];
+  const exact = lines.filter((l) => compareCodes(l.productCode, item.productCode) === "exact");
+  const [text, setText] = useState({
+    productCode: item.productCode,
+    productName: item.productName,
+    manufacturer: item.manufacturer,
+    batchCode: item.batchCode,
+    barcode: item.barcode,
+  });
+  const [perBox, setPerBox] = useState(String(item.unitsPerBox));
+  const [source, setSource] = useState<PerBoxSource>(item.perBoxSource);
+  const [boxes, setBoxes] = useState(String(item.boxes));
+  // Null while the total simply follows the calculation.
+  const [ownTotal, setOwnTotal] = useState<string | null>(item.total === suggestTotal(item.unitsPerBox, item.boxes) ? null : String(item.total));
+  const [lineId, setLineId] = useState(item.invoiceLineId ?? (exact.length === 1 ? exact[0]!.id : null));
+  const [acceptDuplicate, setAcceptDuplicate] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const edit = <T,>(setter: (value: T) => void) => (value: T) => {
+    setter(value);
+    setDirty(true);
+    setProblem("");
+  };
+  const set = (key: keyof typeof text) => edit((value: string) => setText((t) => ({ ...t, [key]: value })));
+
+  const perBoxNumber = parseNumber(perBox);
+  const boxesNumber = parseNumber(boxes);
+  const suggested = perBoxNumber !== null && boxesNumber !== null ? suggestTotal(perBoxNumber, boxesNumber) : null;
+  const total = ownTotal === null ? suggested : parseNumber(ownTotal);
+  const line = lines.find((l) => l.id === lineId);
+  const match = line ? compareCodes(line.productCode, text.productCode) : "unknown";
+
+  const payload = () =>
+    perBoxNumber === null || boxesNumber === null || total === null
+      ? null
+      : { photoId: item.id, invoiceLineId: lineId, ...text, unitsPerBox: perBoxNumber, perBoxSource: source, boxes: boxesNumber, total };
+
+  const save = trpc.receiving.saveItem.useMutation({ meta: { inline: true } });
+  const confirm = trpc.receiving.confirm.useMutation({ meta: { inline: true } });
+  const discard = trpc.receiving.discardItem.useMutation({
+    onSuccess: async () => {
+      setDirty(false);
+      toast("Item removed");
+      await refreshAll();
+    },
+  });
+  const busy = save.isPending || confirm.isPending;
+
+  useSaveOnLeave(dirty, () => {
+    const data = payload();
+    if (!data) return toast("An item had an unfinished quantity, so its edits weren't saved.", "error");
+    api.receiving.saveItem.mutate(data).then(refreshAll, (e: unknown) => toast(`Your edits weren't saved. ${messageOf(e)}`, "error"));
+  });
+
+  const submit = async (kind: "save" | "confirm") => {
+    const data = payload();
+    if (!data) return setProblem("Units per box, boxes and total must all be numbers.");
+    setProblem("");
+    try {
+      if (kind === "save") {
+        await save.mutateAsync(data);
+        toast("Saved, not counted yet");
+      } else {
+        const { alreadyConfirmed, receipt } = await confirm.mutateAsync({ ...data, acceptDuplicate });
+        toast(alreadyConfirmed ? "This item was already confirmed" : `${amount(receipt.total, receipt.unit)} received`);
+      }
+      setDirty(false);
+      await refreshAll();
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
+  };
+
+  const check = (value: string) => (item.state === "read" && value ? { kind: "check" as const, text: "Read from the label. Check it." } : null);
+  const step = (by: number) => edit(setBoxes)(String(Math.max(1, Math.round(boxesNumber ?? 1) + by)));
+  const ready = batch.invoice?.status === "confirmed" && line;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit("confirm");
+      }}
+    >
+      {item.duplicate && (
+        <div className="notice">
+          <p>{item.duplicate.countedAlready ? "This exact photo was uploaded before and has already been counted." : "This exact photo was uploaded more than once. Count it only once."}</p>
+          {item.duplicate.countedAlready && (
+            <label className="check">
+              <input type="checkbox" checked={acceptDuplicate} onChange={(e) => setAcceptDuplicate(e.target.checked)} />
+              This is a separate delivery, so count it as well
+            </label>
+          )}
+        </div>
+      )}
+
+      <Field label="Product code" code value={text.productCode} onChange={set("productCode")} hint={check(item.productCode === text.productCode ? text.productCode : "")} />
+      <Field label="Product name" value={text.productName} onChange={set("productName")} />
+
+      <fieldset className="count">
+        <legend>Quantity</legend>
+        <div className="count-inputs">
+          <Field
+            label="Units per box"
+            number
+            value={perBox}
+            onChange={edit((v: string) => {
+              setPerBox(v);
+              setSource("entered");
+            })}
+          />
+          <div className="field">
+            <label htmlFor={`boxes-${item.id}`}>Boxes</label>
+            <div className="stepper">
+              <button type="button" aria-label="One box fewer" onClick={() => step(-1)} disabled={(boxesNumber ?? 1) <= 1}>
+                <Minus aria-hidden />
+              </button>
+              <input id={`boxes-${item.id}`} className="number" inputMode="numeric" value={boxes} onChange={(e) => edit(setBoxes)(e.target.value)} autoComplete="off" />
+              <button type="button" aria-label="One box more" onClick={() => step(1)}>
+                <Plus aria-hidden />
+              </button>
+            </div>
+          </div>
+          <Field label="Total units" number value={ownTotal ?? (suggested === null ? "" : String(suggested))} onChange={edit((v: string) => setOwnTotal(v))} />
+        </div>
+        {suggested !== null && (
+          <p className="sum">
+            {show(perBoxNumber!)} per box × {amount(boxesNumber!, "boxes")} = {amount(suggested, UNIT)}
+            {ownTotal !== null && total !== suggested && (
+              <>
+                . You changed the total.{" "}
+                <button type="button" className="link" onClick={() => edit(setOwnTotal)(null)}>
+                  Use {show(suggested)}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {item.unit !== UNIT && <p className="assumed">This was saved in {item.unit}. Check that the numbers are single units.</p>}
+        {source === "assumed" && <p className="assumed">No quantity in units could be read from a label, so this assumes 1 unit per box. Change it if a box holds more.</p>}
+        {source === "printed" && item.state === "read" && <p className="assumed">Units per box was read from the label. Check it against the photo.</p>}
+      </fieldset>
+
+      <details className="more">
+        <summary>Manufacturer, batch and barcode{(text.manufacturer || text.batchCode || text.barcode) && " (filled in)"}</summary>
+        <Field label="Manufacturer" value={text.manufacturer} onChange={set("manufacturer")} />
+        <Field label="Batch or lot code" code value={text.batchCode} onChange={set("batchCode")} />
+        <Field label="Barcode" code value={text.barcode} onChange={set("barcode")} />
+      </details>
+
+      {batch.invoice && (
+        <fieldset className="lines">
+          <legend>Invoice line</legend>
+          {lines.length === 0 && <p className="quiet">This invoice has no lines yet. Add them on the invoice first.</p>}
+          {lines.map((l) => (
+            <label key={l.id} className="line-choice">
+              <input type="radio" name={`line-${item.id}`} checked={lineId === l.id} onChange={() => edit(setLineId)(l.id)} />
+              <span>
+                <strong className="code">{lineName(l)}</strong>
+                {l.productCode && l.description && <span>{l.description}</span>}
+              </span>
+              <span className="line-left">
+                {amount(l.balance.pending, l.unit)} pending
+              </span>
+            </label>
+          ))}
+          {match === "similar" && <p className="warn">The codes differ by characters that are easy to misread, such as B and 8. Compare the photo with the invoice.</p>}
+          {match === "different" && <p className="warn">The label's product code doesn't match this line. Check that you chose the right one.</p>}
+          {line && total !== null && total > line.balance.pending && (
+            <p className="warn">
+              That's {amount(roundQty(total - line.balance.pending), UNIT)} more than is pending. The extra will show as excess.
+            </p>
+          )}
+        </fieldset>
+      )}
+
+      {problem && (
+        <p className="form-error" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="form-end">
+        <div className="actions">
+          {batch.invoice && (
+            <button type="submit" className="button button-main" disabled={busy || !ready}>
+              Confirm receipt
+            </button>
+          )}
+          <button type="button" className="button" disabled={busy || !dirty} onClick={() => void submit("save")}>
+            Save for later
+          </button>
+        </div>
+        <ConfirmButton label="Remove item" question="Remove this item from the delivery?" confirmLabel="Remove item" onConfirm={() => discard.mutate({ photoId: item.id })} />
+      </div>
+      <Voided item={item} />
+    </form>
+  );
+}

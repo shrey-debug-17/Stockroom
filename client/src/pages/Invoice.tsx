@@ -1,0 +1,338 @@
+import { PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "wouter";
+import { formatDay } from "../../../shared/dates";
+import { UNIT } from "../../../shared/quantity";
+import { api, messageOf, refreshAll, trpc, type Invoice } from "../api";
+import { FileView } from "../components/FileView";
+import { toast } from "../components/toast";
+import { amount, ConfirmButton, Field, LoadBar, LoadError, Loading, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "../components/ui";
+import { skipReading, startInvoiceReading, useReading } from "../readings";
+import { BatchRows } from "./Receiving";
+
+export function InvoicePage({ id }: { id: string }) {
+  const query = trpc.invoices.get.useQuery({ id });
+  const reading = useReading(id);
+  const [turns, setTurns] = useState(0);
+  const invoice = query.data;
+  const unread = invoice?.status === "draft" && !invoice.reading && invoice.file;
+  const fileId = invoice?.file?.id;
+
+  // Wait for fresh data: a cached copy may predate a reading that finished in the background.
+  const fresh = !query.isFetching;
+  useEffect(() => {
+    if (fresh && unread && fileId && !reading) startInvoiceReading(id, fileId);
+  }, [fresh, unread, fileId, reading, id]);
+
+  if (query.isPending) return <Loading what="invoice" />;
+  if (query.isError || !invoice) return <LoadError error={query.error} retry={() => void query.refetch()} />;
+
+  const isImage = invoice.file && invoice.file.mime !== "application/pdf";
+  return (
+    <>
+      <p className="back">
+        <Link href="/invoices">All invoices</Link>
+      </p>
+      <div className="page-head">
+        <h1 className="code-title">{invoice.invoiceNumber || "New invoice"}</h1>
+        {invoice.status === "confirmed" ? <span className="tag tag-good">Confirmed</span> : <span className="tag tag-check">Needs review</span>}
+      </div>
+      {invoice.duplicateFileOf && (
+        <div className="notice">
+          <p>
+            This exact file was uploaded before. <Link href={`/invoices/${invoice.duplicateFileOf.id}`}>Open the other copy{invoice.duplicateFileOf.invoiceNumber && `, ${invoice.duplicateFileOf.invoiceNumber}`}</Link>
+          </p>
+        </div>
+      )}
+      <div className={invoice.file ? "split" : ""}>
+        {invoice.file && (
+          <section className="split-file" aria-label="Original document">
+            <FileView fileId={invoice.file.id} mime={invoice.file.mime} alt="Uploaded invoice" quarterTurns={turns} />
+            {invoice.status === "draft" && !reading && (
+              <div className="actions">
+                {isImage && (
+                  <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
+                    <RotateCw aria-hidden /> Turn
+                  </button>
+                )}
+                <ConfirmButton
+                  label="Read again"
+                  question="Read the document again and replace the values in the form?"
+                  confirmLabel="Read again"
+                  onConfirm={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns, replace: true })}
+                />
+              </div>
+            )}
+          </section>
+        )}
+        <div className="split-form">
+          {reading || unread ? (
+            <ReadingStatus
+              reading={reading ?? { state: "running", step: "Getting ready", done: 0 }}
+              onRetry={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns })}
+              onSkip={() => void skipReading("invoice", id).catch((e: unknown) => toast(messageOf(e), "error"))}
+            />
+          ) : invoice.status === "draft" ? (
+            <Editor key={invoice.version} invoice={invoice} />
+          ) : (
+            <Confirmed invoice={invoice} />
+          )}
+        </div>
+      </div>
+      {!reading && !unread && <Deliveries invoice={invoice} />}
+      <History invoice={invoice} />
+    </>
+  );
+}
+
+/* ----------------------------------------------------------------- review */
+
+interface LineForm {
+  key: string;
+  id?: string | undefined;
+  productCode: string;
+  description: string;
+  orderedQty: string;
+  /** Set only on lines the first version saved in another unit. */
+  oldUnit: string | null;
+}
+
+const blankLine = (): LineForm => ({ key: crypto.getRandomValues(new Uint32Array(2)).join("-"), productCode: "", description: "", orderedQty: "", oldUnit: null });
+
+function Editor({ invoice }: { invoice: Invoice }) {
+  const [, go] = useLocation();
+  const [head, setHead] = useState({ supplier: invoice.supplier, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate ?? "" });
+  const [lines, setLines] = useState<LineForm[]>(
+    invoice.lines.map((l) => ({ key: l.id, id: l.id, productCode: l.productCode, description: l.description, orderedQty: l.orderedQty === null ? "" : String(l.orderedQty), oldUnit: l.unit === UNIT ? null : l.unit })),
+  );
+  const [dirty, setDirty] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const edit = (change: () => void) => {
+    change();
+    setDirty(true);
+    setProblem("");
+  };
+  const setLine = (key: string, field: "productCode" | "description" | "orderedQty") => (value: string) =>
+    edit(() => setLines((all) => all.map((l) => (l.key === key ? { ...l, [field]: value } : l))));
+
+  const payload = () => ({
+    id: invoice.id,
+    version: invoice.version,
+    supplier: head.supplier,
+    invoiceNumber: head.invoiceNumber,
+    invoiceDate: head.invoiceDate || null,
+    lines: lines.map((l) => ({ id: l.id, productCode: l.productCode, description: l.description, orderedQty: parseNumber(l.orderedQty) })),
+  });
+  const badNumber = () => {
+    const i = lines.findIndex((l) => l.orderedQty.trim() && parseNumber(l.orderedQty) === null);
+    return i < 0 ? "" : `Line ${i + 1}: “${lines[i]!.orderedQty}” isn't a number.`;
+  };
+
+  const save = trpc.invoices.save.useMutation({ meta: { inline: true } });
+  const confirm = trpc.invoices.confirm.useMutation({ meta: { inline: true } });
+  const discard = trpc.invoices.discard.useMutation();
+  const busy = save.isPending || confirm.isPending;
+
+  useSaveOnLeave(dirty, () => {
+    api.invoices.save.mutate(payload()).then(refreshAll, (e: unknown) => toast(`Your edits weren't saved. ${messageOf(e)}`, "error"));
+  });
+
+  const submit = async (kind: "save" | "confirm") => {
+    const bad = badNumber();
+    if (bad) return setProblem(bad);
+    setProblem("");
+    try {
+      await (kind === "save" ? save : confirm).mutateAsync(payload());
+      setDirty(false);
+      toast(kind === "save" ? "Saved" : "Invoice confirmed");
+      await refreshAll();
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
+  };
+
+  const read = invoice.reading;
+  const hint = (value: string, found: string | null | undefined) => {
+    if (!read) return null;
+    if (!value) return { kind: "missing" as const, text: "Couldn't be read. Type it in." };
+    return value === found ? { kind: "check" as const, text: "Read from the document. Check it." } : null;
+  };
+
+  const readLine = (line: LineForm) => read?.lines.find((l) => l.lineId === line.id);
+
+  const quantityHint = (line: LineForm) => {
+    const found = readLine(line);
+    if (line.oldUnit) return { kind: "missing" as const, text: `This was saved in ${line.oldUnit}. Enter the number of single units.` };
+    if (found?.printed) {
+      const text = `The invoice says ${amount(found.printed.quantity, found.printed.unit)}. Enter how many single units that is.`;
+      return { kind: line.orderedQty ? ("note" as const) : ("missing" as const), text };
+    }
+    if (!line.orderedQty) return { kind: "missing" as const, text: "Enter the quantity on the invoice." };
+    return found && hint(line.orderedQty, String(found.orderedQty));
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit("confirm");
+      }}
+    >
+      <h2>Invoice details</h2>
+      <Field label="Supplier" value={head.supplier} onChange={(v) => edit(() => setHead({ ...head, supplier: v }))} hint={hint(head.supplier, read?.supplier)} />
+      <div className="pair">
+        <Field label="Invoice number" code value={head.invoiceNumber} onChange={(v) => edit(() => setHead({ ...head, invoiceNumber: v }))} hint={hint(head.invoiceNumber, read?.invoiceNumber)} />
+        <Field label="Invoice date" type="date" value={head.invoiceDate} onChange={(v) => edit(() => setHead({ ...head, invoiceDate: v }))} hint={hint(head.invoiceDate, read?.invoiceDate)} />
+      </div>
+
+      <h2>Order lines</h2>
+      {lines.length === 0 && <p className="quiet">{read ? "No order lines could be read. Add them from the document." : "Add each product on the invoice."}</p>}
+      <ol className="line-forms">
+        {lines.map((line, i) => (
+          <li key={line.key}>
+            <div className="line-head">
+              <h3>Line {i + 1}</h3>
+              <button type="button" className="icon-button" aria-label={`Remove line ${i + 1}`} onClick={() => edit(() => setLines(lines.filter((l) => l.key !== line.key)))}>
+                <Trash2 aria-hidden />
+              </button>
+            </div>
+            <Field label="Product code" code value={line.productCode} onChange={setLine(line.key, "productCode")} hint={readLine(line) && hint(line.productCode, readLine(line)!.productCode)} />
+            <Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={setLine(line.key, "orderedQty")} hint={quantityHint(line)} />
+            <Field label="Description" value={line.description} onChange={setLine(line.key, "description")} />
+          </li>
+        ))}
+      </ol>
+      <button type="button" className="button" onClick={() => edit(() => setLines([...lines, blankLine()]))}>
+        <Plus aria-hidden /> Add line
+      </button>
+
+      {problem && (
+        <p className="form-error" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="form-end">
+        <p>Compare every value with the document. Once confirmed, these become the quantities you receive against.</p>
+        <div className="actions">
+          <button type="submit" className="button button-main" disabled={busy}>
+            Confirm invoice
+          </button>
+          <button type="button" className="button" disabled={busy || !dirty} onClick={() => void submit("save")}>
+            Save for later
+          </button>
+        </div>
+        <ConfirmButton
+          label="Remove invoice"
+          question="Remove this unconfirmed invoice from the list?"
+          confirmLabel="Remove invoice"
+          onConfirm={() =>
+            discard.mutate(
+              { id: invoice.id },
+              {
+                onSuccess: () => {
+                  setDirty(false);
+                  toast("Invoice removed");
+                  // Leave after the form knows there is nothing left to save.
+                  setTimeout(() => {
+                    go("/invoices");
+                    void refreshAll();
+                  });
+                },
+              },
+            )
+          }
+        />
+        {read?.text && (
+          <details>
+            <summary>Show the text that was read</summary>
+            <pre className="read-text">{read.text}</pre>
+          </details>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/* -------------------------------------------------------------- confirmed */
+
+function Confirmed({ invoice }: { invoice: Invoice }) {
+  const reopen = trpc.invoices.reopen.useMutation({ onSuccess: refreshAll });
+  return (
+    <>
+      <dl className="facts">
+        <div>
+          <dt>Supplier</dt>
+          <dd>{invoice.supplier}</dd>
+        </div>
+        <div>
+          <dt>Invoice date</dt>
+          <dd>{formatDay(invoice.invoiceDate)}</dd>
+        </div>
+      </dl>
+      <h2>Order lines</h2>
+      <ul className="balances">
+        {invoice.lines.map((line) => (
+          <li key={line.id}>
+            <p className="balance-name">
+              <strong className="code">{line.productCode || line.description}</strong>
+              {line.productCode && line.description && <span>{line.description}</span>}
+            </p>
+            <LoadBar balance={line.balance} unit={line.unit} />
+          </li>
+        ))}
+      </ul>
+      <ConfirmButton
+        label="Reopen to make changes"
+        question="Reopen this invoice? Nothing can be received against it until it's confirmed again. Receipts already counted stay."
+        confirmLabel="Reopen invoice"
+        onConfirm={() => reopen.mutate({ id: invoice.id })}
+      />
+    </>
+  );
+}
+
+function Deliveries({ invoice }: { invoice: Invoice }) {
+  const [, go] = useLocation();
+  const batches = trpc.receiving.batches.useQuery({ invoiceId: invoice.id });
+  const start = trpc.receiving.createBatch.useMutation({ onSuccess: (id) => refreshAll().then(() => go(`/receiving/${id}`)) });
+  const count = batches.data?.length ?? 0;
+  return (
+    <section className="block">
+      <div className="block-head">
+        <h2>Deliveries</h2>
+        <button
+          type="button"
+          className={`button ${invoice.status === "confirmed" ? "button-main" : ""}`}
+          disabled={start.isPending || !batches.data}
+          onClick={() => start.mutate({ name: `Delivery ${show(count + 1)}`, invoiceId: invoice.id })}
+        >
+          <PackagePlus aria-hidden /> Start receiving
+        </button>
+      </div>
+      {invoice.status === "draft" && <p className="quiet">You can photograph products now, but receipts only count once this invoice is confirmed.</p>}
+      {batches.isError && <LoadError error={batches.error} retry={() => void batches.refetch()} />}
+      {batches.data && count === 0 && <p className="quiet">No deliveries received against this invoice yet.</p>}
+      {batches.data && count > 0 && <BatchRows batches={batches.data} />}
+    </section>
+  );
+}
+
+function History({ invoice }: { invoice: Invoice }) {
+  const words = { confirmed: "Confirmed", reopened: "Reopened", discarded: "Removed" };
+  return (
+    <section className="block history">
+      <h2>History</h2>
+      <ul>
+        {[...invoice.history].reverse().map((h) => (
+          <li key={h.at}>
+            {words[h.action]} by {h.name}, {when(h.at)}
+          </li>
+        ))}
+        <li>
+          Added by {invoice.created.name}, {when(invoice.created.at)}
+        </li>
+      </ul>
+    </section>
+  );
+}

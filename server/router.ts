@@ -1,0 +1,185 @@
+import { initTRPC, TRPCError } from "@trpc/server";
+import { MongoNetworkError, MongoServerError, MongoServerSelectionError, ObjectId } from "mongodb";
+import { z, ZodError } from "zod";
+import { isIsoDate } from "../shared/dates";
+import type { Actor } from "./common";
+import type { Collections } from "./db";
+import * as auth from "./services/auth";
+import * as invoices from "./services/invoices";
+import * as receiving from "./services/receiving";
+
+export interface Context {
+  db: Collections;
+  actor: Actor | null;
+  token: string | undefined;
+  ip: string;
+  signupCode: string | null;
+  setSession(token: string | null): void;
+}
+
+export function isConnectionProblem(error: unknown): boolean {
+  return error instanceof MongoServerSelectionError || error instanceof MongoNetworkError;
+}
+
+export const STORAGE_FULL = "The database is full, so this wasn't saved. Ask whoever runs Stockroom to add storage.";
+
+/** Atlas refuses writes once a cluster reaches its storage limit. */
+export function isStorageFull(error: unknown): boolean {
+  return error instanceof MongoServerError && /space quota/i.test(error.message);
+}
+
+/** What people see. Internal details stay in the server log. */
+export function publicMessage(error: TRPCError): string {
+  if (error.cause instanceof ZodError) {
+    const issue = error.cause.issues[0];
+    return issue ? issue.message : "Check the values and try again.";
+  }
+  if (isConnectionProblem(error.cause)) return "Can't reach the database right now. Try again in a moment.";
+  if (isStorageFull(error.cause)) return STORAGE_FULL;
+  if (error.code === "INTERNAL_SERVER_ERROR") return "Something went wrong on the server. Try again.";
+  return error.message;
+}
+
+const t = initTRPC.context<Context>().create({
+  errorFormatter: ({ shape, error }) => ({
+    ...shape,
+    message: publicMessage(error),
+    data: { code: shape.data.code, httpStatus: shape.data.httpStatus },
+  }),
+});
+
+const signedIn = t.procedure.use(({ ctx, next }) => {
+  if (!ctx.actor) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to continue." });
+  return next({ ctx: { ...ctx, actor: ctx.actor } });
+});
+
+/* ------------------------------------------------------------ validation */
+
+const id = z
+  .string()
+  .regex(/^[a-f0-9]{24}$/, "That link isn't valid.")
+  .transform((v) => new ObjectId(v));
+const text = (label: string, max: number) => z.string().trim().max(max, `${label} is too long (${max} characters at most).`);
+const quantity = (label: string) =>
+  z.number({ error: `${label} must be a number.` }).nonnegative(`${label} can't be negative.`).max(10_000_000, `${label} is too large.`);
+
+const email = z.string().trim().toLowerCase().max(200).pipe(z.email("Enter a valid email address."));
+
+const invoiceInput = z.object({
+  id,
+  version: z.number().int(),
+  supplier: text("Supplier", 200),
+  invoiceNumber: text("Invoice number", 80),
+  invoiceDate: z.string().refine(isIsoDate, "Enter a valid invoice date.").nullable(),
+  lines: z
+    .array(
+      z.object({
+        id: id.optional(),
+        productCode: text("Product code", 80),
+        description: text("Description", 300),
+        orderedQty: quantity("Ordered quantity").nullable(),
+      }),
+    )
+    .max(500, "An invoice can have 500 lines at most."),
+});
+
+const itemInput = z.object({
+  photoId: id,
+  invoiceLineId: id.nullable(),
+  productCode: text("Product code", 80),
+  productName: text("Product name", 300),
+  manufacturer: text("Manufacturer", 120),
+  batchCode: text("Batch or lot code", 80),
+  barcode: text("Barcode", 200),
+  unitsPerBox: quantity("Units per box"),
+  perBoxSource: z.enum(["printed", "assumed", "entered"]),
+  boxes: quantity("Boxes").int("Boxes must be a whole number."),
+  total: quantity("Total"),
+});
+
+const ocrText = z.string().max(100_000);
+
+/* ---------------------------------------------------------------- routes */
+
+export const appRouter = t.router({
+  auth: t.router({
+    me: t.procedure.query(({ ctx }) => ctx.actor && { name: ctx.actor.name, role: ctx.actor.role }),
+    signup: t.procedure.query(({ ctx }) => ({ needsCode: ctx.signupCode !== null })),
+    register: t.procedure
+      .input(
+        z.object({
+          name: text("Name", 80).min(1, "Enter your name."),
+          email,
+          password: z.string().min(10, "Use a password with at least 10 characters.").max(200, "That password is too long."),
+          teamName: text("Team name", 80),
+          inviteCode: text("Invite code", 40),
+          signupCode: text("Setup code", 200).default(""),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => ctx.setSession(await auth.register(ctx.db, input, ctx.signupCode))),
+    login: t.procedure
+      .input(z.object({ email, password: z.string().max(200) }))
+      .mutation(async ({ ctx, input }) => ctx.setSession(await auth.login(ctx.db, input, ctx.ip))),
+    logout: t.procedure.mutation(async ({ ctx }) => {
+      await auth.logout(ctx.db, ctx.token);
+      ctx.setSession(null);
+    }),
+    account: signedIn.query(({ ctx }) => auth.account(ctx.db, ctx.actor)),
+    replaceInviteCode: signedIn.mutation(({ ctx }) => auth.replaceInviteCode(ctx.db, ctx.actor)),
+  }),
+
+  invoices: t.router({
+    list: signedIn
+      .input(z.object({ search: text("Search", 100) }))
+      .query(({ ctx, input }) => invoices.listInvoices(ctx.db, ctx.actor, input.search)),
+    get: signedIn.input(z.object({ id })).query(({ ctx, input }) => invoices.getInvoice(ctx.db, ctx.actor, input.id)),
+    create: signedIn
+      .input(z.object({ fileId: id.nullable() }))
+      .mutation(({ ctx, input }) => invoices.createInvoice(ctx.db, ctx.actor, input.fileId)),
+    applyReading: signedIn
+      .input(
+        z.object({
+          id,
+          replace: z.boolean(),
+          text: z.object({ full: ocrText, header: ocrText.optional(), items: ocrText.optional(), codes: ocrText.optional() }),
+        }),
+      )
+      .mutation(({ ctx, input }) => {
+        const { full, header = "", items = "", codes = "" } = input.text;
+        return invoices.applyInvoiceReading(ctx.db, ctx.actor, input.id, { full, header, items, codes }, input.replace);
+      }),
+    save: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, false)),
+    confirm: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, true)),
+    reopen: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.reopenInvoice(ctx.db, ctx.actor, input.id)),
+    discard: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.discardInvoice(ctx.db, ctx.actor, input.id)),
+  }),
+
+  receiving: t.router({
+    batches: signedIn
+      .input(z.object({ invoiceId: id.nullable() }))
+      .query(({ ctx, input }) => receiving.listBatches(ctx.db, ctx.actor, input.invoiceId)),
+    batch: signedIn.input(z.object({ id })).query(({ ctx, input }) => receiving.getBatch(ctx.db, ctx.actor, input.id)),
+    createBatch: signedIn
+      .input(z.object({ name: text("Batch name", 80).min(1, "Give the batch a name."), invoiceId: id.nullable() }))
+      .mutation(({ ctx, input }) => receiving.createBatch(ctx.db, ctx.actor, input.name, input.invoiceId)),
+    linkBatch: signedIn
+      .input(z.object({ batchId: id, invoiceId: id.nullable() }))
+      .mutation(({ ctx, input }) => receiving.linkBatch(ctx.db, ctx.actor, input.batchId, input.invoiceId)),
+    addItem: signedIn
+      .input(z.object({ batchId: id, fileId: id.nullable() }))
+      .mutation(({ ctx, input }) => receiving.addPhoto(ctx.db, ctx.actor, input.batchId, input.fileId)),
+    applyReading: signedIn
+      .input(z.object({ photoId: id, text: ocrText, barcode: text("Barcode", 200) }))
+      .mutation(({ ctx, input }) => receiving.applyLabelReading(ctx.db, ctx.actor, input.photoId, input.text, input.barcode)),
+    saveItem: signedIn.input(itemInput).mutation(({ ctx, input }) => receiving.saveItem(ctx.db, ctx.actor, input)),
+    discardItem: signedIn.input(z.object({ photoId: id })).mutation(({ ctx, input }) => receiving.discardItem(ctx.db, ctx.actor, input.photoId)),
+    confirm: signedIn
+      .input(itemInput.extend({ acceptDuplicate: z.boolean() }))
+      .mutation(({ ctx, input: { acceptDuplicate, ...item } }) => receiving.confirmReceipt(ctx.db, ctx.actor, item, acceptDuplicate)),
+    void: signedIn
+      .input(z.object({ photoId: id, reason: text("Reason", 300).min(1, "Say why you're undoing this receipt.") }))
+      .mutation(({ ctx, input }) => receiving.voidReceipt(ctx.db, ctx.actor, input.photoId, input.reason)),
+  }),
+});
+
+export type AppRouter = typeof appRouter;

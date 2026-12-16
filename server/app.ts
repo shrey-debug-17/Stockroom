@@ -1,0 +1,168 @@
+import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { TRPCError } from "@trpc/server";
+import express, { type NextFunction, type Request, type Response } from "express";
+import helmet from "helmet";
+import type { Database } from "./db";
+import { appRouter, isConnectionProblem, isStorageFull, STORAGE_FULL, type Context } from "./router";
+import { actorFromToken, SESSION_DAYS } from "./services/auth";
+import { readFileFor, saveFile, type FileStore } from "./services/files";
+
+export interface AppOptions {
+  database: Database;
+  files: FileStore;
+  production: boolean;
+  cookieSecure: boolean;
+  /** When set, starting a new team needs this code. Teammates still join with their invite code. */
+  signupCode?: string | null;
+  /** Public address, only needed behind a proxy that changes the Host header. */
+  appOrigin?: string | null;
+}
+
+const COOKIE = "stockroom_session";
+const MAX_UPLOAD = "25mb";
+
+function sessionToken(req: Request): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [name, value] = part.trim().split("=");
+    if (name === COOKIE && value) return value;
+  }
+  return undefined;
+}
+
+export function createApp(options: AppOptions) {
+  const { database, files } = options;
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(
+    helmet({
+      // The development server injects inline scripts, so the policy applies to real builds.
+      contentSecurityPolicy: options.production && {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+          workerSrc: ["'self'", "blob:"],
+          connectSrc: ["'self'", "blob:", "data:"],
+          imgSrc: ["'self'", "blob:", "data:"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          fontSrc: ["'self'", "data:"],
+          objectSrc: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+    }),
+  );
+
+  app.use("/api", (req, res, next) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    const origin = req.headers.origin;
+    if (req.method !== "GET" && req.method !== "HEAD" && origin) {
+      const allowed = options.appOrigin ? origin === options.appOrigin : hostOf(origin) === req.headers.host;
+      if (!allowed) return void res.status(403).json({ message: "This request came from another site and was blocked." });
+    }
+    next();
+  });
+
+  app.get("/api/health", async (_req, res) => {
+    try {
+      await database.ready();
+      await database.ping();
+      res.json({ ok: true, database: "connected" });
+    } catch {
+      res.status(503).json({ ok: false, database: "unreachable" });
+    }
+  });
+
+  app.post("/api/files", async (req, res, next) => {
+    // Check who is asking before accepting a large body.
+    const db = await database.ready();
+    const actor = await actorFromToken(db, sessionToken(req));
+    if (!actor) return void res.status(401).json({ message: "Sign in to continue." });
+    res.locals.upload = { db, actor };
+    next();
+  }, express.raw({ type: () => true, limit: MAX_UPLOAD }), async (req, res) => {
+    const { db, actor } = res.locals.upload;
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    let name = "upload";
+    try {
+      name = decodeURIComponent(req.get("x-file-name") ?? name);
+    } catch {
+      // A badly encoded name is not worth losing the upload over.
+    }
+    res.status(201).json(await saveFile(db, files, actor, bytes, name));
+  });
+
+  app.get("/api/files/:id", async (req, res) => {
+    const db = await database.ready();
+    const actor = await actorFromToken(db, sessionToken(req));
+    if (!actor) return void res.status(401).json({ message: "Sign in to continue." });
+    const file = await readFileFor(db, files, actor, req.params.id);
+    if (!file) return void res.status(404).json({ message: "File not found." });
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Content-Disposition", "inline");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.send(file.bytes);
+  });
+
+  app.use(
+    "/api/trpc",
+    createExpressMiddleware({
+      router: appRouter,
+      maxBodySize: 2 * 1024 * 1024,
+      createContext: async ({ req, res }): Promise<Context> => {
+        const db = await database.ready().catch((cause: unknown) => {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", cause });
+        });
+        const token = sessionToken(req);
+        return {
+          db,
+          token,
+          actor: await actorFromToken(db, token),
+          ip: req.ip ?? "",
+          signupCode: options.signupCode ?? null,
+          setSession(value) {
+            const base = { httpOnly: true, sameSite: "lax", secure: options.cookieSecure, path: "/" } as const;
+            if (value) res.cookie(COOKIE, value, { ...base, maxAge: SESSION_DAYS * 86_400_000 });
+            else res.clearCookie(COOKIE, base);
+          },
+        };
+      },
+      onError: ({ error, path }) => {
+        if (error.code === "INTERNAL_SERVER_ERROR") logFailure(path ?? "api", error.cause ?? error);
+      },
+    }),
+  );
+
+  app.use("/api", (_req, res) => void res.status(404).json({ message: "Not found." }));
+  return app;
+}
+
+/** Registered last, after the page routes, so it catches everything. */
+export function handleErrors(error: unknown, req: Request, res: Response, next: NextFunction): void {
+  if (res.headersSent) return next(error);
+  const status = (error as { status?: number }).status;
+  if (error instanceof TRPCError && error.code === "BAD_REQUEST") return void res.status(400).json({ message: error.message });
+  if (status === 413) return void res.status(413).json({ message: "That file is larger than 25 MB. Use a smaller one." });
+  if (status && status >= 400 && status < 500) return void res.status(status).json({ message: "That request couldn't be read." });
+  if (isStorageFull(error)) return void res.status(507).json({ message: STORAGE_FULL });
+  logFailure(`${req.method} ${req.path}`, error);
+  if (isConnectionProblem(error)) return void res.status(503).json({ message: "Can't reach the database right now. Try again in a moment." });
+  res.status(500).json({ message: "Something went wrong on the server. Try again." });
+}
+
+/** Logs what failed and where, without request bodies, customer data or connection strings. */
+function logFailure(where: string, error: unknown): void {
+  const e = error instanceof Error ? error : new Error("Unknown error");
+  const message = isConnectionProblem(e) ? "database unreachable" : e.message.replace(/mongodb(\+srv)?:\/\/\S+/g, "mongodb://[hidden]");
+  console.error(`[stockroom] ${where}: ${e.name}: ${message}`);
+}
+
+function hostOf(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}

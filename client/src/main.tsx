@@ -1,0 +1,76 @@
+import "@fontsource-variable/atkinson-hyperlegible-next";
+import "@fontsource/barlow-condensed/latin-600.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "./styles.css";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { ClipboardList, PackageOpen, UsersRound } from "lucide-react";
+import { createRoot } from "react-dom/client";
+import { Link, Redirect, Route, Switch, useRoute } from "wouter";
+import { queryClient, trpc, trpcClient } from "./api";
+import { Toasts } from "./components/toast";
+import { Loading, LoadError } from "./components/ui";
+import { AccountPage } from "./pages/Account";
+import { BatchPage } from "./pages/Batch";
+import { InvoicePage } from "./pages/Invoice";
+import { InvoicesPage } from "./pages/Invoices";
+import { ReceivingPage } from "./pages/Receiving";
+import { SignInPage } from "./pages/SignIn";
+
+function App() {
+  const me = trpc.auth.me.useQuery();
+  if (me.isPending) return <main className="page"><Loading what="Stockroom" /></main>;
+  if (me.isError) return <main className="page"><LoadError error={me.error} retry={() => void me.refetch()} /></main>;
+  if (!me.data) return <SignInPage />;
+  return (
+    <>
+      <header className="top">
+        <Link href="/invoices" className="brand">
+          Stockroom
+        </Link>
+        <nav aria-label="Main">
+          <NavLink to="/invoices" icon={<ClipboardList aria-hidden />} label="Invoices" />
+          <NavLink to="/receiving" icon={<PackageOpen aria-hidden />} label="Receiving" />
+          <NavLink to="/team" icon={<UsersRound aria-hidden />} label="Team" />
+        </nav>
+      </header>
+      <main className="page">
+        <Switch>
+          <Route path="/invoices" component={InvoicesPage} />
+          <Route path="/invoices/:id">{({ id }) => <InvoicePage key={id} id={id} />}</Route>
+          <Route path="/receiving" component={ReceivingPage} />
+          <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
+          <Route path="/team" component={AccountPage} />
+          <Route path="/">
+            <Redirect to="/invoices" replace />
+          </Route>
+          <Route>
+            <h1>Page not found</h1>
+            <p>
+              <Link href="/invoices">Go to invoices</Link>
+            </p>
+          </Route>
+        </Switch>
+      </main>
+    </>
+  );
+}
+
+function NavLink({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
+  const [exact] = useRoute(to);
+  const [inside] = useRoute(`${to}/:id`);
+  return (
+    <Link href={to} aria-current={exact || inside ? "page" : undefined}>
+      {icon}
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <trpc.Provider client={trpcClient} queryClient={queryClient}>
+    <QueryClientProvider client={queryClient}>
+      <App />
+      <Toasts />
+    </QueryClientProvider>
+  </trpc.Provider>,
+);
