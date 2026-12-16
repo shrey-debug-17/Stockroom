@@ -169,8 +169,25 @@ export const appRouter = t.router({
       .input(z.object({ batchId: id, fileId: id.nullable() }))
       .mutation(({ ctx, input }) => receiving.addPhoto(ctx.db, ctx.actor, input.batchId, input.fileId)),
     applyReading: signedIn
-      .input(z.object({ photoId: id, text: ocrText, barcode: text("Barcode", 200) }))
-      .mutation(({ ctx, input }) => receiving.applyLabelReading(ctx.db, ctx.actor, input.photoId, input.text, input.barcode)),
+      .input(
+        z.object({
+          photoId: id,
+          text: ocrText,
+          barcode: text("Barcode", 200),
+          boxesSeen: z
+            .object({
+              count: z.number().int().min(2).max(500),
+              by: z.enum(["labels", "qr", "text"]),
+              spots: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) })).max(500).default([]),
+              turns: z.number().int().min(0).max(3).default(0),
+            })
+            .nullable()
+            .default(null),
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        receiving.applyLabelReading(ctx.db, ctx.actor, input.photoId, input.text, input.barcode, input.boxesSeen),
+      ),
     saveItem: signedIn.input(itemInput).mutation(({ ctx, input }) => receiving.saveItem(ctx.db, ctx.actor, input)),
     discardItem: signedIn.input(z.object({ photoId: id })).mutation(({ ctx, input }) => receiving.discardItem(ctx.db, ctx.actor, input.photoId)),
     confirm: signedIn

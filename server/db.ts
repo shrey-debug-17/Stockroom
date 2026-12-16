@@ -1,4 +1,5 @@
 import { GridFSBucket, MongoClient, MongoServerError, ObjectId, type Collection, type Db } from "mongodb";
+import type { BoxesSeen } from "../shared/boxCount";
 import type { PerBoxSource } from "../shared/quantity";
 
 export interface TeamDoc {
@@ -113,6 +114,8 @@ export interface PhotoDoc extends LabelFields {
   state: "unread" | "read" | "edited" | "discarded";
   labelText: string;
   invoiceLineId: ObjectId | null;
+  /** Labels counted in the photo, which set the suggested number of boxes. */
+  boxesSeen?: BoxesSeen | null;
   seedKey?: string;
   created: Stamp | null;
   createdAt: Date;

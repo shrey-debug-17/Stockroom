@@ -25,7 +25,13 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
       <div className={item.fileId ? "item-body" : ""}>
         {item.fileId && (
           <div className="item-photo">
-            <FileView fileId={item.fileId} mime="image/jpeg" alt={`Label photo for ${title}`} quarterTurns={turns} />
+            <FileView
+              fileId={item.fileId}
+              mime="image/jpeg"
+              alt={`Label photo for ${title}`}
+              quarterTurns={turns}
+              outlines={item.boxesSeen && item.boxesSeen.turns === turns ? item.boxesSeen.spots : []}
+            />
             {item.state !== "edited" && !item.receipt && !reading && (
               <div className="actions">
                 <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
@@ -264,6 +270,13 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
                 </button>
               </>
             )}
+          </p>
+        )}
+        {item.boxesSeen && (
+          <p className="assumed">
+            Found {item.boxesSeen.count} labels in the photo
+            {item.boxesSeen.by === "labels" ? ", outlined and numbered on it" : item.boxesSeen.by === "qr" ? " by their QR codes" : " by their product code"}, so boxes
+            was set to {item.boxesSeen.count}, one per label. Boxes without a visible label, such as those behind others, aren't counted, so check the stack.
           </p>
         )}
         {item.unit !== UNIT && <p className="assumed">This was saved in {item.unit}. Check that the numbers are single units.</p>}

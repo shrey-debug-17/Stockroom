@@ -26,7 +26,7 @@ references are never returned as the invoice number. The original invoice image 
 - Received, pending and excess are separate figures.
 - Identical photos are flagged. Counting a second copy needs an explicit tick.
 - The sample label (`CSTC-E80LN`, CURRENT TRANSFORMER (CT), Autonics, 10 EA, no batch, no barcode) stays unlinked and can't affect a balance.
-- Counting boxes in receiving photos is requested but not built yet. It is waiting for a decision on which detection approach to use. Until then the receiver enters the number of boxes.
+- Suggest the number of boxes from the photo: one label is one box. Labels are found by their shape (white rectangles of a similar size on cardboard), and also by their QR codes or product code text, and the highest count is used. Two or more labels set Boxes, and labels found by shape are outlined and numbered on the photo. Boxes without a visible label are not counted, so the receiver checks the stack. No trained detection model is used.
 
 ## Units
 

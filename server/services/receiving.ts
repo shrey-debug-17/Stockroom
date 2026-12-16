@@ -1,6 +1,7 @@
 import { ObjectId, type WithId } from "mongodb";
 import { parseLabel } from "../../shared/labelParser";
 import { quantityFromLabel, roundQty, UNIT } from "../../shared/quantity";
+import type { BoxesSeen } from "../../shared/boxCount";
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type BatchDoc, type Collections, type InvoiceDoc, type LabelFields, type PhotoDoc, type ReceiptDoc } from "../db";
 import { findInvoice, lineViews, receivedByLine } from "./invoices";
@@ -159,6 +160,7 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
         fileId: p.fileId?.toHexString() ?? null,
         state: p.state as "unread" | "read" | "edited",
         sample: p.seedKey !== undefined,
+        boxesSeen: p.boxesSeen ?? null,
         duplicate: copies(p),
         // A confirmed item shows exactly what was confirmed.
         ...labelFields(active ?? p),
@@ -248,7 +250,14 @@ export async function addPhoto(db: Collections, actor: Actor, batchId: ObjectId,
 }
 
 /** Stores an OCR and barcode reading. It never overwrites something a person edited. */
-export async function applyLabelReading(db: Collections, actor: Actor, id: ObjectId, text: string, barcode: string): Promise<void> {
+export async function applyLabelReading(
+  db: Collections,
+  actor: Actor,
+  id: ObjectId,
+  text: string,
+  barcode: string,
+  seen: BoxesSeen | null,
+): Promise<void> {
   const photo = await findPhoto(db, actor, id);
   const found = parseLabel(text);
   await db.photos.updateOne(
@@ -260,8 +269,9 @@ export async function applyLabelReading(db: Collections, actor: Actor, id: Objec
         manufacturer: found.manufacturer,
         batchCode: found.batchCode,
         barcode,
-        ...quantityFromLabel(found.printed, photo.boxes),
+        ...quantityFromLabel(found.printed, seen?.count ?? photo.boxes),
         unit: UNIT,
+        boxesSeen: seen,
         labelText: text.slice(0, 5000),
         state: "read",
       },

@@ -1,4 +1,6 @@
 import type { InvoiceText } from "../../../shared/invoiceParser";
+import { boxesSeen, countCodeMentions, countLabels, type BoxesSeen, type Spot } from "../../../shared/boxCount";
+import { findLabels } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
 import { clean, crop, openImage, type Region } from "./image";
@@ -71,26 +73,63 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
   }
 }
 
-export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string }> {
+export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string; boxesSeen: BoxesSeen | null }> {
   const image = await openImage(blob, quarterTurns);
-  const barcode = await readBarcode(image);
+  const small = crop(image, WHOLE, 900);
+  const shapes = findLabels(small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
+  const codes = await readCodes(image);
   const prepared = clean(crop(image, WHOLE, 2200));
-  let { text } = await recognise(prepared, MODE.auto);
-  const found = parseLabel(text);
-  if (!found.productCode || !found.printed) text += `\n${(await recognise(prepared, MODE.sparse)).text}`;
-  return { text, barcode };
+  const first = (await recognise(prepared, MODE.auto)).text;
+  let second = "";
+  const found = parseLabel(first);
+  if (!found.productCode || !found.printed) second = (await recognise(prepared, MODE.sparse)).text;
+  const text = second ? `${first}\n${second}` : first;
+  // Each pass reads every label once, so the passes are compared rather than added up.
+  const code = parseLabel(text).productCode;
+  const mentions = Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
+  return { text, barcode: codes.barcode, boxesSeen: boxesSeen(shapes, countLabels(codes.spots), mentions, quarterTurns) };
 }
 
-async function readBarcode(image: HTMLCanvasElement): Promise<string> {
+/**
+ * Reads every barcode and QR code in the photo. Small codes on a stack of boxes are easier to
+ * find in closer, overlapping quarters, so those are read too and merged by position.
+ */
+async function readCodes(image: HTMLCanvasElement): Promise<{ barcode: string; spots: Spot[] }> {
   try {
     const { prepareZXingModule, readBarcodes } = await import("zxing-wasm/reader");
     prepareZXingModule({ overrides: { locateFile: (file: string) => `/ocr/${file}` } });
-    const context = image.getContext("2d")!;
-    const found = await readBarcodes(context.getImageData(0, 0, image.width, image.height), { tryHarder: true, maxNumberOfSymbols: 4 });
-    return (found.find((b) => b.isValid && b.text.trim())?.text ?? "").trim().slice(0, 200);
+    const spots: Spot[] = [];
+    let barcode = "";
+    const read = async (region: Region, zoom: number) => {
+      const w = (region.right - region.left) * image.width;
+      const h = (region.bottom - region.top) * image.height;
+      const view = crop(image, region, Math.max(w, h) * zoom);
+      const scale = view.width / w;
+      const found = await readBarcodes(view.getContext("2d")!.getImageData(0, 0, view.width, view.height), {
+        tryHarder: true,
+        maxNumberOfSymbols: 60,
+      });
+      for (const code of found) {
+        if (!code.isValid) continue;
+        barcode ||= code.text.trim().slice(0, 200);
+        const p = code.position;
+        const corners = [p.topLeft, p.topRight, p.bottomRight, p.bottomLeft];
+        spots.push({
+          format: code.format,
+          x: region.left * image.width + corners.reduce((t, c) => t + c.x, 0) / 4 / scale,
+          y: region.top * image.height + corners.reduce((t, c) => t + c.y, 0) / 4 / scale,
+          size: Math.hypot(p.topLeft.x - p.bottomRight.x, p.topLeft.y - p.bottomRight.y) / 1.41 / scale,
+        });
+      }
+    };
+    const quarters: Region[] = [0, 0.4].flatMap((top) => [0, 0.4].map((left) => ({ left, top, right: left + 0.6, bottom: top + 0.6 })));
+    await read(WHOLE, 1);
+    for (const quarter of quarters) await read(quarter, 1);
+    if (countLabels(spots) < 2) for (const quarter of quarters) await read(quarter, 2);
+    return { barcode, spots };
   } catch (error) {
-    // The label text is still worth reading without the barcode.
+    // The label text is still worth reading without the codes.
     console.error("Barcode reading failed", error);
-    return "";
+    return { barcode: "", spots: [] };
   }
 }

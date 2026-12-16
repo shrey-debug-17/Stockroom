@@ -221,6 +221,10 @@ progress::-webkit-progress-bar { background: #dfe5ee; }
 progress::-webkit-progress-value { background: var(--yellow); transition: width 0.4s; }
 progress::-moz-progress-bar { background: var(--yellow); }
 
+.outlined { position: relative; display: block; }
+/* Labels found in a photo: a yellow frame with a dark edge stays visible on white and on cardboard. */
+.outline { position: absolute; border: 3px solid var(--yellow); box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink); }
+.outline b { position: absolute; left: -5px; bottom: calc(100% + 2px); padding: 0.15rem 0.4rem; background: var(--yellow); color: var(--ink); font-size: 0.875rem; line-height: 1; }
 .camera { width: min(60rem, 100vw - 1.5rem); max-height: calc(100dvh - 1.5rem); padding: 1.1rem; border: 0; border-radius: 6px; color: inherit; }
 .camera[open] { display: grid; gap: 0.75rem; }
 .camera::backdrop { background: rgb(10 20 40 / 0.7); }

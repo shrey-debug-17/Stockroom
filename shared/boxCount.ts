@@ -1,0 +1,80 @@
+import type { LabelRect } from "./labelFinder";
+import { looseCode } from "./reconcile";
+
+/**
+ * Suggests how many boxes a photo shows by counting their labels. Only labels that are
+ * visible are counted: boxes hidden behind others, or cut off at the edge of the photo, are not.
+ */
+
+export interface Spot {
+  format: string;
+  x: number;
+  y: number;
+  size: number;
+}
+
+export interface BoxesSeen {
+  count: number;
+  /**
+   * How the labels were found. "labels": by their shape. "qr": by their QR codes or barcodes.
+   * "text": by the product code being read once per label.
+   */
+  by: "labels" | "qr" | "text";
+  /** Where the labels are, to outline them on the photo. Only when found by shape. */
+  spots: LabelRect[];
+  /** Quarter turns the photo was read at, so outlines are only drawn on the same view. */
+  turns: number;
+}
+
+/**
+ * Codes found in overlapping views of the photo are merged when they sit in the same place.
+ * If a label carries two kinds of code, only the most common kind is counted, so one box is
+ * never counted twice.
+ */
+export function countLabels(spots: Spot[]): number {
+  const byFormat = new Map<string, Spot[]>();
+  for (const spot of spots) {
+    const kept = byFormat.get(spot.format) ?? [];
+    const seen = kept.some((k) => Math.hypot(k.x - spot.x, k.y - spot.y) < Math.max(k.size, spot.size) * 0.6);
+    if (!seen) kept.push(spot);
+    byFormat.set(spot.format, kept);
+  }
+  return Math.max(0, ...[...byFormat.values()].map((s) => s.length));
+}
+
+/**
+ * Lines of OCR text that contain the product code. A label printing it once counts once. One
+ * character added, dropped or misread is allowed for longer codes, the commonest OCR slip.
+ */
+export function countCodeMentions(text: string, productCode: string): number {
+  const wanted = looseCode(productCode);
+  if (wanted.length < 4) return 0;
+  const slack = wanted.length >= 6 ? 1 : 0;
+  return text
+    .split("\n")
+    .filter((line) => (line.match(/[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]/gi) ?? []).some((token) => editDistance(looseCode(token), wanted) <= slack)).length;
+}
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/**
+ * One label is one box. Labels are found three ways: by their shape, by their codes and by their
+ * text. Each can miss a label, and none should find one that isn't there, so the highest count is
+ * the best guess, with shape winning a tie. One label says nothing beyond the default of one box,
+ * so only two or more is suggested.
+ */
+export function boxesSeen(shapes: LabelRect[], codes: number, mentions: number, turns = 0): BoxesSeen | null {
+  const count = Math.max(shapes.length, codes, mentions);
+  if (count < 2) return null;
+  const by = shapes.length === count ? "labels" : codes === count ? "qr" : "text";
+  return { count: Math.min(count, 500), by, spots: by === "labels" ? shapes.slice(0, 500) : [], turns };
+}

@@ -1,5 +1,6 @@
 import { findDates } from "./dates";
 import { normaliseUnit } from "./quantity";
+import { looseCode } from "./reconcile";
 
 /** Reads a photographed carton or product label into editable suggestions. */
 export interface LabelSuggestion {
@@ -19,7 +20,7 @@ const CODE_LABEL = new RegExp(
   "i",
 );
 const BATCH_LABEL = new RegExp(`\\b(?:batch|lot|b\\.?\\s?n[o0])\\b\\.?\\s*(?:n[o0]|number|code)?\\b${VALUE}([A-Z0-9][A-Z0-9\\-/]*[A-Z0-9])`, "i");
-const NAME_LABEL = /\b(?:description|product\s*name|item\s*name|desc)\b[:.\-\s]*(.{3,})$/i;
+const NAME_LABEL = /\b(?:description|desc|name)\b[:.\-\s]*(.{3,})$/i;
 const MAKER_LABEL = /\b(?:mfg\.?\s*by|manufactured\s*by|manufacturer|maker|brand|make)\b[:.\-\s]*(.{2,})$/i;
 const QTY_LABEL = new RegExp(`\\b(?:q'?\\s?ty|quantity|contents?|pack(?:ing)?\\s*(?:qty|size)?|net\\s*qty)\\b${VALUE}(\\d{1,6}(?:\\.\\d+)?)\\s*(${UNIT})?\\b`, "i");
 const QTY_UNIT = new RegExp(`(?<![\\w.\\-/])(\\d{1,6}(?:\\.\\d+)?)\\s*(${UNIT})\\b`, "i");
@@ -51,15 +52,17 @@ export function parseLabel(text: string): LabelSuggestion {
     .filter((l) => !BATCH_LABEL.test(l))
     .flatMap((l) => l.match(/[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]/gi) ?? [])
     .filter((t) => isCode(t) && t !== batchCode);
-  // A hyphenated token is more likely to be the model number than a plain serial.
-  const productCode = labelledCode ?? looseCodes.find((t) => t.includes("-")) ?? looseCodes[0] ?? "";
+  // A hyphenated token is more likely to be the model number than a plain serial. A photo of a
+  // stack shows the same label many times, so the reading that agrees with most of them wins.
+  const hyphenated = looseCodes.filter((t) => t.includes("-"));
+  const productCode = labelledCode ?? mostCommon(hyphenated.length > 0 ? hyphenated : looseCodes, looseCode) ?? "";
 
   const qty = first(QTY_LABEL) ?? first(QTY_UNIT);
   const quantity = qty ? Number(qty[1]) : 0;
 
   const manufacturer = trimEnds(first(MAKER_LABEL)?.[1] ?? "");
   const productName =
-    trimEnds(first(NAME_LABEL)?.[1] ?? "") ||
+    trimEnds(mostCommon(lines.flatMap((l) => NAME_LABEL.exec(l)?.[1] ?? []).map(trimEnds), (s) => s.toUpperCase()) ?? "") ||
     trimEnds(
       lines.find(
         (l) =>
@@ -76,6 +79,15 @@ export function parseLabel(text: string): LabelSuggestion {
     batchCode,
     printed: quantity > 0 ? { quantity, unit: qty![2] ? normaliseUnit(qty![2]) : null } : null,
   };
+}
+
+/** The value seen most often, compared by `key`; the first one seen wins a tie. */
+function mostCommon(values: string[], key: (value: string) => string): string | undefined {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(key(v), (counts.get(key(v)) ?? 0) + 1);
+  let best: string | undefined;
+  for (const v of values) if (best === undefined || counts.get(key(v))! > counts.get(key(best))!) best = v;
+  return best;
 }
 
 function trimEnds(value: string): string {

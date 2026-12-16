@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { boxesSeen, countCodeMentions, countLabels } from "../../shared/boxCount";
+import { findLabels } from "../../shared/labelFinder";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
@@ -91,5 +93,58 @@ describe("product labels", () => {
   });
   it("reports no quantity when none is printed", () => {
     expect(parseLabel("B2PB-B1D\n24VDC\n14-12-2026").printed).toBeNull();
+  });
+});
+
+describe("counting boxes from their labels", () => {
+  const spot = (x: number, y: number, format = "QRCode") => ({ format, x, y, size: 100 });
+
+  it("counts each label once, even when overlapping views find it twice", () => {
+    expect(countLabels([spot(0, 0), spot(400, 0), spot(10, 5), spot(0, 400), spot(405, 398)])).toBe(4);
+  });
+  it("counts one kind of code, so a label with a QR code and a barcode is one box", () => {
+    expect(countLabels([spot(0, 0), spot(0, 150, "EAN-13"), spot(400, 0), spot(400, 150, "EAN-13"), spot(800, 0)])).toBe(3);
+  });
+  it("counts lines that carry the product code, allowing for OCR look-alikes", () => {
+    const text = "SPC1-35-E\nEquipment Name POWER CONTROLLERS\nSPCl-35-E\n5PC1-35-E Power\nsSPC1-35-E\n(FP 31-35-E\nOther SPC1-40-E";
+    expect(countCodeMentions(text, "SPC1-35-E")).toBe(4);
+    expect(countCodeMentions("B2PB\nB2PB", "B2PB")).toBe(2);
+    expect(countCodeMentions("B2PC", "B2PB")).toBe(0);
+  });
+  it("suggests a count only from two labels up, taking the highest count and shape on a tie", () => {
+    const at = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i / 10, y: 0, w: 0.05, h: 0.05 }));
+    expect(boxesSeen(at(1), 1, 1)).toBeNull();
+    expect(boxesSeen([], 0, 3)).toEqual({ count: 3, by: "text", spots: [], turns: 0 });
+    expect(boxesSeen(at(2), 4, 6)).toMatchObject({ count: 6, by: "text", spots: [] });
+    expect(boxesSeen(at(3), 6, 3)).toMatchObject({ count: 6, by: "qr" });
+    expect(boxesSeen(at(6), 6, 5, 1)).toEqual({ count: 6, by: "labels", spots: at(6), turns: 1 });
+  });
+
+  it("finds labels by their shape: white rectangles on cardboard, not the floor or a sheet of paper", () => {
+    const [w, h] = [600, 450];
+    const px = new Uint8ClampedArray(w * h * 4);
+    const paint = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+    };
+    paint(0, 0, w, h, [168, 140, 104]); // cardboard
+    paint(0, 380, w, h, [222, 220, 214]); // pale floor along the bottom
+    const labels = [[30, 30], [230, 30], [430, 30], [30, 200], [230, 200], [430, 200]] as const;
+    for (const [x, y] of labels) {
+      paint(x, y, x + 120, y + 110, [240, 240, 236]);
+      paint(x + 10, y + 12, x + 80, y + 20, [30, 30, 30]); // a line of text
+      paint(x + 90, y + 70, x + 112, y + 92, [20, 20, 20]); // a QR code
+      paint(x, y + 96, x + 120, y + 110, [226, 80, 50]); // the red band
+    }
+    const found = findLabels(px, w, h);
+    expect(found).toHaveLength(6);
+    expect(found.every((r) => r.y < 0.75)).toBe(true);
+    expect(found.map((r) => [Math.round(r.x * w), Math.round(r.y * h)])).toEqual(labels.map(([x, y]) => [x, y]));
+  });
+  it("reads a stack of labels by majority, so one misread doesn't win", () => {
+    const stack = "SSPC1-35-E\nEquipment Name POWER CONTROLLERS\nSPC1-35-E\narthame POW\nSPC1-35-E\nname POWER CONTROLLERS";
+    expect(parseLabel(stack)).toMatchObject({ productCode: "SPC1-35-E", productName: "POWER CONTROLLERS" });
+  });
+  it("reads the product name after an Equipment Name label", () => {
+    expect(parseLabel("SPC1-35-E\nEquipment Name: POWER CONTROLLERS\nPower 220VAC").productName).toBe("POWER CONTROLLERS");
   });
 });

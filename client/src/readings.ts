@@ -60,8 +60,8 @@ export function startLabelReading(photoId: string, fileId: string, quarterTurns 
   void run(
     photoId,
     async (stillWanted) => {
-      const { text, barcode } = await readLabel(await fetchFile(fileId), quarterTurns);
-      if (stillWanted()) await api.receiving.applyReading.mutate({ photoId, text, barcode });
+      const { text, barcode, boxesSeen } = await readLabel(await fetchFile(fileId), quarterTurns);
+      if (stillWanted()) await api.receiving.applyReading.mutate({ photoId, text, barcode, boxesSeen });
     },
   );
 }

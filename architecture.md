@@ -65,9 +65,16 @@ through the signed-in, team-checked route.
 **Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
 teammates join with their invite code.
 
+**Boxes are counted by their labels.** `shared/labelFinder.ts` finds white, similarly sized rectangles
+in a 900-pixel copy of the photo, with plain image processing and no model. Brightness is judged against
+the whole photo and against the nearby area, and the larger count is kept, because each one alone fails
+in a deep shadow or under tinted light. QR codes and product code text are counted too, and the highest
+of the three counts wins.
+
 ## Known limits
 
 - The limits on wrong passwords and codes are kept in memory, so they are per server process.
 - There is no password reset by email, because no mail service is set up.
+- Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
 - OCR can misread characters such as B/8 and O/0. Look-alike product codes trigger a warning, but the review step is the real safeguard.
 - Files whose upload finished but were never attached to a record are not cleaned up.

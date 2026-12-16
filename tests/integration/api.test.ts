@@ -237,6 +237,21 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await read()).toMatchObject({ productCode: "TYPED-1", state: "edited" });
   });
 
+  it("sets boxes from the labels counted in the photo, but never over a person's edit", async () => {
+    const p = await signUp();
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Stack", invoiceId: null });
+    const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(png(5))).body.id });
+    const read = async () => (await p.api.receiving.batch.query({ id: batchId })).items[0]!;
+    await p.api.receiving.applyReading.mutate({ photoId, text: "MODEL: SPC1-35-E\nQTY: 4 EA", barcode: "", boxesSeen: { count: 6, by: "labels", spots: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }], turns: 0 } });
+    expect(await read()).toMatchObject({ boxes: 6, unitsPerBox: 4, total: 24, boxesSeen: { count: 6, by: "labels", spots: [{ x: 0.1 }] } });
+    await p.api.receiving.applyReading.mutate({ photoId, text: "MODEL: SPC1-35-E", barcode: "" });
+    expect(await read()).toMatchObject({ boxes: 6, total: 6, boxesSeen: null });
+    await p.api.receiving.saveItem.mutate(item(photoId, null, { boxes: 9, total: 90 }));
+    await p.api.receiving.applyReading.mutate({ photoId, text: "", barcode: "", boxesSeen: { count: 2, by: "text", spots: [], turns: 0 } });
+    expect(await read()).toMatchObject({ boxes: 9, total: 90 });
+    await expect(p.api.receiving.applyReading.mutate({ photoId, text: "", barcode: "", boxesSeen: { count: 1, by: "qr", spots: [], turns: 0 } })).rejects.toThrow();
+  });
+
   it("flags an identical photo and only counts it again when told to", async () => {
     const p = await signUp();
     const invoice = await confirmedInvoice(p, "R-6");
