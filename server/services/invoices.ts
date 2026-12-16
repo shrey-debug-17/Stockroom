@@ -2,6 +2,7 @@ import { ObjectId, type WithId } from "mongodb";
 import { parseInvoice, type InvoiceText } from "../../shared/invoiceParser";
 import { roundQty, UNIT } from "../../shared/quantity";
 import { balanceOf, progressOf } from "../../shared/reconcile";
+import { supplierKey } from "../../shared/supplier";
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type Collections, type InvoiceDoc, type InvoiceLineDoc } from "../db";
 
@@ -58,6 +59,25 @@ export async function findInvoice(db: Collections, actor: Actor, id: ObjectId): 
   return invoice;
 }
 
+export type InvoiceSummary = ReturnType<typeof summarise>;
+
+/** One row of an invoice list, with its totals across all lines. */
+export function summarise(invoice: InvoiceDoc, received: Map<string, number>) {
+  const balances = lineViews(invoice, received).map((l) => l.balance);
+  const sum = (key: keyof (typeof balances)[number]) => roundQty(balances.reduce((t, b) => t + b[key], 0));
+  return {
+    id: invoice._id.toHexString(),
+    status: invoice.status as "draft" | "confirmed",
+    supplier: invoice.supplier,
+    supplierKey: supplierKey(invoice.supplier),
+    invoiceNumber: invoice.invoiceNumber,
+    invoiceDate: invoice.invoiceDate,
+    lineCount: invoice.lines.length,
+    progress: progressOf(balances),
+    totals: { ordered: sum("ordered"), received: sum("received"), pending: sum("pending"), excess: sum("excess") },
+  };
+}
+
 export async function listInvoices(db: Collections, actor: Actor, search: string) {
   const term = search.trim();
   const pattern = new RegExp(escapeRegex(term), "i");
@@ -77,20 +97,7 @@ export async function listInvoices(db: Collections, actor: Actor, search: string
   const received = await receivedByLine(db, actor, shown.map((i) => i._id));
   return {
     more: invoices.length > LIST_LIMIT,
-    invoices: shown.map((invoice) => {
-      const balances = lineViews(invoice as InvoiceDoc, received).map((l) => l.balance);
-      const sum = (key: keyof (typeof balances)[number]) => roundQty(balances.reduce((t, b) => t + b[key], 0));
-      return {
-        id: invoice._id.toHexString(),
-        status: invoice.status,
-        supplier: invoice.supplier,
-        invoiceNumber: invoice.invoiceNumber,
-        invoiceDate: invoice.invoiceDate,
-        lineCount: invoice.lines.length,
-        progress: progressOf(balances),
-        totals: { ordered: sum("ordered"), received: sum("received"), pending: sum("pending"), excess: sum("excess") },
-      };
-    }),
+    invoices: shown.map((invoice) => summarise(invoice as InvoiceDoc, received)),
   };
 }
 

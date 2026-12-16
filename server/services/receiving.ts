@@ -1,3 +1,4 @@
+import type { LabelRect } from "../../shared/labelFinder";
 import { ObjectId, type WithId } from "mongodb";
 import { parseLabel } from "../../shared/labelParser";
 import { quantityFromLabel, roundQty, UNIT } from "../../shared/quantity";
@@ -284,7 +285,12 @@ export async function applyLabelReading(
 export interface ItemInput extends Omit<LabelFields, "unit"> {
   photoId: ObjectId;
   invoiceLineId: ObjectId | null;
+  marks?: LabelRect[] | null;
 }
+
+/** A person's marks replace what was found, drawn on the photo as it was taken. */
+const marked = (input: ItemInput) =>
+  input.marks ? { boxesSeen: { count: input.marks.length, by: "marked" as const, spots: input.marks.map(({ x, y, w, h }) => ({ x, y, w, h })), turns: 0 } } : {};
 
 function cleanFields(input: ItemInput): LabelFields {
   return {
@@ -301,7 +307,7 @@ export async function saveItem(db: Collections, actor: Actor, input: ItemInput):
   if (input.invoiceLineId) await findLine(db, actor, photo, input.invoiceLineId);
   await db.photos.updateOne(
     { _id: photo._id, teamId: actor.teamId },
-    { $set: { ...cleanFields(input), invoiceLineId: input.invoiceLineId, state: "edited" } },
+    { $set: { ...cleanFields(input), ...marked(input), invoiceLineId: input.invoiceLineId, state: "edited" } },
   );
 }
 
@@ -374,7 +380,7 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     if (!winner) throw error;
     return { alreadyConfirmed: true, receipt: receiptView(winner) };
   }
-  await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, invoiceLineId: line._id, state: "edited" } });
+  await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, ...marked(input), invoiceLineId: line._id, state: "edited" } });
   return { alreadyConfirmed: false, receipt: receiptView(receipt) };
 }
 

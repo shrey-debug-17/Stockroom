@@ -1,5 +1,5 @@
 import type { InvoiceText } from "../../../shared/invoiceParser";
-import { boxesSeen, countCodeMentions, countLabels, type BoxesSeen, type Spot } from "../../../shared/boxCount";
+import { boxesSeen, countCodeMentions, countLabels, type Found, type Spot } from "../../../shared/boxCount";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
@@ -73,7 +73,7 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
   }
 }
 
-export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string; boxesSeen: BoxesSeen | null }> {
+export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string; boxesSeen: Found | null }> {
   const image = await openImage(blob, quarterTurns);
   const small = crop(image, WHOLE, 900);
   const shapes = findLabels(small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data, small.width, small.height);

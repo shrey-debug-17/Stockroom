@@ -17,13 +17,32 @@ export interface BoxesSeen {
   count: number;
   /**
    * How the labels were found. "labels": by their shape. "qr": by their QR codes or barcodes.
-   * "text": by the product code being read once per label.
+   * "text": by the product code being read once per label. "marked": a person marked them.
    */
-  by: "labels" | "qr" | "text";
+  by: "labels" | "qr" | "text" | "marked";
   /** Where the labels are, to outline them on the photo. Only when found by shape. */
   spots: LabelRect[];
   /** Quarter turns the photo was read at, so outlines are only drawn on the same view. */
   turns: number;
+}
+
+/** What reading a photo can find on its own, before anyone corrects it. */
+export type Found = BoxesSeen & { by: "labels" | "qr" | "text" };
+
+/**
+ * Label outlines found on a turned copy of the photo, moved back onto the photo as it was taken,
+ * so they can be drawn on it. Reading turns the photo clockwise.
+ */
+export function onPhoto(spots: LabelRect[], turns: number): LabelRect[] {
+  const k = ((turns % 4) + 4) % 4;
+  if (k === 0) return spots.map(({ x, y, w, h }) => ({ x, y, w, h }));
+  return spots.map((r) => {
+    let corners: [number, number][] = [[r.x, r.y], [r.x + r.w, r.y + r.h]];
+    // One clockwise turn takes (x, y) to (1 - y, x); undo it k times.
+    for (let i = 0; i < k; i++) corners = corners.map(([u, v]) => [v, 1 - u]);
+    const [[x1, y1], [x2, y2]] = corners as [[number, number], [number, number]];
+    return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+  });
 }
 
 /**
@@ -72,7 +91,7 @@ function editDistance(a: string, b: string): number {
  * the best guess, with shape winning a tie. One label says nothing beyond the default of one box,
  * so only two or more is suggested.
  */
-export function boxesSeen(shapes: LabelRect[], codes: number, mentions: number, turns = 0): BoxesSeen | null {
+export function boxesSeen(shapes: LabelRect[], codes: number, mentions: number, turns = 0): Found | null {
   const count = Math.max(shapes.length, codes, mentions);
   if (count < 2) return null;
   const by = shapes.length === count ? "labels" : codes === count ? "qr" : "text";

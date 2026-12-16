@@ -1,5 +1,7 @@
-import { Minus, Plus, RotateCw } from "lucide-react";
-import { useState } from "react";
+import { Check, Minus, Plus, RotateCw, SquareDashedMousePointer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { onPhoto } from "../../../shared/boxCount";
+import type { LabelRect } from "../../../shared/labelFinder";
 import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
 import { compareCodes, groupLines } from "../../../shared/reconcile";
 import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
@@ -14,6 +16,16 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
   const reading = useReading(item.id);
   const [turns, setTurns] = useState(0);
   const waiting = item.state === "unread" && item.fileId !== null;
+  // Marks a person has changed on the photo; null while they show what was found.
+  const [marks, setMarks] = useState<LabelRect[] | null>(null);
+  const [marking, setMarking] = useState(false);
+  const seen = JSON.stringify(item.boxesSeen);
+  useEffect(() => {
+    setMarks(null);
+    setMarking(false);
+  }, [seen]);
+  const found = item.boxesSeen ? onPhoto(item.boxesSeen.spots, item.boxesSeen.turns) : [];
+  const canMark = !item.receipt && !item.sample && !reading && !waiting && item.fileId !== null;
   const title = item.productCode || item.productName || (waiting ? "New photo" : "New item");
 
   return (
@@ -30,9 +42,19 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
               mime="image/jpeg"
               alt={`Label photo for ${title}`}
               quarterTurns={turns}
-              outlines={item.boxesSeen && item.boxesSeen.turns === turns ? item.boxesSeen.spots : []}
+              outlines={marks ?? found}
+              onMarks={marking ? setMarks : undefined}
             />
-            {item.state !== "edited" && !item.receipt && !reading && (
+            {canMark && (
+              <div className="actions">
+                <button type="button" className={marking ? "button button-main" : "button"} onClick={() => setMarking(!marking)} aria-pressed={marking}>
+                  {marking ? <Check aria-hidden /> : <SquareDashedMousePointer aria-hidden />}
+                  {marking ? `Done: ${amount((marks ?? found).length, "boxes")}` : "Fix the box count"}
+                </button>
+                {marking && <p className="hint">Tap a box that has no number to add it. Tap a number to take it away.</p>}
+              </div>
+            )}
+            {item.state !== "edited" && !item.receipt && !reading && !marking && (
               <div className="actions">
                 <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
                   <RotateCw aria-hidden /> Turn
@@ -64,7 +86,7 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
             </div>
           ) : (
             // A new reading or an undone receipt starts the form again from the stored values.
-            <ItemForm key={`${batch.invoice?.id}/${item.perBoxSource}/${item.productCode}/${item.total}/${item.voided.length}`} item={item} batch={batch} />
+            <ItemForm key={`${batch.invoice?.id}/${item.perBoxSource}/${item.productCode}/${item.total}/${item.voided.length}`} item={item} batch={batch} marks={marks} />
           )}
         </div>
       </div>
@@ -139,7 +161,7 @@ function Voided({ item }: { item: Item }) {
   );
 }
 
-function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
+function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: LabelRect[] | null }) {
   const lines = batch.invoice?.lines ?? [];
   // Invoices often list one product on several lines; they are received as one choice.
   const groups = groupLines(lines);
@@ -168,6 +190,15 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
   };
   const set = (key: keyof typeof text) => edit((value: string) => setText((t) => ({ ...t, [key]: value })));
 
+  // Marking boxes on the photo sets the box count.
+  const firstMarks = useRef(marks);
+  useEffect(() => {
+    if (marks === firstMarks.current || marks === null) return;
+    if (marks.length > 0) setBoxes(String(marks.length));
+    setDirty(true);
+    setProblem("");
+  }, [marks]);
+
   const perBoxNumber = parseNumber(perBox);
   const boxesNumber = parseNumber(boxes);
   const suggested = perBoxNumber !== null && boxesNumber !== null ? suggestTotal(perBoxNumber, boxesNumber) : null;
@@ -179,7 +210,7 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
   const payload = () =>
     perBoxNumber === null || boxesNumber === null || total === null
       ? null
-      : { photoId: item.id, invoiceLineId: lineId, ...text, unitsPerBox: perBoxNumber, perBoxSource: source, boxes: boxesNumber, total };
+      : { photoId: item.id, invoiceLineId: lineId, ...text, unitsPerBox: perBoxNumber, perBoxSource: source, boxes: boxesNumber, total, marks };
 
   const save = trpc.receiving.saveItem.useMutation({ meta: { inline: true } });
   const confirm = trpc.receiving.confirm.useMutation({ meta: { inline: true } });
@@ -282,12 +313,18 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
             )}
           </p>
         )}
-        {item.boxesSeen && (
-          <p className="assumed">
-            Found {item.boxesSeen.count} labels in the photo
-            {item.boxesSeen.by === "labels" ? ", outlined and numbered on it" : item.boxesSeen.by === "qr" ? " by their QR codes" : " by their product code"}, so boxes
-            was set to {item.boxesSeen.count}, one per label. Boxes without a visible label, such as those behind others, aren't counted, so check the stack.
-          </p>
+        {marks ? (
+          <p className="assumed">You marked {amount(marks.length, "boxes")} on the photo{marks.length > 0 ? ", so boxes follows that" : ""}. Save or confirm to keep the marks.</p>
+        ) : item.boxesSeen?.by === "marked" ? (
+          <p className="assumed">Boxes was marked on the photo by hand: {amount(item.boxesSeen.count, "boxes")}.</p>
+        ) : (
+          item.boxesSeen && (
+            <p className="assumed">
+              Found {item.boxesSeen.count} labels in the photo
+              {item.boxesSeen.by === "labels" ? ", outlined and numbered on it" : item.boxesSeen.by === "qr" ? " by their QR codes" : " by their product code"}, so boxes was set
+              to {item.boxesSeen.count}, one per label. Boxes without a visible label, such as those behind others, aren't counted. If the count is off, use Fix the box count.
+            </p>
+          )
         )}
         {item.unit !== UNIT && <p className="assumed">This was saved in {item.unit}. Check that the numbers are single units.</p>}
         {source === "assumed" && <p className="assumed">No quantity in units could be read from a label, so this assumes 1 unit per box. Change it if a box holds more.</p>}

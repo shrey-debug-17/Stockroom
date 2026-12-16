@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { boxesSeen, countCodeMentions, countLabels } from "../../shared/boxCount";
+import { boxesSeen, onPhoto, countCodeMentions, countLabels } from "../../shared/boxCount";
 import { findLabels } from "../../shared/labelFinder";
+import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
@@ -120,6 +121,15 @@ describe("counting boxes from their labels", () => {
     expect(boxesSeen(at(6), 6, 5, 1)).toEqual({ count: 6, by: "labels", spots: at(6), turns: 1 });
   });
 
+  it("moves outlines found on a turned photo back onto the photo as taken", () => {
+    const r = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 };
+    expect(onPhoto([r], 0)).toEqual([r]);
+    // Turned once clockwise, the turned photo's top-left corner was the photo's bottom-left.
+    const back = onPhoto([r], 1)[0]!;
+    expect([back.x, back.y, back.w, back.h].map((n) => +n.toFixed(6))).toEqual([0.2, 0.6, 0.1, 0.3]);
+    const twice = onPhoto([r], 2)[0]!;
+    expect([twice.x, twice.y].map((n) => +n.toFixed(6))).toEqual([0.6, 0.7]);
+  });
   it("finds labels by their shape: white rectangles on cardboard, not the floor or a sheet of paper", () => {
     const [w, h] = [600, 450];
     const px = new Uint8ClampedArray(w * h * 4);
@@ -135,10 +145,25 @@ describe("counting boxes from their labels", () => {
       paint(x + 90, y + 70, x + 112, y + 92, [20, 20, 20]); // a QR code
       paint(x, y + 96, x + 120, y + 110, [226, 80, 50]); // the red band
     }
+    paint(250, 395, 370, 440, [236, 236, 232]); // a blank pale card on the floor: no print, not a label
     const found = findLabels(px, w, h);
     expect(found).toHaveLength(6);
     expect(found.every((r) => r.y < 0.75)).toBe(true);
     expect(found.map((r) => [Math.round(r.x * w), Math.round(r.y * h)])).toEqual(labels.map(([x, y]) => [x, y]));
+  });
+  it("sees white labels under a warm lamp", () => {
+    const [w, h] = [600, 300];
+    const px = new Uint8ClampedArray(w * h * 4);
+    const paint = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+    };
+    paint(0, 0, w, h, [150, 112, 70]); // cardboard, orange under the lamp
+    for (const x of [30, 230, 430]) {
+      paint(x, 60, x + 120, 170, [235, 214, 170]); // white labels look cream
+      paint(x + 10, 72, x + 80, 80, [40, 30, 20]);
+      paint(x + 90, 130, x + 112, 152, [30, 24, 16]);
+    }
+    expect(findLabels(px, w, h)).toHaveLength(3);
   });
   it("reads a stack of labels by majority, so one misread doesn't win", () => {
     const stack = "SSPC1-35-E\nEquipment Name POWER CONTROLLERS\nSPC1-35-E\narthame POW\nSPC1-35-E\nname POWER CONTROLLERS";
@@ -175,5 +200,26 @@ describe("one product on several invoice lines", () => {
       { invoiceLineId: "b", status: "confirmed", total: 2 },
     ]);
     expect([balances.get("a")!.received, balances.get("b")!.received]).toEqual([10, 6]);
+  });
+});
+
+describe("suppliers", () => {
+  it("folds the ways one supplier is written into one key", () => {
+    const names = ["Autonics Automation India Pvt. Ltd.", "AUTONICS AUTOMATION INDIA PRIVATE LIMITED", "Autonics Automat ion India Pvt. Ltd.", "Autonics Automation India Pvt Ltd,"];
+    expect(new Set(names.map(supplierKey))).toEqual(new Set(["autonicsautomationindia"]));
+    expect(supplierKey("Acme Switchgear LLP")).not.toBe(supplierKey("Acme Controls LLP"));
+    expect(supplierKey("Ltd")).toBe("ltd");
+    expect(supplierKey("")).toBe("unknown");
+  });
+  it("makes a monogram for companies without a logo", () => {
+    expect(monogram("Autonics Automation India Pvt. Ltd.")).toBe("AA");
+    expect(monogram("AVINYA ENGINEERS Pvt. Ltd.")).toBe("AE");
+    expect(monogram("Keyence")).toBe("KE");
+  });
+  it("accepts a website in any common form and nothing else", () => {
+    expect(websiteDomain("https://www.autonics.com/in/")).toBe("autonics.com");
+    expect(websiteDomain("avinyaengineers.com")).toBe("avinyaengineers.com");
+    expect(websiteDomain("WWW.Example.co.in")).toBe("example.co.in");
+    for (const bad of ["", "not a site", "localhost", "http://192.168.1.4", "javascript:alert(1)", "a.b"]) expect(websiteDomain(bad)).toBeNull();
   });
 });

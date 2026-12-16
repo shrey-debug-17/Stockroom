@@ -26,7 +26,12 @@ beforeAll(async () => {
   if (!mongo) return;
   storage = await mkdtemp(path.join(tmpdir(), "stockroom-"));
   database = createDatabase(mongo.uri, mongo.db);
-  const app = createApp({ database, files: localFileStore(storage), production: true, cookieSecure: false, trustProxy: 1 });
+  // Stands in for Google's favicon service: a real logo for one site, the tiny globe for others.
+  const fetchLogo = async (domain: string) =>
+    domain === "autonics.com"
+      ? sharp({ create: { width: 128, height: 128, channels: 4, background: { r: 230, g: 60, b: 30, alpha: 1 } } }).png().toBuffer()
+      : sharp({ create: { width: 16, height: 16, channels: 4, background: { r: 120, g: 120, b: 120, alpha: 1 } } }).png().toBuffer();
+  const app = createApp({ database, files: localFileStore(storage), production: true, cookieSecure: false, trustProxy: 1, fetchLogo });
   app.use(handleErrors);
   server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -304,6 +309,22 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await expect(p.api.receiving.applyReading.mutate({ photoId, text: "", barcode: "", boxesSeen: { count: 1, by: "qr", spots: [], turns: 0 } })).rejects.toThrow();
   });
 
+  it("keeps boxes a person marked on the photo", async () => {
+    const p = await signUp();
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Marked", invoiceId: null });
+    const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(png(8))).body.id });
+    await p.api.receiving.applyReading.mutate({ photoId, text: "MODEL: SPC1-35-E", barcode: "", boxesSeen: { count: 2, by: "labels", spots: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.5, y: 0.1, w: 0.2, h: 0.2 }], turns: 0 } });
+    const marks = [0.05, 0.35, 0.65].map((x) => ({ x, y: 0.4, w: 0.2, h: 0.2, angle: 3 }));
+    await p.api.receiving.saveItem.mutate({ ...item(photoId, null, { boxes: 3, total: 3 }), marks });
+    const saved = (await p.api.receiving.batch.query({ id: batchId })).items[0]!;
+    expect(saved).toMatchObject({ boxes: 3, boxesSeen: { count: 3, by: "marked", turns: 0 } });
+    expect(saved.boxesSeen!.spots[2]).toEqual({ x: 0.65, y: 0.4, w: 0.2, h: 0.2 });
+    await expect(p.api.receiving.saveItem.mutate({ ...item(photoId, null), marks: [{ x: 2, y: 0, w: 0.1, h: 0.1 }] })).rejects.toThrow();
+    // Saving without marks leaves the marked ones alone.
+    await p.api.receiving.saveItem.mutate(item(photoId, null, { boxes: 3, total: 6, unitsPerBox: 2 }));
+    expect((await p.api.receiving.batch.query({ id: batchId })).items[0]!.boxesSeen).toMatchObject({ by: "marked", count: 3 });
+  });
+
   it("flags an identical photo and only counts it again when told to", async () => {
     const p = await signUp();
     const invoice = await confirmedInvoice(p, "R-6");
@@ -456,6 +477,64 @@ describe.skipIf(!mongo)("set up for a public address", () => {
       base = local;
       hosted.close();
     }
+  });
+});
+
+describe.skipIf(!mongo)("suppliers", () => {
+  it("groups invoices by company however its name was written, with totals", async () => {
+    const p = await signUp();
+    const make = async (supplier: string, number: string, ordered: number) => {
+      const id = await p.api.invoices.create.mutate({ fileId: null });
+      await p.api.invoices.confirm.mutate({ id, version: 1, supplier, invoiceNumber: number, invoiceDate: "2026-12-15", lines: [{ productCode: "X-1", description: "", orderedQty: ordered }] });
+    };
+    await make("Autonics Automation India Pvt. Ltd.", "A-1", 10);
+    await make("Autonics Automat ion India Pvt. Ltd.", "A-2", 20);
+    await make("AUTONICS AUTOMATION INDIA PRIVATE LIMITED", "A-3", 5);
+    await make("Autonics Automation India Pvt. Ltd.", "A-4", 5);
+    await make("AVINYA ENGINEERS Pvt. Ltd.", "V-1", 5);
+    await p.api.invoices.create.mutate({ fileId: null });
+
+    const list = await p.api.suppliers.list.query();
+    const autonics = list.find((c) => c.key === "autonicsautomationindia")!;
+    expect(autonics).toMatchObject({ name: "Autonics Automation India Pvt. Ltd.", invoiceCount: 4, toReview: 0, totals: { ordered: 40, received: 0 }, logo: null });
+    expect(list.map((c) => c.key)).toEqual(expect.arrayContaining(["avinyaengineers", "unknown"]));
+    expect(list[0]!.key).toBe("unknown"); // the one with an invoice to review comes first
+    const page = await p.api.suppliers.get.query({ key: "autonicsautomationindia" });
+    expect(page.invoices.map((i) => i.invoiceNumber).sort()).toEqual(["A-1", "A-2", "A-3", "A-4"]);
+    await expect(p.api.suppliers.get.query({ key: "nobody" })).rejects.toThrow(/no invoices/);
+  });
+
+  it("fetches a logo from the website, keeps an uploaded one, and shows it only to the team", async () => {
+    const p = await signUp();
+    const id = await p.api.invoices.create.mutate({ fileId: null });
+    await p.api.invoices.confirm.mutate({ id, version: 1, supplier: "Autonics Automation India Pvt. Ltd.", invoiceNumber: "L-1", invoiceDate: "2026-12-15", lines: [{ productCode: "X-1", description: "", orderedQty: 1 }] });
+    const key = "autonicsautomationindia";
+
+    await expect(p.api.suppliers.setWebsite.mutate({ key, website: "not a website" })).rejects.toThrow(/web address/);
+    expect(await p.api.suppliers.setWebsite.mutate({ key, website: "https://www.unknown-site.com/x" })).toEqual({ logoFound: false });
+    expect(await p.api.suppliers.get.query({ key })).toMatchObject({ website: "unknown-site.com", logo: null });
+
+    expect(await p.api.suppliers.setWebsite.mutate({ key, website: "autonics.com" })).toEqual({ logoFound: true });
+    const withLogo = await p.api.suppliers.get.query({ key });
+    expect(withLogo.logo).toMatch(/^\/api\/suppliers\/autonicsautomationindia\/logo\?v=\d+$/);
+    const logo = await p.request(`${base}${withLogo.logo}`);
+    expect(logo.headers.get("content-type")).toBe("image/png");
+    expect((await sharp(Buffer.from(await logo.arrayBuffer())).metadata()).width).toBe(160);
+
+    const upload = (await p.upload(await sharp({ create: { width: 300, height: 100, channels: 3, background: "#1a4fa3" } }).png().toBuffer(), "logo.png")).body.id;
+    await p.api.suppliers.setLogo.mutate({ key, fileId: upload });
+    const uploaded = (await p.api.suppliers.get.query({ key })).logo;
+    await p.api.suppliers.setWebsite.mutate({ key, website: "autonics.com" });
+    expect((await p.api.suppliers.get.query({ key })).logo).toBe(uploaded);
+
+    const stranger = await signUp();
+    expect((await stranger.request(`${base}/api/suppliers/${key}/logo`)).status).toBe(404);
+    await expect(stranger.api.suppliers.setWebsite.mutate({ key, website: "autonics.com" })).rejects.toThrow(/no invoices/);
+    await expect(stranger.api.suppliers.setLogo.mutate({ key, fileId: upload })).rejects.toThrow(/no invoices/);
+    expect((await fetch(`${base}/api/suppliers/${key}/logo`)).status).toBe(401);
+
+    await p.api.suppliers.removeLogo.mutate({ key });
+    expect((await p.api.suppliers.get.query({ key })).logo).toBeNull();
   });
 });
 

@@ -3,6 +3,13 @@
 A phone-friendly web app for warehouse receiving. Upload a supplier invoice, check what was
 read from it, photograph carton labels, and reconcile what arrived against what was ordered.
 
+Invoices are grouped by supplier. Open a supplier and enter its website once: the server
+fetches the company's icon through Google's public favicon service and keeps it. If none is
+found, upload a logo instead.
+
+Box counts come from the labels found in a photo. If one is missed or extra, tap Fix the box
+count and tap the photo to add or remove boxes.
+
 Needs Node.js 22.13 or newer.
 
 ## Try it on your computer

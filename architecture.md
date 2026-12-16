@@ -76,10 +76,12 @@ signed-in team and never cached.
 **Labels are measured at their own angle**, so tilted or skewed labels are still found. On a stack, the three
 largest labels are also read up close, straightened and turned until their text reads best.
 
-**Boxes are counted by their labels.** `shared/labelFinder.ts` finds white, similarly sized rectangles
-in a 900-pixel copy of the photo, with plain image processing and no model. Brightness is judged against
-the whole photo and against the nearby area, and the larger count is kept, because each one alone fails
-in a deep shadow or under tinted light. QR codes and product code text are counted too, and the highest
+**Boxes are counted by their labels.** `shared/labelFinder.ts` keeps only white, colourless spots in a
+900-pixel copy of the photo and counts those shaped and sized like labels, with plain image processing and no
+model. "White" is judged five ways: bright against the whole photo, bright against the nearby area, and three
+cuts on whiteness (brightness minus colour), which finds labels in shade where they are barely brighter than
+cardboard but far less coloured. Each way misses labels in some light, and the shape and size checks stop any
+of them inventing one, so the way that finds the most labels is kept. QR codes and product code text are counted too, and the highest
 of the three counts wins.
 
 ## Known limits

@@ -22,10 +22,11 @@ export function findLabels(rgba: Uint8ClampedArray, width: number, height: numbe
   const n = width * height;
   const v = new Float32Array(n);
   const s = new Float32Array(n);
+  const [gr, gg, gb] = whiteBalance(rgba, n);
   for (let i = 0; i < n; i++) {
-    const r = rgba[i * 4]!;
-    const g = rgba[i * 4 + 1]!;
-    const b = rgba[i * 4 + 2]!;
+    const r = Math.min(255, rgba[i * 4]! * gr);
+    const g = Math.min(255, rgba[i * 4 + 1]! * gg);
+    const b = Math.min(255, rgba[i * 4 + 2]! * gb);
     const max = Math.max(r, g, b);
     v[i] = max;
     s[i] = max === 0 ? 0 : ((max - Math.min(r, g, b)) / max) * 255;
@@ -33,18 +34,103 @@ export function findLabels(rgba: Uint8ClampedArray, width: number, height: numbe
   // "White" means less coloured than most of the photo, which is mostly cardboard, so a warm
   // or cool light doesn't change the answer.
   const maxColour = Math.max(50, percentile(s, 0.5) * 0.75);
+  // Whiteness: bright and colourless together. In shade a label is barely brighter than the
+  // cardboard around it, but it is always far less coloured.
+  const white = new Float32Array(n);
+  for (let i = 0; i < n; i++) white[i] = v[i]! - 1.2 * s[i]!;
 
-  // Brightness is judged two ways, against the brightest part of the whole photo and against the
-  // brightest part nearby. The first misses labels in a deep shadow; the second can be fooled by
-  // a strongly tinted light. Neither finds a label that isn't there, so the larger count is kept.
+  // Labels are separated from the cardboard several ways. Each one misses labels in some light
+  // (a deep shadow, a tinted lamp, glare from a flash, grey cardboard), and the size, shape and
+  // print checks stop any of them finding a label that isn't there.
   const whole = percentile(v, 0.98);
-  const global = shapes(width, height, (i) => v[i]! >= whole * 0.82 && s[i]! <= maxColour);
   const nearby = localWhite(v, width, height);
-  const local = shapes(width, height, (i) => v[i]! >= nearby[i]! * 0.82 && s[i]! <= maxColour);
-  return local.length > global.length ? local : global;
+  const whiteNearby = localWhite(white, width, height);
+  const whitest = percentile(white, 0.99);
+  const cut = otsu(white);
+  const tries: ((i: number) => boolean)[] = [
+    (i) => v[i]! >= whole * 0.82 && s[i]! <= maxColour,
+    (i) => v[i]! >= nearby[i]! * 0.82 && s[i]! <= maxColour,
+    (i) => white[i]! >= whiteNearby[i]! * 0.72,
+    // Stricter, for glare: where a flash washes the cardboard pale, only the label stays pure white.
+    (i) => white[i]! >= whiteNearby[i]! * 0.88,
+    (i) => white[i]! >= whitest * 0.55,
+    (i) => white[i]! > cut,
+  ];
+  const results = tries.map((isWhite) => shapes(width, height, isWhite, v));
+  // The way that finds the most labels is trusted for their size. Labels the others find in
+  // places it missed (a patch of glare, a deeper shadow) are added when they are the same size.
+  const best = results.reduce((a, b) => (b.length > a.length ? b : a));
+  if (best.length === 0) return [];
+  const typical = median(best.map((r) => r.w * r.h));
+  const labels = [...best];
+  for (const found of results) {
+    for (const r of found) {
+      const size = r.w * r.h;
+      if (size < 0.6 * typical || size > 1.7 * typical) continue;
+      if (labels.some((l) => overlaps(l, r))) continue;
+      labels.push(r);
+    }
+  }
+  return inRows(labels);
 }
 
-function shapes(width: number, height: number, isWhite: (i: number) => boolean): LabelRect[] {
+function overlaps(a: LabelRect, b: LabelRect): boolean {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 && w * h > 0.15 * Math.min(a.w * a.h, b.w * b.h);
+}
+
+/** Numbered row by row, left to right, the way a person counts a stack. */
+function inRows(labels: LabelRect[]): LabelRect[] {
+  // A new row starts where the next label sits more than half a label lower, so a tilted photo
+  // still reads as rows.
+  const rowHeight = median(labels.map((r) => r.h));
+  const middle = (r: LabelRect) => r.y + r.h / 2;
+  const rows: LabelRect[][] = [];
+  for (const label of [...labels].sort((a, b) => middle(a) - middle(b))) {
+    const last = rows.at(-1);
+    if (last && middle(label) - middle(last[0]!) < rowHeight / 2) last.push(label);
+    else rows.push([label]);
+  }
+  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x));
+}
+
+/**
+ * Gains that make the brightest parts of the photo grey. Under a warm lamp a white label looks
+ * cream, and would look as coloured as the cardboard without this.
+ */
+function whiteBalance(rgba: Uint8ClampedArray, n: number): [number, number, number] {
+  const high = [0, 1, 2].map((c) => {
+    const counts = new Uint32Array(256);
+    for (let i = 0; i < n; i++) counts[rgba[i * 4 + c]!]!++;
+    let seen = 0;
+    for (let level = 255; level >= 0; level--) if ((seen += counts[level]!) >= n * 0.03) return Math.max(level, 1);
+    return 1;
+  });
+  const top = Math.max(...high);
+  return high.map((h) => Math.min(1.5, top / h)) as [number, number, number];
+}
+
+/** The threshold that best splits values into two groups (Otsu's method), on a 0 to 255 scale. */
+function otsu(values: Float32Array): number {
+  const counts = new Float64Array(256);
+  for (const value of values) counts[Math.min(255, Math.max(0, Math.round(value)))]!++;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * counts[i]!;
+  let [below, belowSum, best, threshold] = [0, 0, -1, 128];
+  for (let t = 0; t < 256; t++) {
+    below += counts[t]!;
+    if (below === 0) continue;
+    const above = values.length - below;
+    if (above === 0) break;
+    belowSum += t * counts[t]!;
+    const between = below * above * (belowSum / below - (sum - belowSum) / above) ** 2;
+    if (between > best) [best, threshold] = [between, t];
+  }
+  return threshold;
+}
+
+function shapes(width: number, height: number, isWhite: (i: number) => boolean, v: Float32Array): LabelRect[] {
   let mask: Uint8Array = new Uint8Array(width * height);
   for (let i = 0; i < mask.length; i++) mask[i] = isWhite(i) ? 1 : 0;
   mask = morph(morph(mask, width, height, CLOSE, 1), width, height, CLOSE, 0);
@@ -61,24 +147,15 @@ function shapes(width: number, height: number, isWhite: (i: number) => boolean):
     const fit = tightestRectangle(c.pixels, width);
     if (c.size / fit.area < 0.7) continue;
     if (fit.long / fit.short > 4) continue;
+    // A label carries print: a code, a QR code, a logo. A plain pale patch (a wall, a sheet,
+    // the floor) has almost none.
+    if (inkShare(c, v, width) < 0.01) continue;
     found.push({ rect: { x: c.left / width, y: c.top / height, w: boxW / width, h: boxH / height, angle: fit.angle }, size: c.size });
   }
   if (found.length === 0) return [];
   // The labels on one stack are about the same size; something much bigger or smaller is not one.
   const typical = median(found.map((f) => f.size));
-  const labels = found.filter((f) => f.size >= 0.4 * typical && f.size <= 2.5 * typical).map((f) => f.rect);
-  // Numbered row by row, left to right, the way a person counts a stack.
-  // A new row starts where the next label sits more than half a label lower, so a tilted photo
-  // still reads as rows.
-  const rowHeight = median(labels.map((r) => r.h));
-  const middle = (r: LabelRect) => r.y + r.h / 2;
-  const rows: LabelRect[][] = [];
-  for (const label of [...labels].sort((a, b) => middle(a) - middle(b))) {
-    const last = rows.at(-1);
-    if (last && middle(label) - middle(last[0]!) < rowHeight / 2) last.push(label);
-    else rows.push([label]);
-  }
-  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x));
+  return found.filter((f) => f.size >= 0.4 * typical && f.size <= 2.5 * typical).map((f) => f.rect);
 }
 
 /** The brightest value within about a quarter of the photo, smoothed. */
@@ -230,6 +307,42 @@ function components(mask: Uint8Array, width: number, height: number): Component[
     out.push(c);
   }
   return out;
+}
+
+/**
+ * How much of a patch is print: pixels well darker than its paper, plus the holes the patch
+ * closes around (a QR code, a logo), as a share of the whole patch.
+ */
+function inkShare(c: Component, v: Float32Array, width: number): number {
+  const levels = c.pixels.map((i) => v[i]!).sort((a, b) => a - b);
+  const paper = levels[Math.floor(levels.length * 0.75)]!;
+  let ink = 0;
+  for (const level of levels) if (level < paper * 0.7) ink++;
+  // Holes: pixels inside the patch's box that can't reach the box's edge without crossing it.
+  const bw = c.right - c.left + 1;
+  const bh = c.bottom - c.top + 1;
+  const state = new Uint8Array(bw * bh); // 1 the patch, 2 outside it
+  for (const i of c.pixels) state[(Math.floor(i / width) - c.top) * bw + ((i % width) - c.left)] = 1;
+  const stack: number[] = [];
+  const reach = (j: number) => {
+    if (state[j] === 0) {
+      state[j] = 2;
+      stack.push(j);
+    }
+  };
+  for (let x = 0; x < bw; x++) (reach(x), reach((bh - 1) * bw + x));
+  for (let y = 0; y < bh; y++) (reach(y * bw), reach(y * bw + bw - 1));
+  while (stack.length > 0) {
+    const j = stack.pop()!;
+    const x = j % bw;
+    if (x > 0) reach(j - 1);
+    if (x < bw - 1) reach(j + 1);
+    if (j >= bw) reach(j - bw);
+    if (j < bw * (bh - 1)) reach(j + bw);
+  }
+  let holes = 0;
+  for (const s of state) if (s === 0) holes++;
+  return (ink + holes) / (c.size + holes);
 }
 
 function percentile(values: Float32Array, p: number): number {

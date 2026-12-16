@@ -9,6 +9,7 @@ import { actorFromToken, SESSION_DAYS } from "./services/auth";
 import { invoicePdf, invoiceWorkbook, reportName, summaryWorkbook } from "./services/documents";
 import { readFileFor, saveFile, type FileStore } from "./services/files";
 import { invoiceReport } from "./services/reports";
+import { googleFavicon, logoBytes, type LogoFetcher } from "./services/suppliers";
 
 export interface AppOptions {
   database: Database;
@@ -17,6 +18,8 @@ export interface AppOptions {
   cookieSecure: boolean;
   /** When set, starting a new team needs this code. Teammates still join with their invite code. */
   signupCode?: string | null;
+  /** Where company logos come from. Replaced in tests, which have no internet. */
+  fetchLogo?: LogoFetcher;
   /**
    * How many proxies sit in front of the app (Render has one). Their forwarded headers then give
    * each visitor's real address, which the limits on wrong passwords and codes depend on.
@@ -137,6 +140,16 @@ export function createApp(options: AppOptions) {
     if (format === "pdf") download(res, await invoicePdf(who.db, files, who.actor, report), "application/pdf", reportName(report.invoice.invoiceNumber, "pdf"));
     else download(res, await invoiceWorkbook(who.db, files, who.actor, report), XLSX, reportName(report.invoice.invoiceNumber, "xlsx"));
   });
+  app.get("/api/suppliers/:key/logo", async (req, res) => {
+    const who = await signedIn(req, res);
+    if (!who) return;
+    const png = /^[a-z0-9]{1,80}$/.test(req.params.key) ? await logoBytes(who.db, who.actor, req.params.key) : null;
+    if (!png) return void res.status(404).json({ message: "No logo." });
+    // The address changes with every new logo, so a browser may keep this one.
+    res.setHeader("Cache-Control", "private, max-age=604800, immutable");
+    res.setHeader("Content-Type", "image/png");
+    res.send(png);
+  });
   app.get("/api/reports/summary.xlsx", async (req, res) => {
     const who = await signedIn(req, res);
     if (!who) return;
@@ -159,6 +172,8 @@ export function createApp(options: AppOptions) {
           actor: await actorFromToken(db, token),
           ip: req.ip ?? "",
           signupCode: options.signupCode ?? null,
+          files,
+          fetchLogo: options.fetchLogo ?? googleFavicon,
           setSession(value) {
             const base = { httpOnly: true, sameSite: "lax", secure: options.cookieSecure, path: "/" } as const;
             if (value) res.cookie(COOKIE, value, { ...base, maxAge: SESSION_DAYS * 86_400_000 });

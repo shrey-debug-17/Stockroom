@@ -1,6 +1,5 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
-import "@fontsource/barlow-condensed/latin-600.css";
-import "@fontsource/barlow-condensed/latin-700.css";
+import "@fontsource-variable/archivo/wdth.css";
 import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
@@ -16,20 +15,23 @@ import { InvoicesPage } from "./pages/Invoices";
 import { ReceivingPage } from "./pages/Receiving";
 import { ReportsPage } from "./pages/Reports";
 import { SignInPage } from "./pages/SignIn";
+import { SupplierPage } from "./pages/Supplier";
 
 function App() {
   const me = trpc.auth.me.useQuery();
   if (me.isPending) return <main className="page"><Loading what="Stockroom" /></main>;
+
   if (me.isError) return <main className="page"><LoadError error={me.error} retry={() => void me.refetch()} /></main>;
   if (!me.data) return <SignInPage />;
   return (
     <>
       <header className="top">
         <Link href="/invoices" className="brand">
+          <span className="brand-mark" aria-hidden="true" />
           Stockroom
         </Link>
         <nav aria-label="Main">
-          <NavLink to="/invoices" icon={<ClipboardList aria-hidden />} label="Invoices" />
+          <NavLink to="/invoices" also="/suppliers" icon={<ClipboardList aria-hidden />} label="Invoices" />
           <NavLink to="/receiving" icon={<PackageOpen aria-hidden />} label="Receiving" />
           <NavLink to="/reports" icon={<ChartNoAxesColumn aria-hidden />} label="Reports" />
           <NavLink to="/team" icon={<UsersRound aria-hidden />} label="Team" />
@@ -39,6 +41,7 @@ function App() {
         <Switch>
           <Route path="/invoices" component={InvoicesPage} />
           <Route path="/invoices/:id">{({ id }) => <InvoicePage key={id} id={id} />}</Route>
+          <Route path="/suppliers/:key">{({ key }) => <SupplierPage key={key} supplierKey={key} />}</Route>
           <Route path="/receiving" component={ReceivingPage} />
           <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
           <Route path="/reports" component={ReportsPage} />
@@ -58,11 +61,12 @@ function App() {
   );
 }
 
-function NavLink({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
+function NavLink({ to, also, icon, label }: { to: string; also?: string; icon: React.ReactNode; label: string }) {
   const [exact] = useRoute(to);
   const [inside] = useRoute(`${to}/:id`);
+  const [related] = useRoute(`${also ?? "/-"}/:id`);
   return (
-    <Link href={to} aria-current={exact || inside ? "page" : undefined}>
+    <Link href={to} aria-current={exact || inside || related ? "page" : undefined}>
       {icon}
       <span>{label}</span>
     </Link>

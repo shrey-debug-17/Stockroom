@@ -8,6 +8,9 @@ import * as auth from "./services/auth";
 import * as invoices from "./services/invoices";
 import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
+import * as suppliers from "./services/suppliers";
+import type { LogoFetcher } from "./services/suppliers";
+import type { FileStore } from "./services/files";
 
 export interface Context {
   db: Collections;
@@ -15,6 +18,8 @@ export interface Context {
   token: string | undefined;
   ip: string;
   signupCode: string | null;
+  files: FileStore;
+  fetchLogo: LogoFetcher;
   setSession(token: string | null): void;
 }
 
@@ -84,6 +89,7 @@ const invoiceInput = z.object({
     .max(500, "An invoice can have 500 lines at most."),
 });
 
+const spot = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) });
 const itemInput = z.object({
   photoId: id,
   invoiceLineId: id.nullable(),
@@ -96,9 +102,12 @@ const itemInput = z.object({
   perBoxSource: z.enum(["printed", "assumed", "entered"]),
   boxes: quantity("Boxes").int("Boxes must be a whole number."),
   total: quantity("Total"),
+  /** Boxes a person marked on the photo, when they corrected what was found. */
+  marks: z.array(spot).max(500).nullable().default(null),
 });
 
 const ocrText = z.string().max(100_000);
+const supplierKeyInput = z.string().regex(/^[a-z0-9]{1,80}$/, "That supplier link isn't valid.");
 
 /* ---------------------------------------------------------------- routes */
 
@@ -155,6 +164,18 @@ export const appRouter = t.router({
     discard: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.discardInvoice(ctx.db, ctx.actor, input.id)),
   }),
 
+  suppliers: t.router({
+    list: signedIn.query(({ ctx }) => suppliers.listSuppliers(ctx.db, ctx.actor)),
+    get: signedIn.input(z.object({ key: supplierKeyInput })).query(({ ctx, input }) => suppliers.getSupplier(ctx.db, ctx.actor, input.key)),
+    setWebsite: signedIn
+      .input(z.object({ key: supplierKeyInput, website: text("Website", 300) }))
+      .mutation(({ ctx, input }) => suppliers.setWebsite(ctx.db, ctx.actor, input.key, input.website, ctx.fetchLogo)),
+    setLogo: signedIn
+      .input(z.object({ key: supplierKeyInput, fileId: z.string().regex(/^[a-f0-9]{24}$/, "That upload isn't valid.") }))
+      .mutation(({ ctx, input }) => suppliers.setLogoFromFile(ctx.db, ctx.files, ctx.actor, input.key, input.fileId)),
+    removeLogo: signedIn.input(z.object({ key: supplierKeyInput })).mutation(({ ctx, input }) => suppliers.removeLogo(ctx.db, ctx.actor, input.key)),
+  }),
+
   reports: t.router({
     overview: signedIn.query(({ ctx }) => reports.overview(ctx.db, ctx.actor)),
     products: signedIn.query(({ ctx }) => reports.products(ctx.db, ctx.actor)),
@@ -184,7 +205,7 @@ export const appRouter = t.router({
             .object({
               count: z.number().int().min(2).max(500),
               by: z.enum(["labels", "qr", "text"]),
-              spots: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1) })).max(500).default([]),
+              spots: z.array(spot).max(500).default([]),
               turns: z.number().int().min(0).max(3).default(0),
             })
             .nullable()

@@ -71,7 +71,7 @@ export async function fetchFile(id: string): Promise<Blob> {
  */
 export async function refreshAll(): Promise<void> {
   await Promise.all(
-    [["invoices"], ["receiving"]].map((scope) => {
+    [["invoices"], ["receiving"], ["suppliers"], ["reports"]].map((scope) => {
       queryClient.removeQueries({ queryKey: [scope], type: "inactive" });
       return queryClient.invalidateQueries({ queryKey: [scope] });
     }),

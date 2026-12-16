@@ -1,4 +1,4 @@
-import { GridFSBucket, MongoClient, MongoServerError, ObjectId, type Collection, type Db } from "mongodb";
+import { Binary, GridFSBucket, MongoClient, MongoServerError, ObjectId, type Collection, type Db } from "mongodb";
 import type { BoxesSeen } from "../shared/boxCount";
 import type { PerBoxSource } from "../shared/quantity";
 
@@ -137,6 +137,16 @@ export interface ReceiptDoc extends LabelFields {
   voided: (Stamp & { reason: string }) | null;
 }
 
+/** What a team keeps about one supplier. Invoices are matched to it by `supplierKey` of their supplier name. */
+export interface SupplierDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  key: string;
+  website: string | null;
+  logo: { png: Binary; source: "website" | "upload"; at: Date } | null;
+  updated: Stamp;
+}
+
 export interface Collections {
   teams: Collection<TeamDoc>;
   users: Collection<UserDoc>;
@@ -146,6 +156,7 @@ export interface Collections {
   batches: Collection<BatchDoc>;
   photos: Collection<PhotoDoc>;
   receipts: Collection<ReceiptDoc>;
+  suppliers: Collection<SupplierDoc>;
 }
 
 function collectionsOf(db: Db): Collections {
@@ -158,6 +169,7 @@ function collectionsOf(db: Db): Collections {
     batches: db.collection("receivingBatches"),
     photos: db.collection("receivingPhotos"),
     receipts: db.collection("receipts"),
+    suppliers: db.collection("suppliers"),
   };
 }
 
@@ -177,6 +189,7 @@ async function createIndexes(c: Collections): Promise<void> {
       { unique: true, partialFilterExpression: { status: "confirmed" }, name: "one_confirmed_copy_per_invoice" },
     ),
     c.batches.createIndex({ teamId: 1, createdAt: -1 }),
+    c.suppliers.createIndex({ teamId: 1, key: 1 }, { unique: true }),
     c.batches.createIndex({ teamId: 1, invoiceId: 1 }),
     c.photos.createIndex({ teamId: 1, batchId: 1, createdAt: 1 }),
     c.photos.createIndex({ teamId: 1, sha256: 1 }),

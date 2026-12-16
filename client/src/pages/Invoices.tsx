@@ -1,25 +1,20 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { FileUp, Search } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLocation } from "wouter";
 import { formatDay } from "../../../shared/dates";
 import { api, messageOf, refreshAll, trpc, uploadFile } from "../api";
 import { CameraButton } from "../components/CameraButton";
+import { Nameplate } from "../components/Nameplate";
+import { InvoiceRows, PROGRESS, Status } from "../components/status";
 import { toast } from "../components/toast";
 import { Loading, LoadError, show } from "../components/ui";
-
-const PROGRESS = {
-  "not-started": ["Nothing received yet", "tag"],
-  partial: ["Partly received", "tag tag-wait"],
-  complete: ["All received", "tag tag-good"],
-  excess: ["Too many received", "tag tag-bad"],
-} as const;
 
 export function InvoicesPage() {
   const [, go] = useLocation();
   const [search, setSearch] = useState("");
-  const term = useDeferredValue(search);
-  const list = trpc.invoices.list.useQuery({ search: term }, { placeholderData: keepPreviousData });
+  const term = useDeferredValue(search).trim();
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -71,45 +66,82 @@ export function InvoicesPage() {
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice number, supplier or product code" aria-label="Search invoices" />
       </label>
 
-      {list.isPending && <Loading what="invoices" />}
-      {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
-      {list.data?.invoices.length === 0 &&
-        (term.trim() ? (
-          <p className="quiet">No invoice matches “{term}”. Try part of the number or the product code.</p>
-        ) : (
-          <div className="empty">
-            <h2>Add your first invoice</h2>
-            <p>Photograph the supplier's invoice, or choose an image or PDF. Stockroom reads the details, and you check them before anything counts.</p>
-          </div>
-        ))}
-      {list.data && list.data.invoices.length > 0 && (
-        <ul className="rows">
-          {list.data.invoices.map((invoice) => {
-            const [label, style] = PROGRESS[invoice.progress];
-            const draft = invoice.status === "draft";
-            return (
-              <li key={invoice.id}>
-                <Link href={`/invoices/${invoice.id}`} className="row">
-                  <span className="row-main">
-                    <strong className="code">{invoice.invoiceNumber || "No invoice number yet"}</strong>
-                    <span>{invoice.supplier || "Supplier not read yet"}</span>
+      {term ? <SearchResults term={term} /> : <Suppliers />}
+    </>
+  );
+}
+
+function SearchResults({ term }: { term: string }) {
+  const list = trpc.invoices.list.useQuery({ search: term }, { placeholderData: keepPreviousData });
+  if (list.isPending) return <Loading what="invoices" />;
+  if (list.isError) return <LoadError error={list.error} retry={() => void list.refetch()} />;
+  if (list.data.invoices.length === 0) return <p className="quiet">No invoice matches “{term}”. Try part of the number or the product code.</p>;
+  return (
+    <>
+      <InvoiceRows invoices={list.data.invoices} />
+      {list.data.more && <p className="quiet">Showing the 100 most recent matches. Type more to narrow it down.</p>}
+    </>
+  );
+}
+
+function Suppliers() {
+  const list = trpc.suppliers.list.useQuery();
+  const utils = trpc.useUtils();
+  const [, go] = useLocation();
+  if (list.isPending) return <Loading what="suppliers" />;
+  if (list.isError) return <LoadError error={list.error} retry={() => void list.refetch()} />;
+  if (list.data.length === 0)
+    return (
+      <div className="empty">
+        <h2>Add your first invoice</h2>
+        <p>Photograph the supplier's invoice, or choose an image or PDF. Stockroom reads the details, and you check them before anything counts. Invoices are then grouped here by supplier.</p>
+      </div>
+    );
+
+  // The tile's plate grows into the supplier page's plate, where the browser can animate it.
+  const open = (key: string) => (e: React.MouseEvent) => {
+    const href = `/suppliers/${key}`;
+    if (!("startViewTransition" in document) || e.metaKey || e.ctrlKey || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    const ready = utils.suppliers.get.prefetch({ key }).catch(() => undefined);
+    document.startViewTransition(async () => {
+      await ready;
+      flushSync(() => go(href));
+    });
+  };
+
+  return (
+    <>
+      <h2 className="section-title">
+        Suppliers <span className="count-pill">{list.data.length}</span>
+      </h2>
+      <ul className="tiles">
+        {list.data.map((c, i) => {
+          const share = c.totals.ordered > 0 ? Math.min(c.totals.received / c.totals.ordered, 1) : 0;
+          const [label, lamp] = PROGRESS[c.progress];
+          return (
+            <li key={c.key} style={{ "--i": i } as React.CSSProperties}>
+              <Link href={`/suppliers/${c.key}`} className="tile" onClick={open(c.key)} onPointerEnter={() => void utils.suppliers.get.prefetch({ key: c.key })}>
+                <Nameplate name={c.name} logo={c.logo} supplierKey={c.key} />
+                <span className="tile-name">{c.name}</span>
+                <span className="tile-meta">
+                  {c.invoiceCount} {c.invoiceCount === 1 ? "invoice" : "invoices"}
+                  {c.latest && <>, latest {formatDay(c.latest)}</>}
+                </span>
+                <span className="meter" role="img" aria-label={`${show(c.totals.received)} of ${show(c.totals.ordered)} units received`}>
+                  <span className="meter-fill" style={{ "--share": share } as React.CSSProperties} data-excess={c.totals.excess > 0 || undefined} />
+                </span>
+                <span className="tile-foot">
+                  <span className="number">
+                    {show(c.totals.received)} / {show(c.totals.ordered)} units
                   </span>
-                  <span className="row-side">
-                    <span>{formatDay(invoice.invoiceDate)}</span>
-                    {!draft && (
-                      <span>
-                        {show(invoice.totals.received)} of {show(invoice.totals.ordered)} received
-                      </span>
-                    )}
-                  </span>
-                  <span className={draft ? "tag tag-check" : style}>{draft ? "Needs review" : label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {list.data?.more && <p className="quiet">Showing the 100 most recent. Search to find older invoices.</p>}
+                  {c.toReview > 0 ? <Status lamp="check">{c.toReview} to review</Status> : <Status lamp={lamp}>{label}</Status>}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }
