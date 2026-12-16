@@ -7,6 +7,7 @@ import type { Collections } from "./db";
 import * as auth from "./services/auth";
 import * as invoices from "./services/invoices";
 import * as receiving from "./services/receiving";
+import * as reports from "./services/reports";
 
 export interface Context {
   db: Collections;
@@ -116,7 +117,7 @@ export const appRouter = t.router({
           signupCode: text("Setup code", 200).default(""),
         }),
       )
-      .mutation(async ({ ctx, input }) => ctx.setSession(await auth.register(ctx.db, input, ctx.signupCode))),
+      .mutation(async ({ ctx, input }) => ctx.setSession(await auth.register(ctx.db, input, ctx.signupCode, ctx.ip))),
     login: t.procedure
       .input(z.object({ email, password: z.string().max(200) }))
       .mutation(async ({ ctx, input }) => ctx.setSession(await auth.login(ctx.db, input, ctx.ip))),
@@ -152,6 +153,11 @@ export const appRouter = t.router({
     confirm: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, true)),
     reopen: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.reopenInvoice(ctx.db, ctx.actor, input.id)),
     discard: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.discardInvoice(ctx.db, ctx.actor, input.id)),
+  }),
+
+  reports: t.router({
+    overview: signedIn.query(({ ctx }) => reports.overview(ctx.db, ctx.actor)),
+    products: signedIn.query(({ ctx }) => reports.products(ctx.db, ctx.actor)),
   }),
 
   receiving: t.router({

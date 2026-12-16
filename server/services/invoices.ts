@@ -32,7 +32,10 @@ export async function receivedByLine(db: Collections, actor: Actor, invoiceIds: 
   const sums = await db.receipts
     .aggregate<{ _id: ObjectId; total: number }>([
       { $match: { teamId: actor.teamId, invoiceId: { $in: invoiceIds }, status: "confirmed" } },
-      { $group: { _id: "$invoiceLineId", total: { $sum: "$total" } } },
+      // Receipts made before splitting existed hold the whole total on their one line.
+      { $project: { parts: { $ifNull: ["$allocations", [{ invoiceLineId: "$invoiceLineId", qty: "$total" }]] } } },
+      { $unwind: "$parts" },
+      { $group: { _id: "$parts.invoiceLineId", total: { $sum: "$parts.qty" } } },
     ])
     .toArray();
   return new Map(sums.map((s) => [s._id.toHexString(), roundQty(s.total)]));
@@ -202,9 +205,13 @@ export async function applyInvoiceReading(db: Collections, actor: Actor, id: Obj
 
 const staleInvoice = () => conflict("Someone else changed this invoice. Reload it to see the latest version, then make your change again.");
 
-async function linesWithReceipts(db: Collections, actor: Actor, invoiceId: ObjectId): Promise<Set<string>> {
-  const ids = await db.receipts.distinct("invoiceLineId", { teamId: actor.teamId, invoiceId, status: "confirmed" });
-  return new Set(ids.map((i) => i.toHexString()));
+export async function linesWithReceipts(db: Collections, actor: Actor, invoiceId: ObjectId): Promise<Set<string>> {
+  const filter = { teamId: actor.teamId, invoiceId, status: "confirmed" as const };
+  const [chosen, split] = await Promise.all([
+    db.receipts.distinct("invoiceLineId", filter),
+    db.receipts.distinct("allocations.invoiceLineId", filter),
+  ]);
+  return new Set([...chosen, ...split].map((i) => (i as ObjectId).toHexString()));
 }
 
 export async function saveInvoice(db: Collections, actor: Actor, input: InvoiceInput, confirm: boolean): Promise<void> {

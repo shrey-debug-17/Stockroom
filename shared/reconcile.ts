@@ -21,6 +21,8 @@ export interface CountedReceipt {
   invoiceLineId: string | null;
   status: "confirmed" | "voided";
   total: number;
+  /** How the total was split over a product's lines. Missing on receipts made before splitting. */
+  allocations?: { invoiceLineId: string; qty: number }[];
 }
 
 /** Only confirmed receipts count, and only against the exact line they were linked to. */
@@ -31,7 +33,9 @@ export function reconcile<L extends { id: string; orderedQty: number | null }>(
   const received = new Map<string, number>();
   for (const r of receipts) {
     if (r.status !== "confirmed" || !r.invoiceLineId) continue;
-    received.set(r.invoiceLineId, (received.get(r.invoiceLineId) ?? 0) + r.total);
+    for (const part of r.allocations ?? [{ invoiceLineId: r.invoiceLineId, qty: r.total }]) {
+      received.set(part.invoiceLineId, (received.get(part.invoiceLineId) ?? 0) + part.qty);
+    }
   }
   return new Map(lines.map((l) => [l.id, balanceOf(l.orderedQty ?? 0, received.get(l.id) ?? 0)]));
 }
@@ -64,4 +68,64 @@ export function compareCodes(a: string, b: string): CodeMatch {
   if (!strict(a) || !strict(b)) return "unknown";
   if (strict(a) === strict(b)) return "exact";
   return looseCode(a) === looseCode(b) ? "similar" : "different";
+}
+
+/**
+ * Invoice lines for the same product are received as one. Lines match on product code, ignoring
+ * case and punctuation, or on description when there is no code. A line with neither stands alone.
+ */
+export function productKey(line: { id: string; productCode: string; description: string }): string {
+  const code = line.productCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code) return `code:${code}`;
+  const description = line.description.toUpperCase().replace(/\s+/g, " ").trim();
+  return description ? `description:${description}` : `line:${line.id}`;
+}
+
+export interface LineGroup<L> {
+  key: string;
+  /** The first line, which names the group when it is chosen. */
+  id: string;
+  lines: L[];
+  productCode: string;
+  description: string;
+  balance: Balance;
+}
+
+/** One entry per product, in the order its first line appears, with the balances added up. */
+export function groupLines<L extends { id: string; productCode: string; description: string; balance: Balance }>(lines: L[]): LineGroup<L>[] {
+  const groups = new Map<string, LineGroup<L>>();
+  for (const line of lines) {
+    const key = productKey(line);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { key, id: line.id, lines: [line], productCode: line.productCode, description: line.description, balance: { ...line.balance } });
+      continue;
+    }
+    group.lines.push(line);
+    group.description ||= line.description;
+    for (const k of ["ordered", "received", "pending", "excess"] as const) group.balance[k] = roundQty(group.balance[k] + line.balance[k]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Splits a received total over the lines of one product: each line is filled up to what it still
+ * needs, in invoice order, and anything beyond that goes to the last line, where it shows as excess.
+ */
+export function allocate(total: number, lines: { id: string; pending: number }[]): { id: string; qty: number }[] {
+  const parts: { id: string; qty: number }[] = [];
+  let left = roundQty(total);
+  for (const line of lines) {
+    if (left <= 0) break;
+    const qty = roundQty(Math.min(left, Math.max(line.pending, 0)));
+    if (qty > 0) parts.push({ id: line.id, qty });
+    left = roundQty(left - qty);
+  }
+  if (left > 0 && lines.length > 0) {
+    const last = lines[lines.length - 1]!.id;
+    const existing = parts.find((p) => p.id === last);
+    if (existing) existing.qty = roundQty(existing.qty + left);
+    else parts.push({ id: last, qty: left });
+  }
+  return parts;
 }

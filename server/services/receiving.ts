@@ -2,6 +2,7 @@ import { ObjectId, type WithId } from "mongodb";
 import { parseLabel } from "../../shared/labelParser";
 import { quantityFromLabel, roundQty, UNIT } from "../../shared/quantity";
 import type { BoxesSeen } from "../../shared/boxCount";
+import { allocate, productKey } from "../../shared/reconcile";
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type BatchDoc, type Collections, type InvoiceDoc, type LabelFields, type PhotoDoc, type ReceiptDoc } from "../db";
 import { findInvoice, lineViews, receivedByLine } from "./invoices";
@@ -179,6 +180,7 @@ function receiptView(r: ReceiptDoc) {
     total: r.total,
     unit: r.unit,
     invoiceLineId: r.invoiceLineId.toHexString(),
+    allocations: (r.allocations ?? [{ invoiceLineId: r.invoiceLineId, qty: r.total }]).map((a) => ({ invoiceLineId: a.invoiceLineId.toHexString(), qty: a.qty })),
     confirmed: stampView(r.confirmed),
     voided: r.voided && { ...stampView(r.voided), reason: r.voided.reason },
   };
@@ -341,6 +343,17 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     throw conflict("This exact photo has already been counted. Tick the box to count it again only if it's a separate delivery.");
   }
 
+  // The quantity is shared over every line of this product on the invoice, filling each in turn.
+  const key = productKey({ id: line._id.toHexString(), productCode: line.productCode, description: line.description });
+  const sameProduct = invoice.lines.filter(
+    (l) => l.unit === UNIT && productKey({ id: l._id.toHexString(), productCode: l.productCode, description: l.description }) === key,
+  );
+  const received = await receivedByLine(db, actor, [invoice._id]);
+  const parts = allocate(
+    fields.total,
+    sameProduct.map((l) => ({ id: l._id.toHexString(), pending: (l.orderedQty ?? 0) - (received.get(l._id.toHexString()) ?? 0) })),
+  );
+
   const receipt: ReceiptDoc = {
     _id: new ObjectId(),
     teamId: actor.teamId,
@@ -348,6 +361,7 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     batchId: photo.batchId,
     invoiceId: invoice._id,
     invoiceLineId: line._id,
+    allocations: parts.map((p) => ({ invoiceLineId: new ObjectId(p.id), qty: p.qty })),
     status: "confirmed",
     ...fields,
     confirmed: stamp(actor),

@@ -17,6 +17,7 @@ const schema = z.object({
   SIGNUP_CODE: z.preprocess(blankAsUnset, z.string().trim().min(8, "must have at least 8 characters").optional()),
   COOKIE_SECURE: z.preprocess(blankAsUnset, flag.optional()),
   APP_ORIGIN: z.preprocess(blankAsUnset, z.url().optional()),
+  TRUST_PROXY: z.preprocess(blankAsUnset, z.coerce.number().int().min(0).max(5).optional()),
 });
 
 export function loadEnv() {
@@ -36,6 +37,8 @@ export function loadEnv() {
     fileStore: env.FILE_STORE,
     signupCode: env.SIGNUP_CODE ?? null,
     cookieSecure: env.COOKIE_SECURE ?? env.NODE_ENV === "production",
+    // Production is expected behind one HTTPS proxy, as on Render.
+    trustProxy: env.TRUST_PROXY ?? (env.NODE_ENV === "production" ? 1 : 0),
     appOrigin: env.APP_ORIGIN ? new URL(env.APP_ORIGIN).origin : null,
   };
 }

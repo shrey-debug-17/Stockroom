@@ -1,9 +1,9 @@
 import type { InvoiceText } from "../../../shared/invoiceParser";
 import { boxesSeen, countCodeMentions, countLabels, type BoxesSeen, type Spot } from "../../../shared/boxCount";
-import { findLabels } from "../../../shared/labelFinder";
+import { findLabels, type LabelRect } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
-import { clean, crop, openImage, type Region } from "./image";
+import { clean, crop, openImage, straighten, turn, type Region } from "./image";
 import { openPdf, pageText, renderPage } from "./pdf";
 
 export type OnStep = (step: string, done: number) => void;
@@ -79,15 +79,49 @@ export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ tex
   const shapes = findLabels(small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
   const codes = await readCodes(image);
   const prepared = clean(crop(image, WHOLE, 2200));
+  // On a stack, a few labels read up close are far clearer than all of them read at once.
+  const closeUp = await readLabelsCloseUp(image, shapes);
   const first = (await recognise(prepared, MODE.auto)).text;
-  let second = "";
-  const found = parseLabel(first);
-  if (!found.productCode || !found.printed) second = (await recognise(prepared, MODE.sparse)).text;
-  const text = second ? `${first}\n${second}` : first;
-  // Each pass reads every label once, so the passes are compared rather than added up.
+  const found = parseLabel([closeUp, first].join("\n"));
+  // The slower scattered-text pass is only worth it when nothing else read the label.
+  const second = !closeUp && (!found.productCode || !found.printed) ? (await recognise(prepared, MODE.sparse)).text : "";
+  const text = [closeUp, first, second].filter(Boolean).join("\n");
+  // Each whole-photo pass reads every label once, so the passes are compared rather than added up.
   const code = parseLabel(text).productCode;
   const mentions = Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
   return { text, barcode: codes.barcode, boxesSeen: boxesSeen(shapes, countLabels(codes.spots), mentions, quarterTurns) };
+}
+
+/**
+ * Reads the three largest labels one at a time, each straightened by its measured angle and then
+ * turned until its text reads best, since labels on a stack can face any way. Labels on one
+ * stack usually face alike, so the way that worked for the last label is tried first.
+ */
+async function readLabelsCloseUp(image: HTMLCanvasElement, shapes: LabelRect[]): Promise<string> {
+  if (shapes.length < 2) return "";
+  const largest = [...shapes].sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 3);
+  const texts: string[] = [];
+  let order = [0, 1, 3, 2];
+  for (const r of largest) {
+    const pad = 0.12;
+    const region = {
+      left: Math.max(0, r.x - r.w * pad),
+      top: Math.max(0, r.y - r.h * pad),
+      right: Math.min(1, r.x + r.w * (1 + pad)),
+      bottom: Math.min(1, r.y + r.h * (1 + pad)),
+    };
+    // The finder measured the turn in screen coordinates, where y points down, so undo it.
+    const label = clean(straighten(crop(image, region, 1400), -(r.angle ?? 0)));
+    let best = { text: "", confidence: -1, turns: 0 };
+    for (const quarterTurns of order) {
+      const read = await recognise(turn(label, quarterTurns), MODE.block);
+      if (read.confidence > best.confidence) best = { ...read, turns: quarterTurns };
+      if (read.confidence >= 60) break;
+    }
+    order = [best.turns, ...[0, 1, 3, 2].filter((t) => t !== best.turns)];
+    texts.push(best.text);
+  }
+  return texts.join("\n");
 }
 
 /**

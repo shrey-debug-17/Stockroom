@@ -4,7 +4,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTRPCClient, httpLink } from "@trpc/client";
+import ExcelJS from "exceljs";
 import { MongoClient, type Db } from "mongodb";
+import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createApp, handleErrors } from "../../server/app";
 import { createDatabase, type Database } from "../../server/db";
@@ -23,7 +26,7 @@ beforeAll(async () => {
   if (!mongo) return;
   storage = await mkdtemp(path.join(tmpdir(), "stockroom-"));
   database = createDatabase(mongo.uri, mongo.db);
-  const app = createApp({ database, files: localFileStore(storage), production: true, cookieSecure: false });
+  const app = createApp({ database, files: localFileStore(storage), production: true, cookieSecure: false, trustProxy: 1 });
   app.use(handleErrors);
   server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -42,10 +45,12 @@ afterAll(async () => {
 });
 
 /** A browser stand-in: keeps its own cookie and talks to the API over HTTP. */
-function person() {
+let nextAddress = 1;
+/** Each person browses from their own address, as real devices do behind a proxy. */
+function person(address = `198.51.100.${nextAddress++ % 250}`) {
   let cookie = "";
   const request = async (url: string, init: RequestInit = {}) => {
-    const response = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), cookie } });
+    const response = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), cookie, "x-forwarded-for": address } });
     const set = response.headers.get("set-cookie");
     if (set) cookie = set.split(";")[0]!;
     return response;
@@ -119,10 +124,10 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await expect(p.api.invoices.confirm.mutate({ ...good, id: copy, supplier: "ACME PVT LTD" })).rejects.toThrow(/already confirmed/);
   });
 
-  it("counts a receipt once, on its exact line, even when confirmed many times at once", async () => {
+  it("counts a receipt once, only on its own product, even when confirmed many times at once", async () => {
     const p = await signUp();
     const line = { productCode: "B2PB-B1D", description: "", orderedQty: 20 };
-    const invoice = await confirmedInvoice(p, "R-1", [line, line]);
+    const invoice = await confirmedInvoice(p, "R-1", [line, { ...line, productCode: "TCN4S-24R" }]);
     const [first, second] = invoice.lines;
     const batchId = await p.api.receiving.createBatch.mutate({ name: "Dock 1", invoiceId: invoice.id });
     const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
@@ -138,6 +143,53 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const after = await p.api.invoices.get.query({ id: invoice.id });
     expect(after.lines.find((l) => l.id === first!.id)!.balance).toEqual({ ordered: 20, received: 30, pending: 0, excess: 10 });
     expect(after.lines.find((l) => l.id === second!.id)!.balance).toEqual({ ordered: 20, received: 0, pending: 20, excess: 0 });
+  });
+
+  it("receives one product listed on several lines as one, filling each line in turn", async () => {
+    const p = await signUp();
+    const tb2 = { productCode: "SA-TB2", description: "TRIANGLE 2HOLE", orderedQty: 10 as number | null };
+    const invoice = await confirmedInvoice(p, "SPLIT-1", [tb2, { ...tb2, orderedQty: 8 }, { productCode: "B2PB-B1D", description: "", orderedQty: 5 }, { ...tb2, productCode: "sa tb2" }]);
+    const [l1, l2, other, l4] = invoice.lines;
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Pallet", invoiceId: invoice.id });
+    const add = () => p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    const balances = async () => Object.fromEntries((await p.api.invoices.get.query({ id: invoice.id })).lines.map((l) => [l.id, l.balance])) as Record<string, { received: number; pending: number; excess: number }>;
+
+    const first = await add();
+    const confirmed = await p.api.receiving.confirm.mutate({ ...item(first, l2!.id, { productCode: "SA-TB2", unitsPerBox: 1, boxes: 20, total: 20 }), acceptDuplicate: false });
+    expect(confirmed.receipt.allocations).toEqual([{ invoiceLineId: l1!.id, qty: 10 }, { invoiceLineId: l2!.id, qty: 8 }, { invoiceLineId: l4!.id, qty: 2 }]);
+    let b = await balances();
+    expect([b[l1!.id]!.received, b[l2!.id]!.received, b[l4!.id]!.pending, b[other!.id]!.received]).toEqual([10, 8, 8, 0]);
+
+    const second = await add();
+    await p.api.receiving.confirm.mutate({ ...item(second, l1!.id, { unitsPerBox: 1, boxes: 12, total: 12 }), acceptDuplicate: false });
+    b = await balances();
+    expect(b[l4!.id]!).toMatchObject({ received: 14, pending: 0, excess: 4 });
+
+    await p.api.receiving.void.mutate({ photoId: first, reason: "Recount" });
+    b = await balances();
+    expect([b[l1!.id]!.received, b[l2!.id]!.received, b[l4!.id]!.received]).toEqual([0, 0, 12]);
+
+    // A line that only received part of a split can't be removed either.
+    await p.api.receiving.confirm.mutate({ ...item(first, l1!.id, { unitsPerBox: 1, boxes: 1, total: 1 }), acceptDuplicate: true });
+    await p.api.invoices.reopen.mutate({ id: invoice.id });
+    const open = await p.api.invoices.get.query({ id: invoice.id });
+    const keep = open.lines.filter((l) => l.id !== l4!.id).map(({ balance: _, unit: __, ...l }) => l);
+    await expect(
+      p.api.invoices.save.mutate({ id: open.id, version: open.version, supplier: open.supplier, invoiceNumber: open.invoiceNumber, invoiceDate: open.invoiceDate, lines: keep }),
+    ).rejects.toThrow(/already has confirmed receipts/);
+  });
+
+  it("still counts receipts saved before splitting existed", async () => {
+    const p = await signUp();
+    const invoice = await confirmedInvoice(p, "OLD-RECEIPT");
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Old", invoiceId: invoice.id });
+    const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await p.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id), acceptDuplicate: false });
+    const { ObjectId } = await import("mongodb");
+    await raw.collection("receipts").updateOne({ photoId: new ObjectId(photoId) }, { $unset: { allocations: "" } });
+    expect((await p.api.invoices.get.query({ id: invoice.id })).lines[0]!.balance.received).toBe(10);
+    const [view] = (await p.api.receiving.batch.query({ id: batchId })).items;
+    expect(view!.receipt!.allocations).toEqual([{ invoiceLineId: invoice.lines[0]!.id, qty: 10 }]);
   });
 
   it("undoes a receipt, keeps its history, and lets the item be confirmed again", async () => {
@@ -351,8 +403,8 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const crossSite = await p.request(`${base}/api/trpc/auth.logout`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" });
     expect(crossSite.status).toBe(403);
     const { email } = await p.api.auth.account.query();
-    for (let i = 0; i < 10; i++) await expect(person().api.auth.login.mutate({ email, password: "wrong" })).rejects.toThrow(/don't match/);
-    await expect(person().api.auth.login.mutate({ email, password: "a long password" })).rejects.toThrow(/Wait 15 minutes/);
+    for (let i = 0; i < 10; i++) await expect(person("203.0.113.8").api.auth.login.mutate({ email, password: "wrong" })).rejects.toThrow(/don't match/);
+    await expect(person("203.0.113.8").api.auth.login.mutate({ email, password: "a long password" })).rejects.toThrow(/Wait 15 minutes/);
   });
 
   it("signs out for good and stores no usable secrets", async () => {
@@ -369,7 +421,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
 
 describe.skipIf(!mongo)("set up for a public address", () => {
   it("needs the setup code for a new team but not for a teammate, and keeps files in MongoDB", async () => {
-    const app = createApp({ database, files: mongoFileStore(database.fileBucket), production: true, cookieSecure: false, signupCode: "open sesame 42" });
+    const app = createApp({ database, files: mongoFileStore(database.fileBucket), production: true, cookieSecure: false, signupCode: "open sesame 42", trustProxy: 1 });
     app.use(handleErrors);
     const hosted = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -395,12 +447,80 @@ describe.skipIf(!mongo)("set up for a public address", () => {
       expect(Buffer.from(await seen.arrayBuffer()).equals(Buffer.from(photo))).toBe(true);
       expect((await fetch(`${base}/api/files/${body.id}`)).status).toBe(401);
       expect(await raw.collection("fileContents.chunks").countDocuments()).toBeGreaterThan(1);
-      for (let i = 0; i < 8; i++) await person().api.auth.register.mutate({ ...form, signupCode: "wrong" }).catch(() => {});
-      await expect(person().api.auth.register.mutate({ ...form, signupCode: "open sesame 42" })).rejects.toThrow(/Wait 15 minutes/);
+      const guesser = "203.0.113.7";
+      for (let i = 0; i < 10; i++) await person(guesser).api.auth.register.mutate({ ...form, signupCode: "wrong" }).catch(() => {});
+      await expect(person(guesser).api.auth.register.mutate({ ...form, email: "late@example.test", signupCode: "open sesame 42" })).rejects.toThrow(/Wait 15 minutes/);
+      // Only the guessing device is locked: anyone else can still sign up.
+      await person().api.auth.register.mutate({ ...form, email: "other@example.test", signupCode: "open sesame 42" });
     } finally {
       base = local;
       hosted.close();
     }
+  });
+});
+
+describe.skipIf(!mongo)("reports", () => {
+  const photo = (r: number) => sharp({ create: { width: 640, height: 480, channels: 3, background: { r, g: 120, b: 80 } } }).jpeg().toBuffer();
+
+  it("lists what needs attention and totals products across invoices", async () => {
+    const p = await signUp();
+    const draft = await p.api.invoices.create.mutate({ fileId: null });
+    const invoice = await confirmedInvoice(p, "REP-1", [{ productCode: "SA-TB2", description: "TRIANGLE 2HOLE", orderedQty: 10 }, { productCode: "sa tb2", description: "", orderedQty: 10 }]);
+    await confirmedInvoice(p, "REP-2", [{ productCode: "SA-TB2", description: "", orderedQty: 5 }]);
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
+    const counted = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await p.api.receiving.confirm.mutate({ ...item(counted, invoice.lines[0]!.id, { productCode: "SA-TB2", unitsPerBox: 1, boxes: 22, total: 22 }), acceptDuplicate: false });
+    await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    const waiting = await p.api.receiving.createBatch.mutate({ name: "No invoice yet", invoiceId: null });
+    await p.api.receiving.addItem.mutate({ batchId: waiting, fileId: null });
+
+    const o = await p.api.reports.overview.query();
+    expect(o.toReview.shown.map((i) => i.id)).toEqual([draft]);
+    expect(o.uncounted.shown).toEqual([{ id: batchId, name: "Dock", items: 1 }]);
+    expect(o.waitingForInvoice.shown).toEqual([{ id: waiting, name: "No invoice yet", items: 1 }]);
+    expect(o.excess.shown.map((i) => i.invoiceNumber)).toEqual(["REP-1"]);
+    expect(o.pending.shown.map((i) => i.invoiceNumber)).toEqual(["REP-2"]);
+
+    expect(await p.api.reports.products.query()).toEqual([
+      { productCode: "SA-TB2", description: "TRIANGLE 2HOLE", invoiceCount: 2, ordered: 25, received: 22, pending: 5, excess: 2 },
+    ]);
+  });
+
+  it("builds PDF and Excel reports with the invoice and product photos, only for the team", async () => {
+    const p = await signUp();
+    const invoiceFile = (await p.upload(await photo(240), "invoice.jpg")).body.id;
+    const id = await p.api.invoices.create.mutate({ fileId: invoiceFile });
+    await p.api.invoices.confirm.mutate({ id, version: 1, supplier: "Autonics Automation India Pvt. Ltd.", invoiceNumber: "AUTO/26-27/3324", invoiceDate: "2026-12-16", lines: [{ productCode: "SA-TB2", description: "TRIANGLE 2HOLE ₹ “quoted”", orderedQty: 20 }] });
+    const invoice = await p.api.invoices.get.query({ id });
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Delivery 1", invoiceId: id });
+    for (const shade of [20, 90]) {
+      const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(await photo(shade))).body.id });
+      await p.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id, { productCode: "SA-TB2", unitsPerBox: 1, boxes: 8, total: 8 }), acceptDuplicate: false });
+    }
+
+    const pdf = await p.request(`${base}/api/reports/invoices/${id}/pdf`);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-disposition")).toContain("Stockroom AUTO-26-27-3324.pdf");
+    const doc = await PDFDocument.load(new Uint8Array(await pdf.arrayBuffer()));
+    expect(doc.getPageCount()).toBeGreaterThanOrEqual(3);
+    expect(doc.getTitle()).toBe("Receiving report AUTO/26-27/3324");
+
+    const xlsx = await p.request(`${base}/api/reports/invoices/${id}/xlsx`);
+    expect(xlsx.status).toBe(200);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from(await xlsx.arrayBuffer()) as never);
+    expect(book.worksheets.map((w) => w.name)).toEqual(["Summary", "Products", "Invoice lines", "Receipts", "Invoice document"]);
+    expect(book.getWorksheet("Receipts")!.getImages()).toHaveLength(2);
+    expect(book.getWorksheet("Invoice document")!.getImages()).toHaveLength(1);
+    expect(book.getWorksheet("Products")!.getRow(2).values).toEqual(expect.arrayContaining(["SA-TB2", 20, 16, 4, 0]));
+
+    const summary = await p.request(`${base}/api/reports/summary.xlsx`);
+    expect(summary.status).toBe(200);
+
+    const stranger = await signUp();
+    expect((await stranger.request(`${base}/api/reports/invoices/${id}/pdf`)).status).toBe(404);
+    expect((await fetch(`${base}/api/reports/invoices/${id}/xlsx`)).status).toBe(401);
+    expect((await p.request(`${base}/api/reports/invoices/${id}/docx`)).status).toBe(404);
   });
 });
 

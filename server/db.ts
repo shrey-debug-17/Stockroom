@@ -128,7 +128,10 @@ export interface ReceiptDoc extends LabelFields {
   photoId: ObjectId;
   batchId: ObjectId;
   invoiceId: ObjectId;
+  /** The line chosen. The quantity itself is in `allocations`, except on receipts made before splitting. */
   invoiceLineId: ObjectId;
+  /** How `total` was split over the lines of one product. */
+  allocations?: { invoiceLineId: ObjectId; qty: number }[];
   status: "confirmed" | "voided";
   confirmed: Stamp;
   voided: (Stamp & { reason: string }) | null;

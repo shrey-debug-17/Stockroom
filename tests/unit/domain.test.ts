@@ -4,7 +4,7 @@ import { findLabels } from "../../shared/labelFinder";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { balanceOf, compareCodes, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, balanceOf, compareCodes, groupLines, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -146,5 +146,34 @@ describe("counting boxes from their labels", () => {
   });
   it("reads the product name after an Equipment Name label", () => {
     expect(parseLabel("SPC1-35-E\nEquipment Name: POWER CONTROLLERS\nPower 220VAC").productName).toBe("POWER CONTROLLERS");
+  });
+});
+
+describe("one product on several invoice lines", () => {
+  const line = (id: string, productCode: string, ordered: number, received = 0, description = "") => ({
+    id, productCode, description, balance: balanceOf(ordered, received),
+  });
+
+  it("groups lines by product code, ignoring case and punctuation", () => {
+    const groups = groupLines([line("a", "SA-TB2", 10), line("b", "sa tb2", 8, 3), line("c", "B2PB-B1D", 20), line("d", "", 1), line("e", "", 1)]);
+    expect(groups.map((g) => [g.id, g.lines.length, g.balance.ordered, g.balance.pending])).toEqual([
+      ["a", 2, 18, 15],
+      ["c", 1, 20, 20],
+      ["d", 1, 1, 1],
+      ["e", 1, 1, 1],
+    ]);
+  });
+  it("fills each line in turn and puts any excess on the last", () => {
+    const lines = [{ id: "a", pending: 10 }, { id: "b", pending: 8 }, { id: "c", pending: 10 }];
+    expect(allocate(20, lines)).toEqual([{ id: "a", qty: 10 }, { id: "b", qty: 8 }, { id: "c", qty: 2 }]);
+    expect(allocate(35, lines)).toEqual([{ id: "a", qty: 10 }, { id: "b", qty: 8 }, { id: "c", qty: 17 }]);
+    expect(allocate(5, [{ id: "a", pending: 0 }, { id: "b", pending: 0 }])).toEqual([{ id: "b", qty: 5 }]);
+  });
+  it("counts split receipts on every line they touch", () => {
+    const balances = reconcile([{ id: "a", orderedQty: 10 }, { id: "b", orderedQty: 10 }], [
+      { invoiceLineId: "a", status: "confirmed", total: 14, allocations: [{ invoiceLineId: "a", qty: 10 }, { invoiceLineId: "b", qty: 4 }] },
+      { invoiceLineId: "b", status: "confirmed", total: 2 },
+    ]);
+    expect([balances.get("a")!.received, balances.get("b")!.received]).toEqual([10, 6]);
   });
 });

@@ -65,6 +65,17 @@ through the signed-in, team-checked route.
 **Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
 teammates join with their invite code.
 
+**A receipt can cover several lines of one product.** Lines match on product code (ignoring case and
+punctuation), or on description when there is no code. A confirmed receipt stores `allocations`, the units it
+put on each line. Receipts saved before this existed have none, and count fully on their one line.
+
+**Reports are built on request** in `server/services/documents.ts`: PDF with pdf-lib (an uploaded invoice PDF's
+own pages are copied in), Excel with exceljs, and photos shrunk with sharp. They are served only to the
+signed-in team and never cached.
+
+**Labels are measured at their own angle**, so tilted or skewed labels are still found. On a stack, the three
+largest labels are also read up close, straightened and turned until their text reads best.
+
 **Boxes are counted by their labels.** `shared/labelFinder.ts` finds white, similarly sized rectangles
 in a 900-pixel copy of the photo, with plain image processing and no model. Brightness is judged against
 the whole photo and against the nearby area, and the larger count is kept, because each one alone fails
@@ -73,8 +84,9 @@ of the three counts wins.
 
 ## Known limits
 
-- The limits on wrong passwords and codes are kept in memory, so they are per server process.
+- The limits on wrong passwords and codes are per visitor address. Behind a proxy that address comes from its forwarded header (`TRUST_PROXY`). They are also kept in memory, so they are per server process.
 - There is no password reset by email, because no mail service is set up.
 - Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
+- The Needs attention lists look at the 100 most recently changed invoices.
 - OCR can misread characters such as B/8 and O/0. Look-alike product codes trigger a warning, but the review step is the real safeguard.
 - Files whose upload finished but were never attached to a record are not cleaned up.

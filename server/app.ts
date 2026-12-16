@@ -2,10 +2,13 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { TRPCError } from "@trpc/server";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
+import { ObjectId } from "mongodb";
 import type { Database } from "./db";
 import { appRouter, isConnectionProblem, isStorageFull, STORAGE_FULL, type Context } from "./router";
 import { actorFromToken, SESSION_DAYS } from "./services/auth";
+import { invoicePdf, invoiceWorkbook, reportName, summaryWorkbook } from "./services/documents";
 import { readFileFor, saveFile, type FileStore } from "./services/files";
+import { invoiceReport } from "./services/reports";
 
 export interface AppOptions {
   database: Database;
@@ -14,11 +17,17 @@ export interface AppOptions {
   cookieSecure: boolean;
   /** When set, starting a new team needs this code. Teammates still join with their invite code. */
   signupCode?: string | null;
+  /**
+   * How many proxies sit in front of the app (Render has one). Their forwarded headers then give
+   * each visitor's real address, which the limits on wrong passwords and codes depend on.
+   */
+  trustProxy?: number;
   /** Public address, only needed behind a proxy that changes the Host header. */
   appOrigin?: string | null;
 }
 
 const COOKIE = "stockroom_session";
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const MAX_UPLOAD = "25mb";
 
 function sessionToken(req: Request): string | undefined {
@@ -33,6 +42,7 @@ export function createApp(options: AppOptions) {
   const { database, files } = options;
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", options.trustProxy ?? 0);
   app.use(
     helmet({
       // The development server injects inline scripts, so the policy applies to real builds.
@@ -106,6 +116,33 @@ export function createApp(options: AppOptions) {
     res.send(file.bytes);
   });
 
+  // Reports are built on request from live data, so they are never cached.
+  const download = (res: Response, bytes: Buffer, type: string, name: string) => {
+    res.setHeader("Content-Type", type);
+    res.setHeader("Content-Disposition", `attachment; filename="${name.replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.send(bytes);
+  };
+  const signedIn = async (req: Request, res: Response) => {
+    const db = await database.ready();
+    const actor = await actorFromToken(db, sessionToken(req));
+    if (!actor) res.status(401).json({ message: "Sign in to continue." });
+    return actor && { db, actor };
+  };
+  app.get("/api/reports/invoices/:id/:format", async (req, res) => {
+    const who = await signedIn(req, res);
+    if (!who) return;
+    const format = req.params.format;
+    if ((format !== "pdf" && format !== "xlsx") || !ObjectId.isValid(req.params.id)) return void res.status(404).json({ message: "Not found." });
+    const report = await invoiceReport(who.db, who.actor, new ObjectId(req.params.id));
+    if (format === "pdf") download(res, await invoicePdf(who.db, files, who.actor, report), "application/pdf", reportName(report.invoice.invoiceNumber, "pdf"));
+    else download(res, await invoiceWorkbook(who.db, files, who.actor, report), XLSX, reportName(report.invoice.invoiceNumber, "xlsx"));
+  });
+  app.get("/api/reports/summary.xlsx", async (req, res) => {
+    const who = await signedIn(req, res);
+    if (!who) return;
+    download(res, await summaryWorkbook(who.db, who.actor), XLSX, `Stockroom summary ${new Date().toISOString().slice(0, 10)}.xlsx`);
+  });
+
   app.use(
     "/api/trpc",
     createExpressMiddleware({
@@ -144,6 +181,7 @@ export function handleErrors(error: unknown, req: Request, res: Response, next: 
   if (res.headersSent) return next(error);
   const status = (error as { status?: number }).status;
   if (error instanceof TRPCError && error.code === "BAD_REQUEST") return void res.status(400).json({ message: error.message });
+  if (error instanceof TRPCError && error.code === "NOT_FOUND") return void res.status(404).json({ message: error.message });
   if (status === 413) return void res.status(413).json({ message: "That file is larger than 25 MB. Use a smaller one." });
   if (status && status >= 400 && status < 500) return void res.status(status).json({ message: "That request couldn't be read." });
   if (isStorageFull(error)) return void res.status(507).json({ message: STORAGE_FULL });

@@ -47,6 +47,31 @@ export function crop(source: HTMLCanvasElement, region: Region, size: number): H
   return canvas;
 }
 
+/** Turns a canvas by any angle, in degrees clockwise, keeping all of it in view. */
+export function straighten(source: HTMLCanvasElement, degrees: number): HTMLCanvasElement {
+  if (Math.abs(degrees) < 1) return source;
+  const a = (degrees * Math.PI) / 180;
+  const w = Math.abs(source.width * Math.cos(a)) + Math.abs(source.height * Math.sin(a));
+  const h = Math.abs(source.width * Math.sin(a)) + Math.abs(source.height * Math.cos(a));
+  const { canvas, context } = canvasOf(w, h);
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(a);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
+/** Turns a canvas by quarter turns clockwise. */
+export function turn(source: HTMLCanvasElement, quarterTurns: number): HTMLCanvasElement {
+  const sideways = quarterTurns % 2 !== 0;
+  const { canvas, context } = canvasOf(sideways ? source.height : source.width, sideways ? source.width : source.height);
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate((quarterTurns * Math.PI) / 2);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
 /** Greyscale, with shadows and uneven warehouse lighting divided out. */
 export function clean(source: HTMLCanvasElement): HTMLCanvasElement {
   const { canvas, context } = canvasOf(source.width, source.height);

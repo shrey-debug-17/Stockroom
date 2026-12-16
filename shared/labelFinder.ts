@@ -12,6 +12,8 @@ export interface LabelRect {
   y: number;
   w: number;
   h: number;
+  /** How far the label is turned from square, in degrees, -45 to 45. */
+  angle?: number;
 }
 
 const CLOSE = 7; // fills the text, QR code and logo holes inside a label
@@ -53,12 +55,13 @@ function shapes(width: number, height: number, isWhite: (i: number) => boolean):
     const boxW = c.right - c.left + 1;
     const boxH = c.bottom - c.top + 1;
     // Big enough to be a label, small enough not to be a sheet of paper or the floor, filled
-    // like a rectangle and not too long and thin.
+    // like a rectangle and not too long and thin. The rectangle is measured at the label's own
+    // angle, because labels on a stack are rarely square to the camera.
     if (c.size < 0.002 * area || c.size > 0.12 * area) continue;
-    if (c.size / (boxW * boxH) < 0.7) continue;
-    const aspect = boxW / boxH;
-    if (aspect < 0.25 || aspect > 4) continue;
-    found.push({ rect: { x: c.left / width, y: c.top / height, w: boxW / width, h: boxH / height }, size: c.size });
+    const fit = tightestRectangle(c.pixels, width);
+    if (c.size / fit.area < 0.7) continue;
+    if (fit.long / fit.short > 4) continue;
+    found.push({ rect: { x: c.left / width, y: c.top / height, w: boxW / width, h: boxH / height, angle: fit.angle }, size: c.size });
   }
   if (found.length === 0) return [];
   // The labels on one stack are about the same size; something much bigger or smaller is not one.
@@ -159,7 +162,31 @@ function morph(mask: Uint8Array, width: number, height: number, size: number, ke
   return run(run(mask, true), false);
 }
 
+/** The smallest rectangle around the pixels at any angle, tried every 2 degrees. */
+function tightestRectangle(pixels: number[], width: number): { area: number; long: number; short: number; angle: number } {
+  let best = { area: Infinity, long: 0, short: 0, angle: 0 };
+  for (let degrees = 0; degrees < 90; degrees += 2) {
+    const cos = Math.cos((degrees * Math.PI) / 180);
+    const sin = Math.sin((degrees * Math.PI) / 180);
+    let [minU, maxU, minV, maxV] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const i of pixels) {
+      const x = i % width;
+      const y = (i - x) / width;
+      const u = x * cos + y * sin;
+      const v = y * cos - x * sin;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const [a, b] = [maxU - minU + 1, maxV - minV + 1];
+    if (a * b < best.area) best = { area: a * b, long: Math.max(a, b), short: Math.min(a, b), angle: degrees > 45 ? degrees - 90 : degrees };
+  }
+  return best;
+}
+
 interface Component {
+  pixels: number[];
   size: number;
   left: number;
   top: number;
@@ -173,7 +200,7 @@ function components(mask: Uint8Array, width: number, height: number): Component[
   const out: Component[] = [];
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start] || seen[start]) continue;
-    const c: Component = { size: 0, left: width, top: height, right: 0, bottom: 0 };
+    const c: Component = { pixels: [], size: 0, left: width, top: height, right: 0, bottom: 0 };
     let top = 0;
     stack[top++] = start;
     seen[start] = 1;
@@ -182,6 +209,7 @@ function components(mask: Uint8Array, width: number, height: number): Component[
       const x = i % width;
       const y = (i - x) / width;
       c.size++;
+      c.pixels.push(i);
       if (x < c.left) c.left = x;
       if (x > c.right) c.right = x;
       if (y < c.top) c.top = y;

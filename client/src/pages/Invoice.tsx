@@ -9,6 +9,7 @@ import { toast } from "../components/toast";
 import { amount, ConfirmButton, Field, LoadBar, LoadError, Loading, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "../components/ui";
 import { skipReading, startInvoiceReading, useReading } from "../readings";
 import { BatchRows } from "./Receiving";
+import { Downloads } from "./Reports";
 
 export function InvoicePage({ id }: { id: string }) {
   const query = trpc.invoices.get.useQuery({ id });
@@ -282,6 +283,9 @@ function Confirmed({ invoice }: { invoice: Invoice }) {
           </li>
         ))}
       </ul>
+      <h2>Report</h2>
+      <p className="quiet">Every line, receipt and photo, with the invoice itself.</p>
+      <Downloads id={invoice.id} />
       <ConfirmButton
         label="Reopen to make changes"
         question="Reopen this invoice? Nothing can be received against it until it's confirmed again. Receipts already counted stay."

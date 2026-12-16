@@ -49,8 +49,10 @@ export async function register(
   db: Collections,
   input: { name: string; email: string; password: string; teamName: string; inviteCode: string; signupCode: string },
   requiredCode: string | null,
+  ip: string,
 ): Promise<string> {
-  const guesses = "signup";
+  // Per address, so someone guessing codes can't lock everyone else out of signing up.
+  const guesses = `signup|${ip}`;
   refuseIfLocked(guesses, "Too many wrong codes. Wait 15 minutes, then try again.");
   const code = input.inviteCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const joining = code ? await db.teams.findOne({ inviteCode: code }) : null;

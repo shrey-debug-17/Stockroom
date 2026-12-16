@@ -1,7 +1,7 @@
 import { Minus, Plus, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
-import { compareCodes } from "../../../shared/reconcile";
+import { compareCodes, groupLines } from "../../../shared/reconcile";
 import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
 import { skipReading, startLabelReading, useReading } from "../readings";
 import { FileView } from "./FileView";
@@ -80,7 +80,13 @@ function Summary({ item, batch }: { item: Item; batch: Batch }) {
       await refreshAll();
     },
   });
-  const line = batch.invoice?.lines.find((l) => l.id === item.invoiceLineId);
+  const lines = batch.invoice?.lines ?? [];
+  const line = lines.find((l) => l.id === item.invoiceLineId);
+  const parts = item.receipt?.allocations ?? [];
+  const split =
+    parts.length > 1
+      ? parts.map((p) => `${amount(p.qty, UNIT)} on line ${lines.findIndex((l) => l.id === p.invoiceLineId) + 1}`).join(", ")
+      : "";
   const facts = [
     ["Product", item.productName],
     ["Manufacturer", item.manufacturer],
@@ -88,6 +94,7 @@ function Summary({ item, batch }: { item: Item; batch: Batch }) {
     ["Barcode", item.barcode || (item.sample ? "None on the label" : "")],
     [item.sample ? "Printed quantity" : "Counted", `${amount(item.total, item.unit)}${item.sample ? "" : ` (${show(item.unitsPerBox)} per box, ${amount(item.boxes, "boxes")})`}`],
     ["Invoice line", line ? lineName(line) : ""],
+    ["Split over", split],
   ].filter(([, value]) => value);
   return (
     <>
@@ -134,7 +141,9 @@ function Voided({ item }: { item: Item }) {
 
 function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
   const lines = batch.invoice?.lines ?? [];
-  const exact = lines.filter((l) => compareCodes(l.productCode, item.productCode) === "exact");
+  // Invoices often list one product on several lines; they are received as one choice.
+  const groups = groupLines(lines);
+  const exact = groups.filter((g) => compareCodes(g.productCode, item.productCode) === "exact");
   const [text, setText] = useState({
     productCode: item.productCode,
     productName: item.productName,
@@ -163,7 +172,8 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
   const boxesNumber = parseNumber(boxes);
   const suggested = perBoxNumber !== null && boxesNumber !== null ? suggestTotal(perBoxNumber, boxesNumber) : null;
   const total = ownTotal === null ? suggested : parseNumber(ownTotal);
-  const line = lines.find((l) => l.id === lineId);
+  const group = groups.find((g) => g.lines.some((l) => l.id === lineId));
+  const line = group && { productCode: group.productCode, balance: group.balance };
   const match = line ? compareCodes(line.productCode, text.productCode) : "unknown";
 
   const payload = () =>
@@ -293,20 +303,22 @@ function ItemForm({ item, batch }: { item: Item; batch: Batch }) {
 
       {batch.invoice && (
         <fieldset className="lines">
-          <legend>Invoice line</legend>
+          <legend>Product on the invoice</legend>
           {lines.length === 0 && <p className="quiet">This invoice has no lines yet. Add them on the invoice first.</p>}
-          {lines.map((l) => (
-            <label key={l.id} className="line-choice">
-              <input type="radio" name={`line-${item.id}`} checked={lineId === l.id} onChange={() => edit(setLineId)(l.id)} />
+          {groups.map((g) => (
+            <label key={g.key} className="line-choice">
+              <input type="radio" name={`line-${item.id}`} checked={g === group} onChange={() => edit(setLineId)(g.id)} />
               <span>
-                <strong className="code">{lineName(l)}</strong>
-                {l.productCode && l.description && <span>{l.description}</span>}
+                <strong className="code">{lineName(g)}</strong>
+                {g.productCode && g.description && <span>{g.description}</span>}
+                {g.lines.length > 1 && <span>{g.lines.length} invoice lines, {amount(g.balance.ordered, UNIT)} ordered</span>}
               </span>
-              <span className="line-left">
-                {amount(l.balance.pending, l.unit)} pending
-              </span>
+              <span className="line-left">{amount(g.balance.pending, UNIT)} pending</span>
             </label>
           ))}
+          {group && group.lines.length > 1 && (
+            <p className="quiet">The quantity fills these lines in invoice order. Anything over the total ordered shows as excess on the last one.</p>
+          )}
           {match === "similar" && <p className="warn">The codes differ by characters that are easy to misread, such as B and 8. Compare the photo with the invoice.</p>}
           {match === "different" && <p className="warn">The label's product code doesn't match this line. Check that you chose the right one.</p>}
           {line && total !== null && total > line.balance.pending && (

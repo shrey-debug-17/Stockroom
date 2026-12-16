@@ -3,7 +3,7 @@ import "@fontsource/barlow-condensed/latin-600.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { ClipboardList, PackageOpen, UsersRound } from "lucide-react";
+import { ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useRoute } from "wouter";
 import { queryClient, trpc, trpcClient } from "./api";
@@ -14,6 +14,7 @@ import { BatchPage } from "./pages/Batch";
 import { InvoicePage } from "./pages/Invoice";
 import { InvoicesPage } from "./pages/Invoices";
 import { ReceivingPage } from "./pages/Receiving";
+import { ReportsPage } from "./pages/Reports";
 import { SignInPage } from "./pages/SignIn";
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
         <nav aria-label="Main">
           <NavLink to="/invoices" icon={<ClipboardList aria-hidden />} label="Invoices" />
           <NavLink to="/receiving" icon={<PackageOpen aria-hidden />} label="Receiving" />
+          <NavLink to="/reports" icon={<ChartNoAxesColumn aria-hidden />} label="Reports" />
           <NavLink to="/team" icon={<UsersRound aria-hidden />} label="Team" />
         </nav>
       </header>
@@ -39,6 +41,7 @@ function App() {
           <Route path="/invoices/:id">{({ id }) => <InvoicePage key={id} id={id} />}</Route>
           <Route path="/receiving" component={ReceivingPage} />
           <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
+          <Route path="/reports" component={ReportsPage} />
           <Route path="/team" component={AccountPage} />
           <Route path="/">
             <Redirect to="/invoices" replace />

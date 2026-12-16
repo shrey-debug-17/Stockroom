@@ -49,7 +49,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; }
 .top { background: var(--blue); color: #fff; display: flex; align-items: center; min-height: 3.25rem; padding: env(safe-area-inset-top) 1rem 0; }
 .top :focus-visible { outline-color: var(--yellow); }
 .brand { font: 700 1.6rem/1 var(--sign); color: #fff; text-decoration: none; }
-.top nav { position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--label); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.top nav { position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--label); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .top nav a { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.5rem 0 0.4rem; color: var(--ink-soft); text-decoration: none; font-size: 0.875rem; border-top: 4px solid transparent; margin-top: -1px; }
 .top nav a[aria-current] { color: var(--blue); font-weight: 700; border-color: var(--blue); }
 .page { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1rem 7rem; }
@@ -231,6 +231,61 @@ progress::-moz-progress-bar { background: var(--yellow); }
 .camera-view { display: grid; place-items: center; min-height: 12rem; background: var(--ink); }
 .camera-view video, .camera-view img { display: block; max-width: 100%; max-height: calc(100dvh - 15rem); }
 
+/* --------------------------------------------------------------- reports */
+
+.attention { display: grid; gap: 0.75rem; }
+.attention-group { padding: 0.75rem 0.9rem; border-left: 5px solid var(--yellow); background: var(--yellow-wash); }
+.attention-group.is-bad { border-color: var(--red); background: var(--red-wash); }
+.attention-group h3 { font-size: 1.0625rem; }
+.attention-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-top: 0.35rem; }
+.attention-links a { min-height: 2.25rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+
+.report-list { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.report-list > li + li { border-top: 1px solid var(--line); }
+.report-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.8rem 1rem; border: 0; background: none; text-align: left; }
+.report-row:hover { background: var(--blue-wash); }
+.report-row[aria-expanded="true"] { background: var(--blue-wash); }
+.report-row .row-main > span { color: var(--ink-soft); }
+.report-share { color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-detail { padding: 1rem; display: grid; gap: 1rem; border-top: 1px solid var(--line); }
+a.button { text-decoration: none; color: inherit; }
+
+.chart { margin: 0; display: grid; gap: 0.75rem; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; font-size: 0.9375rem; color: var(--ink-soft); }
+.chart-legend li { display: flex; align-items: center; gap: 0.4rem; }
+.swatch { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 2px; }
+.swatch-ordered { background: #dfe5ee; box-shadow: inset 0 0 0 1px #b9c3d3; }
+.swatch-received { background: var(--green); }
+.swatch-excess { background: repeating-linear-gradient(-45deg, var(--red) 0 4px, #dc7363 4px 7px); }
+.chart-rows { display: grid; gap: 0.9rem; }
+.chart-row { display: grid; grid-template-columns: 1fr; gap: 0.25rem; }
+.chart-name { display: flex; flex-wrap: wrap; gap: 0 0.6rem; align-items: baseline; }
+.chart-name span { color: var(--ink-soft); font-size: 0.9375rem; }
+.chart-bar { display: flex; height: 1rem; }
+.chart-ordered { display: block; background: #dfe5ee; border-right: 3px solid var(--ink); border-radius: 4px 0 0 4px; }
+.chart-received { display: block; height: 100%; background: var(--green); border-radius: 4px 0 0 4px; }
+.chart-excess { margin-left: 2px; background: repeating-linear-gradient(-45deg, var(--red) 0 6px, #dc7363 6px 10px); border-radius: 0 4px 4px 0; }
+.chart-value { color: var(--ink-soft); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.numbers th, .numbers td { padding: 0.6rem 0.75rem; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.numbers thead th { color: var(--ink-soft); font-weight: 650; background: var(--floor); }
+.numbers tbody th { text-align: left; font-weight: 400; white-space: normal; min-width: 11rem; }
+.numbers tbody tr:last-child > * { border-bottom: 0; }
+.numbers td.is-excess { color: var(--red); font-weight: 650; }
+.numbers thead th:first-child { text-align: left; }
+/* On a phone each product becomes a small card: its name, then the figures with their labels. */
+@media (max-width: 39.99rem) {
+  .table-wrap { overflow: visible; }
+  .numbers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .numbers tbody tr { display: grid; grid-template-columns: repeat(5, 1fr); padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--line); }
+  .numbers tbody tr:last-child { border-bottom: 0; }
+  .numbers tbody th { grid-column: 1 / -1; padding: 0 0 0.35rem; border: 0; min-width: 0; }
+  .numbers tbody td { padding: 0; border: 0; text-align: left; display: grid; }
+  .numbers tbody td::before { content: attr(data-label); color: var(--ink-soft); font-size: 0.8125rem; }
+}
+
 /* ------------------------------------------------------------------ team */
 
 .people li { display: flex; gap: 0.6rem; align-items: center; padding: 0.4rem 0; }
@@ -261,6 +316,10 @@ progress::-moz-progress-bar { background: var(--yellow); }
   .row { grid-template-columns: 1fr auto 10.5rem; }
   .row-side { grid-row: auto; grid-column: auto; display: grid; justify-items: end; }
   .row .tag { align-self: center; justify-self: end; }
+}
+@media (min-width: 40rem) {
+  .chart-row { grid-template-columns: minmax(9rem, 1.1fr) 3fr minmax(9rem, 1fr); align-items: center; gap: 1rem; }
+  .chart-value { text-align: right; }
 }
 @media (min-width: 48rem) {
   .top { padding-inline: max(1rem, calc((100vw - 72rem) / 2 + 1rem)); gap: 2rem; }

@@ -28,7 +28,7 @@ export function recognise(
   image: HTMLCanvasElement,
   mode: (typeof MODE)[keyof typeof MODE],
   whitelist = "",
-): Promise<{ text: string; lines: OcrLine[] }> {
+): Promise<{ text: string; lines: OcrLine[]; confidence: number }> {
   const job = queue.then(async () => {
     worker ??= start().catch((error: unknown) => {
       worker = null;
@@ -46,7 +46,7 @@ export function recognise(
       .flatMap((b) => b.paragraphs)
       .flatMap((p) => p.lines)
       .map((l) => ({ text: l.text, top: l.bbox.y0 / image.height, bottom: l.bbox.y1 / image.height }));
-    return { text: data.text, lines };
+    return { text: data.text, lines, confidence: data.confidence };
   });
   queue = job.catch(() => undefined);
   return job;

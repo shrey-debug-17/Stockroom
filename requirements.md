@@ -21,12 +21,20 @@ references are never returned as the invoice number. The original invoice image 
 - Suggest product name, code, batch or lot, barcode and printed quantity.
 - The printed quantity is units per box. Units per box x boxes gives a suggested total. All are editable and the sum is shown.
 - With no readable quantity, assume one unit per box and say so on screen.
-- A receipt counts only after a person confirms it against one exact line of a confirmed invoice.
+- A receipt counts only after a person confirms it against a product on a confirmed invoice. When the invoice lists that product on several lines, they are one choice, and the quantity fills each line in invoice order, with any excess on the last.
 - Confirming again never counts twice. A receipt can be undone with a reason, and stays in the history.
 - Received, pending and excess are separate figures.
 - Identical photos are flagged. Counting a second copy needs an explicit tick.
 - The sample label (`CSTC-E80LN`, CURRENT TRANSFORMER (CT), Autonics, 10 EA, no batch, no barcode) stays unlinked and can't affect a balance.
 - Suggest the number of boxes from the photo: one label is one box. Labels are found by their shape (white rectangles of a similar size on cardboard), and also by their QR codes or product code text, and the highest count is used. Two or more labels set Boxes, and labels found by shape are outlined and numbered on the photo. Boxes without a visible label are not counted, so the receiver checks the stack. No trained detection model is used.
+
+## Reports
+
+- A Reports page lists what needs attention: invoices to review, deliveries with items not counted, deliveries waiting for an invoice, invoices with excess, and invoices still waiting for goods.
+- Each confirmed invoice shows ordered against received per product, as bars on one scale.
+- Each invoice downloads as a PDF (summary, chart, lines, receipts, the invoice itself and the product photos) or as Excel (summary, products, lines, receipts with photo thumbnails, and the invoice image).
+- A By product table totals every product across confirmed invoices, and downloads with every invoice as one Excel file.
+- Photos are shrunk inside reports, and at most 80 are included per report.
 
 ## Units
 
