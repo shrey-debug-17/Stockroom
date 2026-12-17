@@ -267,6 +267,7 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .item-photo { padding-bottom: 0; display: grid; gap: 0.6rem; align-content: start; }
 .item-photo .file-view { max-height: 18rem; }
 .item-photo .file-view.is-marking { max-height: none; }
+.photo-removed { display: flex; gap: 0.6rem; align-items: flex-start; padding: 1rem; background: var(--panel); border: 1.5px dashed var(--line-strong); border-radius: 8px; color: var(--ink-soft); }
 .item-photo .actions .hint { flex: 1 1 14rem; margin: 0; }
 .count { margin-block: 1.1rem; padding: 0.9rem; background: var(--panel); border-radius: 8px; }
 .count legend, .lines legend { float: left; width: 100%; margin-bottom: 0.6rem; }

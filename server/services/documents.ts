@@ -325,6 +325,11 @@ export async function invoicePdf(db: Collections, store: FileStore, actor: Actor
       w.paragraph(`Only the first ${MAX_PHOTOS} photos are included. The rest are in Stockroom.`, 9, SOFT);
     }
   }
+  if (report.photosRemoved > 0) {
+    if (withPhotos.length > 0) w.y -= 12;
+    const n = report.photosRemoved;
+    w.paragraph(`${n} box ${n === 1 ? "photo was" : "photos were"} deleted 72 hours after upload to save space. The counts above are kept.`, 9, SOFT);
+  }
 
   // Page numbers
   const pages = doc.getPages();
@@ -463,10 +468,14 @@ export async function invoiceWorkbook(db: Collections, store: FileStore, actor: 
     const original = await fileBytes(db, store, actor, invoice.fileId);
     const sheet = book.addWorksheet("Invoice document");
     if (original?.mime.startsWith("image/")) {
-      const shrunk = await sharp(await shrink(original.bytes, 1400)).toBuffer({ resolveWithObject: true });
-      const image = book.addImage({ buffer: shrunk.data as unknown as ExcelJS.Buffer, extension: "jpeg" });
-      const width = 700;
-      sheet.addImage(image, { tl: { col: 0, row: 0 }, ext: { width, height: Math.round((shrunk.info.height / shrunk.info.width) * width) } });
+      try {
+        const shrunk = await sharp(await shrink(original.bytes, 1400)).toBuffer({ resolveWithObject: true });
+        const image = book.addImage({ buffer: shrunk.data as unknown as ExcelJS.Buffer, extension: "jpeg" });
+        const width = 700;
+        sheet.addImage(image, { tl: { col: 0, row: 0 }, ext: { width, height: Math.round((shrunk.info.height / shrunk.info.width) * width) } });
+      } catch {
+        sheet.addRow(["The invoice image couldn't be read. Open it in Stockroom instead."]);
+      }
     } else if (original) {
       sheet.addRow(["The invoice was uploaded as a PDF. Its pages are in the PDF report."]);
     }

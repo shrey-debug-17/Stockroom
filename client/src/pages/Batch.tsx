@@ -2,6 +2,7 @@ import { Images } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, messageOf, refreshAll, trpc, uploadFile, type Batch } from "../api";
+import { shrinkPhoto } from "../shrinkPhoto";
 import { CameraButton } from "../components/CameraButton";
 import { ItemCard } from "../components/ItemCard";
 import { toast } from "../components/toast";
@@ -18,7 +19,7 @@ export function BatchPage({ id }: { id: string }) {
     setUploading((n) => n + files.length);
     for (const file of files) {
       try {
-        const fileId = await uploadFile(file);
+        const fileId = await uploadFile(await shrinkPhoto(file));
         const photoId = await api.receiving.addItem.mutate({ batchId: id, fileId });
         startLabelReading(photoId, fileId);
         await refreshAll();

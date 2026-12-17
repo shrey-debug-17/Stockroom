@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ObjectId, type GridFSBucket } from "mongodb";
@@ -10,6 +10,8 @@ import type { Collections, FileDoc } from "../db";
 export interface FileStore {
   put(key: string, bytes: Buffer): Promise<void>;
   get(key: string): Promise<Buffer>;
+  /** Deletes the contents. Deleting contents that are already gone is not an error. */
+  remove(key: string): Promise<void>;
 }
 
 /** A private folder outside anything the web server serves. */
@@ -25,6 +27,7 @@ export function localFileStore(root: string): FileStore {
       await writeFile(target, bytes, { flag: "wx", mode: 0o600 });
     },
     get: (key) => readFile(resolve(key)),
+    remove: (key) => rm(resolve(key), { force: true }),
   };
 }
 
@@ -41,6 +44,11 @@ export function mongoFileStore(bucket: () => GridFSBucket): FileStore {
       const parts: Buffer[] = [];
       for await (const part of bucket().openDownloadStreamByName(key)) parts.push(part as Buffer);
       return Buffer.concat(parts);
+    },
+    async remove(key) {
+      for (const file of await bucket().find({ filename: key }, { projection: { _id: 1 } }).toArray()) {
+        await bucket().delete(file._id).catch(() => undefined); // Already gone.
+      }
     },
   };
 }
@@ -76,5 +84,6 @@ export async function saveFile(db: Collections, store: FileStore, actor: Actor, 
 
 export async function readFileFor(db: Collections, store: FileStore, actor: Actor, id: string) {
   const file = ObjectId.isValid(id) ? await db.files.findOne({ _id: new ObjectId(id), teamId: actor.teamId }) : null;
-  return file && { mime: file.mime, bytes: await store.get(file.storageKey) };
+  if (!file || file.removedAt) return null;
+  return { mime: file.mime, bytes: await store.get(file.storageKey) };
 }

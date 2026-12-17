@@ -10,6 +10,11 @@ found, upload a logo instead.
 Box counts come from the labels found in a photo. If one is missed or extra, tap Fix the box
 count and tap the photo to add or remove boxes.
 
+Box photos are made smaller on the phone before upload (about 300 KB). To keep the free 512 MB
+database from filling up, each box photo is deleted 72 hours after upload, or once its item is
+confirmed or removed, whichever is later. What was counted from it stays. Invoice files are
+never deleted. The server checks for old photos when it starts and then every hour.
+
 Needs Node.js 22.13 or newer.
 
 ## Try it on your computer

@@ -1,4 +1,4 @@
-import { Check, Minus, Plus, RotateCw, SquareDashedMousePointer } from "lucide-react";
+import { Check, ImageOff, Minus, Plus, RotateCw, SquareDashedMousePointer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { onPhoto } from "../../../shared/boxCount";
 import type { LabelRect } from "../../../shared/labelFinder";
@@ -25,7 +25,7 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
     setMarking(false);
   }, [seen]);
   const found = item.boxesSeen ? onPhoto(item.boxesSeen.spots, item.boxesSeen.turns) : [];
-  const canMark = !item.receipt && !item.sample && !reading && !waiting && item.fileId !== null;
+  const canMark = !item.receipt && !item.sample && !reading && !waiting && item.fileId !== null && !item.photoRemoved;
   const title = item.productCode || item.productName || (waiting ? "New photo" : "New item");
 
   return (
@@ -35,7 +35,15 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
         {item.receipt ? <span className="tag tag-good">Confirmed</span> : item.sample ? <span className="tag">Sample</span> : <span className="tag tag-check">Not counted yet</span>}
       </header>
       <div className={item.fileId ? "item-body" : ""}>
-        {item.fileId && (
+        {item.fileId && item.photoRemoved && (
+          <div className="item-photo">
+            <p className="photo-removed">
+              <ImageOff aria-hidden />
+              The photo was deleted 72 hours after upload to save space. What was counted from it is kept.
+            </p>
+          </div>
+        )}
+        {item.fileId && !item.photoRemoved && (
           <div className="item-photo">
             <FileView
               fileId={item.fileId}

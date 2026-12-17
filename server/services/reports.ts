@@ -103,6 +103,17 @@ export async function invoiceReport(db: Collections, actor: Actor, id: ObjectId)
   ]);
   const photos = await db.photos.find({ teamId: actor.teamId, _id: { $in: receipts.map((r) => r.photoId) } }).toArray();
   const photoById = new Map(photos.map((p) => [p._id.toHexString(), p]));
+  const gone = new Set(
+    (
+      await db.files
+        .find({ teamId: actor.teamId, _id: { $in: photos.flatMap((p) => (p.fileId ? [p.fileId] : [])) }, removedAt: { $exists: true } }, { projection: { _id: 1 } })
+        .toArray()
+    ).map((f) => f._id.toHexString()),
+  );
+  const photoOf = (photoId: ObjectId) => {
+    const fileId = photoById.get(photoId.toHexString())?.fileId ?? null;
+    return fileId && !gone.has(fileId.toHexString()) ? fileId : null;
+  };
   const batchName = new Map(batches.map((b) => [b._id.toHexString(), b.name]));
   const lineNumber = new Map(invoice.lines.map((l, i) => [l._id.toHexString(), i + 1]));
   const lines = lineViews(invoice, received);
@@ -118,6 +129,11 @@ export async function invoiceReport(db: Collections, actor: Actor, id: ObjectId)
       confirmed: [...invoice.history].reverse().find((h) => h.action === "confirmed") ?? null,
     },
     lines: lines.map((l, i) => ({ ...l, number: i + 1 })),
+    /** How many box photos were deleted after 72 hours to save space. */
+    photosRemoved: receipts.filter((r) => {
+      const fileId = photoById.get(r.photoId.toHexString())?.fileId;
+      return fileId && gone.has(fileId.toHexString());
+    }).length,
     products: groupLines(lines).map((g) => ({ productCode: g.productCode, description: g.description, lineCount: g.lines.length, balance: g.balance })),
     receipts: receipts.map(
       (r): ReportReceipt => ({
@@ -138,7 +154,7 @@ export async function invoiceReport(db: Collections, actor: Actor, id: ObjectId)
         confirmedBy: r.confirmed.name,
         confirmedAt: r.confirmed.at,
         voided: r.voided && { by: r.voided.name, at: r.voided.at, reason: r.voided.reason },
-        fileId: photoById.get(r.photoId.toHexString())?.fileId ?? null,
+        fileId: photoOf(r.photoId),
       }),
     ),
   };

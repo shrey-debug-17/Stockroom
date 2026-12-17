@@ -147,6 +147,12 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
   ]);
   const copies = await copiesOf(db, actor, photos);
   const received = invoice ? await receivedByLine(db, actor, [invoice._id]) : new Map<string, number>();
+  const fileIds = photos.flatMap((p) => (p.fileId ? [p.fileId] : []));
+  const removed = new Set(
+    (await db.files.find({ teamId: actor.teamId, _id: { $in: fileIds }, removedAt: { $exists: true } }, { projection: { _id: 1 } }).toArray()).map((f) =>
+      f._id.toHexString(),
+    ),
+  );
   return {
     id: batch._id.toHexString(),
     name: batch.name,
@@ -160,6 +166,8 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
       return {
         id: p._id.toHexString(),
         fileId: p.fileId?.toHexString() ?? null,
+        /** The photo's contents were deleted to save space; its reading and counts remain. */
+        photoRemoved: p.fileId !== null && removed.has(p.fileId.toHexString()),
         state: p.state as "unread" | "read" | "edited",
         sample: p.seedKey !== undefined,
         boxesSeen: p.boxesSeen ?? null,

@@ -42,6 +42,8 @@ export interface FileDoc {
   size: number;
   originalName: string;
   uploaded: Stamp;
+  /** When the contents were deleted to save space. The record stays, so its fingerprint does too. */
+  removedAt?: Date;
 }
 
 export interface InvoiceLineDoc {

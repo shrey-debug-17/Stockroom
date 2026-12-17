@@ -3,6 +3,7 @@ import express from "express";
 import { createApp, handleErrors } from "./app";
 import { createDatabase } from "./db";
 import { loadEnv } from "./env";
+import { scheduleCleanup } from "./services/cleanup";
 import { localFileStore, mongoFileStore } from "./services/files";
 
 async function main() {
@@ -33,7 +34,10 @@ async function main() {
 
   // The app still starts if the database is down; requests answer 503 and reconnect on their own.
   database.ready().then(
-    () => console.log(`Connected to MongoDB, database "${env.mongoDb}"`),
+    () => {
+      console.log(`Connected to MongoDB, database "${env.mongoDb}"`);
+      scheduleCleanup(() => database.ready(), files);
+    },
     () => console.error("Can't reach MongoDB yet. Check MONGODB_URI and, on Atlas, that your IP address is allowed."),
   );
 

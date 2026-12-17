@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createApp, handleErrors } from "../../server/app";
 import { createDatabase, type Database } from "../../server/db";
 import type { AppRouter } from "../../server/router";
+import { removeOldPhotos } from "../../server/services/cleanup";
 import { localFileStore, mongoFileStore } from "../../server/services/files";
 
 const mongo = inject("mongo");
@@ -477,6 +478,70 @@ describe.skipIf(!mongo)("set up for a public address", () => {
       base = local;
       hosted.close();
     }
+  });
+});
+
+describe.skipIf(!mongo)("deleting old box photos", () => {
+  it("deletes counted and removed box photos after 72 hours, and keeps invoices and unfinished items", async () => {
+    const p = await signUp();
+    const invoiceFile = (await p.upload(png(901))).body.id;
+    const invoiceId = await p.api.invoices.create.mutate({ fileId: invoiceFile });
+    await p.api.invoices.confirm.mutate({ id: invoiceId, version: 1, supplier: "Acme Pvt. Ltd.", invoiceNumber: "C-1", invoiceDate: "2026-12-14", lines: [{ productCode: "B2PB-B1D", description: "", orderedQty: 20 }] });
+    const lineId = (await p.api.invoices.get.query({ id: invoiceId })).lines[0]!.id;
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Dock", invoiceId });
+    const add = async (seed: number) => {
+      const fileId = (await p.upload(png(seed))).body.id;
+      return { fileId, photoId: await p.api.receiving.addItem.mutate({ batchId, fileId }) };
+    };
+    const counted = await add(902);
+    const unfinished = await add(903);
+    const discarded = await add(904);
+    const recent = await add(905);
+    const orphan = (await p.upload(png(906))).body.id;
+    await p.api.receiving.confirm.mutate({ ...item(counted.photoId, lineId, { boxes: 2, total: 2 }), acceptDuplicate: false });
+    await p.api.receiving.confirm.mutate({ ...item(recent.photoId, lineId, { boxes: 1, total: 1 }), acceptDuplicate: false });
+    await p.api.receiving.discardItem.mutate({ photoId: discarded.photoId });
+
+    const { ObjectId } = await import("mongodb");
+    const fourDaysAgo = new Date(Date.now() - 4 * 24 * 3600 * 1000);
+    const old = [invoiceFile, counted.fileId, unfinished.fileId, discarded.fileId, orphan].map((id) => new ObjectId(id));
+    await raw.collection("files").updateMany({ _id: { $in: old } }, { $set: { "uploaded.at": fourDaysAgo } });
+    const keys = Object.fromEntries((await raw.collection("files").find({ _id: { $in: old } }).toArray()).map((f) => [f._id.toHexString(), f.storageKey as string]));
+
+    const store = localFileStore(storage);
+    const c = await database.ready();
+    expect(await removeOldPhotos(c, store)).toBeGreaterThanOrEqual(3);
+    expect(await removeOldPhotos(c, store)).toBe(0); // nothing left to do
+
+    const exists = async (id: string) => (await p.request(`${base}/api/files/${id}`)).status === 200;
+    expect(await exists(counted.fileId)).toBe(false);
+    expect(await exists(discarded.fileId)).toBe(false);
+    expect(await exists(orphan)).toBe(false);
+    expect(await exists(invoiceFile)).toBe(true);
+    expect(await exists(unfinished.fileId)).toBe(true);
+    expect(await exists(recent.fileId)).toBe(true);
+    // The contents are really gone, not just hidden.
+    await expect(store.get(keys[counted.fileId]!)).rejects.toThrow();
+
+    const items = Object.fromEntries((await p.api.receiving.batch.query({ id: batchId })).items.map((i) => [i.id, i]));
+    expect(items[counted.photoId]).toMatchObject({ photoRemoved: true, total: 2 });
+    expect(items[unfinished.photoId]!.photoRemoved).toBe(false);
+
+    // The same photo uploaded again is still recognised as already counted.
+    const again = await p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(png(902))).body.id });
+    const copy = (await p.api.receiving.batch.query({ id: batchId })).items.find((i) => i.id === again)!;
+    expect(copy.duplicate).toEqual({ countedAlready: true });
+
+    // Once an unfinished item is confirmed, its old photo goes on the next run.
+    await p.api.receiving.confirm.mutate({ ...item(unfinished.photoId, lineId, { boxes: 1, total: 1 }), acceptDuplicate: false });
+    await removeOldPhotos(c, store);
+    expect(await exists(unfinished.fileId)).toBe(false);
+
+    // Reports still build and say what happened.
+    const pdf = await p.request(`${base}/api/reports/invoices/${invoiceId}/pdf`);
+    expect(pdf.status).toBe(200);
+    const xlsx = await p.request(`${base}/api/reports/invoices/${invoiceId}/xlsx`);
+    expect(xlsx.status).toBe(200);
   });
 });
 
