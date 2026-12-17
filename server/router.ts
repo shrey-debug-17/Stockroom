@@ -8,6 +8,7 @@ import * as auth from "./services/auth";
 import * as invoices from "./services/invoices";
 import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
+import * as intake from "./services/intake";
 import * as suppliers from "./services/suppliers";
 import type { LogoFetcher } from "./services/suppliers";
 import type { FileStore } from "./services/files";
@@ -136,6 +137,9 @@ export const appRouter = t.router({
     }),
     account: signedIn.query(({ ctx }) => auth.account(ctx.db, ctx.actor)),
     replaceInviteCode: signedIn.mutation(({ ctx }) => auth.replaceInviteCode(ctx.db, ctx.actor)),
+    /** Makes a new email key, replacing any old one. The key is returned this once only. */
+    createEmailKey: signedIn.mutation(({ ctx }) => intake.createIntakeKey(ctx.db, ctx.actor)),
+    turnOffEmail: signedIn.mutation(({ ctx }) => intake.removeIntakeKey(ctx.db, ctx.actor)),
   }),
 
   invoices: t.router({

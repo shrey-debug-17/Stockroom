@@ -6,7 +6,7 @@ import path from "node:path";
 import { createTRPCClient, httpLink } from "@trpc/client";
 import ExcelJS from "exceljs";
 import { MongoClient, type Db } from "mongodb";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createApp, handleErrors } from "../../server/app";
@@ -478,6 +478,120 @@ describe.skipIf(!mongo)("set up for a public address", () => {
       base = local;
       hosted.close();
     }
+  });
+});
+
+describe.skipIf(!mongo)("invoices from email", () => {
+  const INVOICE_LINES = [
+    "TAX INVOICE (ORIGINAL FOR RECIPIENT)",
+    "Autonics Automation India Pvt. Ltd.",
+    "Plot No. 12, Example Industrial Area",
+    "GSTIN/UIN: 27ABCDE1234F1Z5",
+    "Invoice No. AUTO/26-27/3316 Dated 14-12-2026",
+    "Buyer (Bill to)",
+    "Sample Panels Private Limited",
+    "Sl Description of Goods HSN/SAC Quantity Rate per Amount",
+    "1 B2PB-B1D 85365090 20 Units 450.00 Units 9,000.00",
+    "Total 20 Units 10,620.00",
+  ];
+  async function textPdf(lines: string[]) {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([595, 842]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    lines.forEach((line, i) => page.drawText(line, { x: 40, y: 790 - i * 18, size: 10, font }));
+    return Buffer.from(await doc.save());
+  }
+  async function scannedPdf() {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([595, 842]);
+    const image = await doc.embedPng(await sharp({ create: { width: 400, height: 560, channels: 3, background: "#f4f4f4" } }).png().toBuffer());
+    page.drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
+    return Buffer.from(await doc.save());
+  }
+  const send = (key: string, bytes: Buffer, mailId: string, extra: Record<string, string> = {}) =>
+    fetch(`${base}/api/intake/invoices`, {
+      method: "POST",
+      body: bytes as unknown as BodyInit,
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/pdf",
+        "x-mail-id": encodeURIComponent(mailId),
+        "x-mail-from": encodeURIComponent("Autonics Billing <billing@autonics.example>"),
+        "x-mail-subject": encodeURIComponent("Invoice AUTO/26-27/3316 – ₹10,620"),
+        "x-mail-date": encodeURIComponent("2026-12-14T09:30:00.000Z"),
+        "x-file-name": encodeURIComponent("AUTO-3316.pdf"),
+        ...extra,
+      },
+    });
+
+  it("turns an emailed PDF into a filled-in draft, once", async () => {
+    const owner = await signUp();
+    const key = await owner.api.auth.createEmailKey.mutate();
+    expect(key).toMatch(/^sr_mail_/);
+
+    const pdf = await textPdf(INVOICE_LINES);
+    const first = await send(key, pdf, "msg-1:0");
+    expect(first.status).toBe(201);
+    const created = (await first.json()) as { status: string; invoiceId: string; read: boolean };
+    expect(created).toMatchObject({ status: "created", read: true });
+
+    const invoice = await owner.api.invoices.get.query({ id: created.invoiceId });
+    expect(invoice).toMatchObject({
+      status: "draft",
+      supplier: "Autonics Automation India Pvt. Ltd.",
+      invoiceNumber: "AUTO/26-27/3316",
+      invoiceDate: "2026-12-14",
+      fromEmail: { from: "Autonics Billing <billing@autonics.example>", subject: "Invoice AUTO/26-27/3316 – ₹10,620" },
+    });
+    expect(invoice.lines.map((l) => [l.productCode, l.orderedQty])).toEqual([["B2PB-B1D", 20]]);
+    expect(invoice.history).toEqual([]);
+    expect((await owner.api.invoices.list.query({ search: "" })).invoices.find((i) => i.id === created.invoiceId)?.fromEmail).toBe(true);
+
+    // The script sending the same attachment again, or the same PDF in another mail.
+    const again = await send(key, pdf, "msg-1:0");
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ status: "duplicate", invoiceId: created.invoiceId });
+    const forwarded = await send(key, pdf, "msg-2:0");
+    expect(await forwarded.json()).toEqual({ status: "duplicate", invoiceId: created.invoiceId });
+    // A fresh copy from the supplier: different bytes, same supplier and number. Nothing is left behind.
+    const files = await raw.collection("files").countDocuments();
+    const resent = await send(key, await textPdf([...INVOICE_LINES, "Copy sent again on request"]), "msg-5:0");
+    expect(await resent.json()).toEqual({ status: "duplicate", invoiceId: created.invoiceId });
+    expect(await raw.collection("files").countDocuments()).toBe(files);
+
+    // A scanned PDF arrives unread, to be read on the phone when opened.
+    const scan = (await (await send(key, await scannedPdf(), "msg-3:0")).json()) as { status: string; read: boolean; invoiceId: string };
+    expect(scan).toMatchObject({ status: "created", read: false });
+    expect((await owner.api.invoices.get.query({ id: scan.invoiceId })).reading).toBeNull();
+
+    expect((await send(key, Buffer.from("not a pdf at all"), "msg-4:0")).status).toBe(400);
+    expect((await owner.api.auth.account.query()).emailIntake).toMatchObject({ lastFrom: "Autonics Billing <billing@autonics.example>" });
+  });
+
+  it("only takes invoices with the team's current key", async () => {
+    const owner = await signUp();
+    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    await expect(member.api.auth.createEmailKey.mutate()).rejects.toThrow(/owner/);
+
+    const pdf = await textPdf(INVOICE_LINES);
+    expect((await send("sr_mail_wrong", pdf, "m:0")).status).toBe(401);
+    expect((await send("", pdf, "m:0")).status).toBe(401);
+
+    const oldKey = await owner.api.auth.createEmailKey.mutate();
+    const newKey = await owner.api.auth.createEmailKey.mutate();
+    expect((await send(oldKey, pdf, "m:0")).status).toBe(401);
+    expect((await send(newKey, pdf, "m:0", { "x-mail-id": "" })).status).toBe(400);
+    const made = (await (await send(newKey, pdf, "m:0")).json()) as { invoiceId: string };
+
+    // Another team never sees it, even with the same PDF arriving in its own mail.
+    const stranger = await signUp();
+    await expect(stranger.api.invoices.get.query({ id: made.invoiceId })).rejects.toThrow();
+    const theirKey = await stranger.api.auth.createEmailKey.mutate();
+    expect((await send(theirKey, pdf, "m:0")).status).toBe(201);
+
+    await owner.api.auth.turnOffEmail.mutate();
+    expect((await send(newKey, pdf, "m:9")).status).toBe(401);
+    expect((await owner.api.auth.account.query()).emailIntake).toBeNull();
   });
 });
 

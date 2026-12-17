@@ -8,6 +8,7 @@ import { appRouter, isConnectionProblem, isStorageFull, STORAGE_FULL, type Conte
 import { actorFromToken, SESSION_DAYS } from "./services/auth";
 import { invoicePdf, invoiceWorkbook, reportName, summaryWorkbook } from "./services/documents";
 import { readFileFor, saveFile, type FileStore } from "./services/files";
+import { receiveInvoice, teamForKey } from "./services/intake";
 import { invoiceReport } from "./services/reports";
 import { googleFavicon, logoBytes, type LogoFetcher } from "./services/suppliers";
 
@@ -86,6 +87,38 @@ export function createApp(options: AppOptions) {
     } catch {
       res.status(503).json({ ok: false, database: "unreachable" });
     }
+  });
+
+  // Invoices sent in by the mailbox script. It signs in with the team's email key, not a cookie,
+  // and sends no Origin header, so the same-site check above lets it through.
+  app.post("/api/intake/invoices", async (req, res, next) => {
+    const db = await database.ready();
+    const key = /^Bearer (.+)$/.exec(req.get("authorization") ?? "")?.[1] ?? "";
+    const team = await teamForKey(db, key);
+    if (!team) return void res.status(401).json({ message: "This email key isn't valid. Make a new one on the Team page." });
+    res.locals.intake = { db, team };
+    next();
+  }, express.raw({ type: () => true, limit: MAX_UPLOAD }), async (req, res) => {
+    const { db, team } = res.locals.intake;
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const header = (name: string, max: number) => {
+      try {
+        return decodeURIComponent(req.get(name) ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
+      } catch {
+        return "";
+      }
+    };
+    const mailKey = header("x-mail-id", 200);
+    if (!mailKey) return void res.status(400).json({ message: "The mail's id is missing." });
+    const sent = new Date(header("x-mail-date", 40));
+    const result = await receiveInvoice(db, files, team, bytes, {
+      mailKey,
+      from: header("x-mail-from", 200),
+      subject: header("x-mail-subject", 300),
+      sentAt: Number.isNaN(sent.getTime()) ? null : sent,
+      fileName: header("x-file-name", 200) || "invoice.pdf",
+    });
+    res.status(result.status === "created" ? 201 : 200).json(result);
   });
 
   app.post("/api/files", async (req, res, next) => {

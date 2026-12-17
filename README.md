@@ -15,6 +15,13 @@ database from filling up, each box photo is deleted 72 hours after upload, or on
 confirmed or removed, whichever is later. What was counted from it stays. Invoice files are
 never deleted. The server checks for old photos when it starts and then every hour.
 
+Invoices can arrive by email. On the Team page the owner makes an email key and copies a
+short Google Apps Script (`scripts/gmail-to-stockroom.gs`) into the Gmail account that gets
+the invoices. Every 10 minutes it sends new PDF attachments to `/api/intake/invoices` with the
+key. Stockroom never holds the Gmail password. PDFs with digital text are filled in on arrival;
+scanned ones are read on the phone when opened. The same attachment, the same PDF or the same
+supplier and invoice number arriving again makes no second invoice.
+
 Needs Node.js 22.13 or newer.
 
 ## Try it on your computer

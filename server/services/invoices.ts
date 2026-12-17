@@ -70,6 +70,7 @@ export function summarise(invoice: InvoiceDoc, received: Map<string, number>) {
     status: invoice.status as "draft" | "confirmed",
     supplier: invoice.supplier,
     supplierKey: supplierKey(invoice.supplier),
+    fromEmail: invoice.source?.kind === "email",
     invoiceNumber: invoice.invoiceNumber,
     invoiceDate: invoice.invoiceDate,
     lineCount: invoice.lines.length,
@@ -127,6 +128,7 @@ export async function getInvoice(db: Collections, actor: Actor, id: ObjectId) {
     },
     created: stampView(invoice.created),
     history: invoice.history.map((h) => ({ action: h.action, ...stampView(h) })),
+    fromEmail: invoice.source ? { from: invoice.source.from, subject: invoice.source.subject, sentAt: invoice.source.sentAt?.toISOString() ?? null } : null,
   };
 }
 
@@ -140,7 +142,7 @@ async function otherInvoiceWithFile(db: Collections, actor: Actor, invoice: Invo
   });
 }
 
-export async function createInvoice(db: Collections, actor: Actor, fileId: ObjectId | null): Promise<string> {
+export async function createInvoice(db: Collections, actor: Actor, fileId: ObjectId | null, source?: InvoiceDoc["source"]): Promise<string> {
   if (fileId && !(await db.files.findOne({ _id: fileId, teamId: actor.teamId }))) throw notFound("The uploaded file wasn't found. Upload it again.");
   const now = new Date();
   const { insertedId } = await db.invoices.insertOne({
@@ -158,6 +160,7 @@ export async function createInvoice(db: Collections, actor: Actor, fileId: Objec
     created: stamp(actor),
     updatedAt: now,
     history: [],
+    ...(source && { source }),
   });
   return insertedId.toHexString();
 }

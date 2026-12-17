@@ -1,5 +1,9 @@
+import { Copy, Mail } from "lucide-react";
+import { useState } from "react";
+import gmailScript from "../../../scripts/gmail-to-stockroom.gs?raw";
 import { queryClient, trpc } from "../api";
-import { ConfirmButton, Loading, LoadError } from "../components/ui";
+import { toast } from "../components/toast";
+import { ConfirmButton, Loading, LoadError, when } from "../components/ui";
 
 export function AccountPage() {
   const account = trpc.auth.account.useQuery();
@@ -37,6 +41,7 @@ export function AccountPage() {
           <ConfirmButton label="Replace this code" question="Make a new code? The current one stops working." confirmLabel="Replace code" onConfirm={() => replace.mutate()} />
         </section>
       )}
+      {account.data.role === "owner" && <EmailInvoices intake={account.data.emailIntake} refresh={() => void account.refetch()} />}
       <section className="block">
         <h2>Your account</h2>
         <p>
@@ -47,5 +52,97 @@ export function AccountPage() {
         </button>
       </section>
     </>
+  );
+}
+
+const copy = (text: string, done: string) =>
+  navigator.clipboard.writeText(text).then(
+    () => toast(done),
+    () => toast("Couldn't copy. Select the text and copy it instead.", "error"),
+  );
+
+/**
+ * Invoice PDFs that arrive in a Gmail account come in by themselves. A script in that Gmail
+ * account sends them here with the team's email key, so Stockroom never holds a Gmail password.
+ */
+function EmailInvoices({ intake, refresh }: { intake: { createdAt: string; lastAt: string | null; lastFrom: string } | null; refresh: () => void }) {
+  const [key, setKey] = useState("");
+  const make = trpc.auth.createEmailKey.useMutation({
+    onSuccess: (k) => {
+      setKey(k);
+      refresh();
+    },
+  });
+  const off = trpc.auth.turnOffEmail.useMutation({
+    onSuccess: () => {
+      setKey("");
+      toast("Invoices from email turned off");
+      refresh();
+    },
+  });
+  const script = gmailScript.replace("{{STOCKROOM_URL}}", window.location.origin);
+
+  return (
+    <section className="block mail-intake">
+      <h2>
+        <Mail aria-hidden /> Invoices from email
+      </h2>
+      {!intake ? (
+        <>
+          <p>Invoice PDFs that arrive in your Gmail can appear here by themselves, ready to check. It takes about 5 minutes to set up, and Stockroom never sees your Gmail password.</p>
+          <button type="button" className="button button-main" onClick={() => make.mutate()} disabled={make.isPending}>
+            Set up invoices from email
+          </button>
+        </>
+      ) : (
+        <p>
+          <span className="tag lamp-run">On</span>{" "}
+          {intake.lastAt ? `Last invoice arrived ${when(intake.lastAt)}${intake.lastFrom ? ` from ${intake.lastFrom}` : ""}.` : "No invoice has arrived yet."}
+        </p>
+      )}
+
+      {key && (
+        <div className="key-box" role="status">
+          <p>
+            <strong>Your email key.</strong> It is shown only now. Anyone with it can add invoices to your team, so keep it in the script only.
+          </p>
+          <p className="key code">{key}</p>
+          <button type="button" className="button" onClick={() => copy(key, "Key copied")}>
+            <Copy aria-hidden /> Copy key
+          </button>
+        </div>
+      )}
+
+      {intake && (
+        <>
+          <ol className="steps">
+            <li>
+              Signed in to the Gmail account that gets the invoices, open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">a new Apps Script project</a>.
+            </li>
+            <li>
+              Delete what's there and paste the script.{" "}
+              <button type="button" className="link" onClick={() => copy(script, "Script copied")}>
+                <Copy aria-hidden /> Copy the script
+              </button>
+            </li>
+            <li>
+              In Project Settings, under Script Properties, add <span className="code">STOCKROOM_KEY</span> with the key as its value.
+            </li>
+            <li>
+              Choose <span className="code">setUp</span> at the top, click Run and allow access. New invoice PDFs then arrive every 10 minutes.
+            </li>
+          </ol>
+          <div className="actions">
+            <ConfirmButton
+              label="Make a new key"
+              question="Make a new key? The script stops working until you put the new key in it."
+              confirmLabel="Make new key"
+              onConfirm={() => make.mutate()}
+            />
+            <ConfirmButton label="Turn off" question="Turn off invoices from email? The script's key stops working." confirmLabel="Turn off" onConfirm={() => off.mutate()} />
+          </div>
+        </>
+      )}
+    </section>
   );
 }

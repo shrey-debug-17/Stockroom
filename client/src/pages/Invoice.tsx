@@ -1,4 +1,4 @@
-import { PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
+import { Mail, PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { formatDay } from "../../../shared/dates";
@@ -38,6 +38,16 @@ export function InvoicePage({ id }: { id: string }) {
         <h1 className="code-title">{invoice.invoiceNumber || "New invoice"}</h1>
         {invoice.status === "confirmed" ? <span className="tag tag-good">Confirmed</span> : <span className="tag tag-check">Needs review</span>}
       </div>
+      {invoice.fromEmail && (
+        <p className="from-mail">
+          <Mail aria-hidden />
+          <span>
+            Arrived by email from {invoice.fromEmail.from || "an unknown sender"}
+            {invoice.fromEmail.subject && <>: “{invoice.fromEmail.subject}”</>}
+            {invoice.fromEmail.sentAt && <>, {formatDay(invoice.fromEmail.sentAt.slice(0, 10))}</>}
+          </span>
+        </p>
+      )}
       {invoice.duplicateFileOf && (
         <div className="notice">
           <p>

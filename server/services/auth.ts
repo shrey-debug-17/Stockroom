@@ -1,3 +1,4 @@
+import { intakeView } from "./intake";
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { ObjectId } from "mongodb";
@@ -154,6 +155,7 @@ export async function account(db: Collections, actor: Actor) {
     role: actor.role,
     teamName: team?.name ?? "",
     inviteCode: actor.role === "owner" ? (team?.inviteCode ?? null) : null,
+    emailIntake: intakeView(team),
     members: members.map((m) => ({ id: m._id.toHexString(), name: m.name, role: m.role })),
   };
 }

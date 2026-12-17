@@ -1,3 +1,4 @@
+import { Mail } from "lucide-react";
 import { Link } from "wouter";
 import { formatDay } from "../../../shared/dates";
 import { show } from "./ui";
@@ -27,6 +28,7 @@ export interface InvoiceRow {
   invoiceDate: string | null;
   progress: keyof typeof PROGRESS;
   totals: { ordered: number; received: number };
+  fromEmail?: boolean;
 }
 
 export function InvoiceRows({ invoices, showSupplier = true }: { invoices: InvoiceRow[]; showSupplier?: boolean }) {
@@ -41,6 +43,11 @@ export function InvoiceRows({ invoices, showSupplier = true }: { invoices: Invoi
               <span className="row-main">
                 <strong className="code">{invoice.invoiceNumber || "No invoice number yet"}</strong>
                 {showSupplier && <span>{invoice.supplier || "Supplier not read yet"}</span>}
+                {invoice.fromEmail && (
+                  <span className="via-mail">
+                    <Mail aria-hidden /> From email
+                  </span>
+                )}
               </span>
               <span className="row-side">
                 <span>{formatDay(invoice.invoiceDate)}</span>

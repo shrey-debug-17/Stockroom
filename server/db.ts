@@ -7,6 +7,8 @@ export interface TeamDoc {
   name: string;
   inviteCode: string;
   createdAt: Date;
+  /** The key a mailbox script uses to send invoices in. Only its hash is kept. */
+  intake?: { keyHash: string; created: Stamp; lastAt: Date | null; lastFrom: string };
 }
 
 export interface UserDoc {
@@ -80,6 +82,8 @@ export interface InvoiceDoc {
   created: Stamp;
   updatedAt: Date;
   history: (Stamp & { action: "confirmed" | "reopened" | "discarded" })[];
+  /** Set when the invoice arrived by email rather than being added in the app. */
+  source?: { kind: "email"; from: string; subject: string; mailKey: string; sentAt: Date | null };
 }
 
 export interface BatchDoc {
@@ -192,6 +196,9 @@ async function createIndexes(c: Collections): Promise<void> {
     ),
     c.batches.createIndex({ teamId: 1, createdAt: -1 }),
     c.suppliers.createIndex({ teamId: 1, key: 1 }, { unique: true }),
+    // The same email attachment, sent twice by the mailbox script, makes one invoice.
+    c.invoices.createIndex({ teamId: 1, "source.mailKey": 1 }, { unique: true, partialFilterExpression: { "source.mailKey": { $exists: true } } }),
+    c.teams.createIndex({ "intake.keyHash": 1 }, { unique: true, partialFilterExpression: { "intake.keyHash": { $exists: true } } }),
     c.batches.createIndex({ teamId: 1, invoiceId: 1 }),
     c.photos.createIndex({ teamId: 1, batchId: 1, createdAt: 1 }),
     c.photos.createIndex({ teamId: 1, sha256: 1 }),

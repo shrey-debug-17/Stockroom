@@ -377,6 +377,18 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 .people li { display: flex; gap: 0.6rem; align-items: center; padding: 0.4rem 0; }
 .invite { font: 700 1.9rem/1.2 var(--plate-face); font-stretch: 90%; letter-spacing: 0.14em; }
 
+.mail-intake h2 { display: flex; align-items: center; gap: 0.5rem; }
+.mail-intake > p { max-width: 60ch; margin-bottom: 0.75rem; }
+.key-box { display: grid; gap: 0.6rem; justify-items: start; margin: 0.75rem 0 1rem; padding: 0.9rem 1rem; background: var(--amber-wash); border-left: 4px solid var(--amber); border-radius: 0 8px 8px 0; }
+.key-box p { max-width: 60ch; }
+.key { padding: 0.5rem 0.7rem; background: var(--plate); border: 1px solid var(--line); border-radius: 6px; font-size: 0.9375rem; user-select: all; }
+.steps { list-style: decimal; padding-left: 1.4rem; display: grid; gap: 0.5rem; margin-bottom: 1rem; max-width: 62ch; }
+.steps .link { min-height: 0; display: inline-flex; }
+.via-mail { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.875rem; color: var(--signal) !important; }
+.via-mail svg { width: 1rem; height: 1rem; }
+.from-mail { display: flex; gap: 0.5rem; align-items: flex-start; margin: -0.4rem 0 1rem; color: var(--ink-soft); max-width: 70ch; }
+.from-mail svg { margin-top: 0.15rem; color: var(--signal); }
+
 /* --------------------------------------------------------------- sign in */
 
 .door { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }

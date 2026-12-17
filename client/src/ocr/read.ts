@@ -1,3 +1,4 @@
+import { hasText } from "../../../shared/pdfText";
 import type { InvoiceText } from "../../../shared/invoiceParser";
 import { boxesSeen, countCodeMentions, countLabels, type Found, type Spot } from "../../../shared/boxCount";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
@@ -54,7 +55,7 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
       const share = (step: string, done: number) => onStep(pdf.numPages > 1 ? `Page ${n} of ${pdf.numPages}: ${step}` : step, (n - 1 + done) / pdf.numPages);
       const page = await pdf.getPage(n);
       const text = await pageText(page);
-      if (text.replace(/[^A-Za-z0-9]/g, "").length >= 40) {
+      if (hasText(text)) {
         share("Reading the text", 0.5);
         all.full += `${text}\n`;
       } else if (scanned < MAX_SCANNED_PAGES) {
