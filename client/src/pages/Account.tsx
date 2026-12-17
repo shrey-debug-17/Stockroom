@@ -65,7 +65,13 @@ const copy = (text: string, done: string) =>
  * Invoice PDFs that arrive in a Gmail account come in by themselves. A script in that Gmail
  * account sends them here with the team's email key, so Stockroom never holds a Gmail password.
  */
-function EmailInvoices({ intake, refresh }: { intake: { createdAt: string; lastAt: string | null; lastFrom: string } | null; refresh: () => void }) {
+interface Intake {
+  createdAt: string;
+  lastAt: string | null;
+  lastFrom: string;
+}
+
+function EmailInvoices({ intake, refresh }: { intake: Intake | null; refresh: () => void }) {
   const [key, setKey] = useState("");
   const make = trpc.auth.createEmailKey.useMutation({
     onSuccess: (k) => {
@@ -95,10 +101,12 @@ function EmailInvoices({ intake, refresh }: { intake: { createdAt: string; lastA
           </button>
         </>
       ) : (
-        <p>
-          <span className="tag lamp-run">On</span>{" "}
-          {intake.lastAt ? `Last invoice arrived ${when(intake.lastAt)}${intake.lastFrom ? ` from ${intake.lastFrom}` : ""}.` : "No invoice has arrived yet."}
-        </p>
+        <>
+          <p>
+            <span className="tag lamp-run">On</span>{" "}
+            {intake.lastAt ? `Last invoice arrived ${when(intake.lastAt)}${intake.lastFrom ? ` from ${intake.lastFrom}` : ""}.` : "No invoice has arrived yet."}
+          </p>
+        </>
       )}
 
       {key && (
@@ -126,7 +134,8 @@ function EmailInvoices({ intake, refresh }: { intake: { createdAt: string; lastA
               </button>
             </li>
             <li>
-              In Project Settings, under Script Properties, add <span className="code">STOCKROOM_KEY</span> with the key as its value.
+              Open Project Settings (the gear icon). Under Script Properties, click Add script property, type <span className="code">STOCKROOM_KEY</span> as the
+              Property, paste your email key (it starts with <span className="code">sr_mail_</span>) as the Value, and click Save script properties.
             </li>
             <li>
               Choose <span className="code">setUp</span> at the top, click Run and allow access. New invoice PDFs then arrive every 10 minutes.
@@ -146,3 +155,4 @@ function EmailInvoices({ intake, refresh }: { intake: { createdAt: string; lastA
     </section>
   );
 }
+

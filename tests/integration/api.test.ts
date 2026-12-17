@@ -559,13 +559,63 @@ describe.skipIf(!mongo)("invoices from email", () => {
     expect(await resent.json()).toEqual({ status: "duplicate", invoiceId: created.invoiceId });
     expect(await raw.collection("files").countDocuments()).toBe(files);
 
-    // A scanned PDF arrives unread, to be read on the phone when opened.
-    const scan = (await (await send(key, await scannedPdf(), "msg-3:0")).json()) as { status: string; read: boolean; invoiceId: string };
+    // A scan can't be checked: it is only taken from a sender on the script's supplier list,
+    // and then arrives unread, to be read on the phone when opened.
+    const before = await raw.collection("files").countDocuments();
+    const untrustedScan = await send(key, await scannedPdf(), "msg-3:0");
+    expect(untrustedScan.status).toBe(422);
+    expect(await raw.collection("files").countDocuments()).toBe(before);
+    const scan = (await (await send(key, await scannedPdf(), "msg-3:1", { "x-mail-trusted": "1" })).json()) as { status: string; read: boolean; invoiceId: string };
     expect(scan).toMatchObject({ status: "created", read: false });
     expect((await owner.api.invoices.get.query({ id: scan.invoiceId })).reading).toBeNull();
 
-    expect((await send(key, Buffer.from("not a pdf at all"), "msg-4:0")).status).toBe(400);
+    expect((await send(key, Buffer.from("not a pdf at all"), "msg-4:0")).status).toBe(422);
     expect((await owner.api.auth.account.query()).emailIntake).toMatchObject({ lastFrom: "Autonics Billing <billing@autonics.example>" });
+  });
+
+  it("turns away personal PDFs without storing them", async () => {
+    const owner = await signUp();
+    const key = await owner.api.auth.createEmailKey.mutate();
+    const filesBefore = await raw.collection("files").countDocuments();
+    const skipped = async (bytes: Buffer, id: string) => {
+      const response = await send(key, bytes, id, { "x-mail-trusted": "1" });
+      expect(response.status).toBe(422);
+      return ((await response.json()) as { reason: string }).reason;
+    };
+    expect(
+      await skipped(
+        await textPdf(["Flipkart Axis Bank Credit Card Statement", "Statement period 16-11-2026 to 15-12-2026", "Total Amount Due 12,450.00", "Minimum Amount Due 620.00", "Payment Due Date 05-01-2027"]),
+        "p-1:0",
+      ),
+    ).toMatch(/bank or personal/);
+    expect(await skipped(await textPdf(["Thank you for your order", "Order total 1,299", "Delivered to Dev, Pune"]), "p-2:0")).toMatch(/GST invoice/);
+
+    // Bank statements are usually password-protected.
+    const { execFileSync } = await import("node:child_process");
+    const { writeFile, readFile } = await import("node:fs/promises");
+    await writeFile(path.join(storage, "plain.pdf"), await textPdf(INVOICE_LINES));
+    execFileSync("qpdf", ["--encrypt", "secret", "owner", "256", "--", path.join(storage, "plain.pdf"), path.join(storage, "locked.pdf")]);
+    expect(await skipped(await readFile(path.join(storage, "locked.pdf")), "p-3:0")).toMatch(/password/);
+
+    expect(await raw.collection("files").countDocuments()).toBe(filesBefore);
+    // Nothing about a skipped mail is kept on the team either.
+    const team = await raw.collection("teams").findOne({ "intake.keyHash": { $exists: true }, name: (await owner.api.auth.account.query()).teamName });
+    expect(JSON.stringify(team)).not.toMatch(/Statement|Flipkart|order/i);
+
+    // A supplier's invoice is still taken.
+    expect((await send(key, await textPdf(INVOICE_LINES), "p-5:0")).status).toBe(201);
+  });
+
+  it("deletes an emailed invoice with its document, and doesn't take the same mail in again", async () => {
+    const owner = await signUp();
+    const key = await owner.api.auth.createEmailKey.mutate();
+    const made = (await (await send(key, await textPdf(INVOICE_LINES), "d-1:0")).json()) as { invoiceId: string };
+    const fileId = (await owner.api.invoices.get.query({ id: made.invoiceId })).file!.id;
+    expect((await owner.request(`${base}/api/files/${fileId}`)).status).toBe(200);
+    await owner.api.invoices.discard.mutate({ id: made.invoiceId });
+    expect((await owner.request(`${base}/api/files/${fileId}`)).status).toBe(404);
+    expect((await owner.api.invoices.list.query({ search: "" })).invoices.some((i) => i.id === made.invoiceId)).toBe(false);
+    expect((await send(key, await textPdf(INVOICE_LINES), "d-1:0")).status).toBe(200);
   });
 
   it("only takes invoices with the team's current key", async () => {

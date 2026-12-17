@@ -38,6 +38,9 @@ export function InvoicePage({ id }: { id: string }) {
         <h1 className="code-title">{invoice.invoiceNumber || "New invoice"}</h1>
         {invoice.status === "confirmed" ? <span className="tag tag-good">Confirmed</span> : <span className="tag tag-check">Needs review</span>}
       </div>
+      {/* While the form isn't showing (still reading, or the document couldn't be read), the
+          delete that normally sits under the form is offered here. */}
+      {invoice.status === "draft" && (reading || unread) && <DeleteDraft id={id} />}
       {invoice.fromEmail && (
         <p className="from-mail">
           <Mail aria-hidden />
@@ -93,6 +96,22 @@ export function InvoicePage({ id }: { id: string }) {
       {!reading && !unread && <Deliveries invoice={invoice} />}
       <History invoice={invoice} />
     </>
+  );
+}
+
+function DeleteDraft({ id }: { id: string }) {
+  const [, go] = useLocation();
+  const discard = trpc.invoices.discard.useMutation({
+    onSuccess: () => {
+      toast("Invoice deleted");
+      go("/invoices");
+      void refreshAll();
+    },
+  });
+  return (
+    <div className="head-delete">
+      <ConfirmButton label="Delete invoice" question="Delete this invoice and its document? This can't be undone." confirmLabel="Delete invoice" onConfirm={() => discard.mutate({ id })} />
+    </div>
   );
 }
 
@@ -234,16 +253,16 @@ function Editor({ invoice }: { invoice: Invoice }) {
           </button>
         </div>
         <ConfirmButton
-          label="Remove invoice"
-          question="Remove this unconfirmed invoice from the list?"
-          confirmLabel="Remove invoice"
+          label="Delete invoice"
+          question="Delete this unconfirmed invoice and its document? This can't be undone."
+          confirmLabel="Delete invoice"
           onConfirm={() =>
             discard.mutate(
               { id: invoice.id },
               {
                 onSuccess: () => {
                   setDirty(false);
-                  toast("Invoice removed");
+                  toast("Invoice deleted");
                   // Leave after the form knows there is nothing left to save.
                   setTimeout(() => {
                     go("/invoices");
@@ -333,7 +352,7 @@ function Deliveries({ invoice }: { invoice: Invoice }) {
 }
 
 function History({ invoice }: { invoice: Invoice }) {
-  const words = { confirmed: "Confirmed", reopened: "Reopened", discarded: "Removed" };
+  const words = { confirmed: "Confirmed", reopened: "Reopened", discarded: "Deleted" };
   return (
     <section className="block history">
       <h2>History</h2>

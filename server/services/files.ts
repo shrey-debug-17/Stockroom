@@ -54,7 +54,7 @@ export function mongoFileStore(bucket: () => GridFSBucket): FileStore {
 }
 
 /** Decided from the bytes themselves; the browser's claim about the type is not trusted. */
-function sniff(bytes: Buffer): string | null {
+export function sniff(bytes: Buffer): string | null {
   const ascii = (from: number, to: number) => bytes.subarray(from, to).toString("latin1");
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (ascii(0, 8) === "\x89PNG\r\n\x1a\n") return "image/png";

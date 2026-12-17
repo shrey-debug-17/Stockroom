@@ -1,3 +1,4 @@
+import type { FileStore } from "./files";
 import { ObjectId, type WithId } from "mongodb";
 import { parseInvoice, type InvoiceText } from "../../shared/invoiceParser";
 import { roundQty, UNIT } from "../../shared/quantity";
@@ -303,7 +304,12 @@ export async function reopenInvoice(db: Collections, actor: Actor, id: ObjectId)
 }
 
 /** Hides a draft uploaded by mistake. The record and its file are kept. */
-export async function discardInvoice(db: Collections, actor: Actor, id: ObjectId): Promise<void> {
+/**
+ * Deletes an unconfirmed invoice. Its document is deleted too, so a personal PDF that came in
+ * by mistake doesn't stay stored. The record stays, marked deleted, so the same email isn't
+ * taken in again.
+ */
+export async function discardInvoice(db: Collections, store: FileStore, actor: Actor, id: ObjectId): Promise<void> {
   const invoice = await findInvoice(db, actor, id);
   if (invoice.status !== "draft") throw conflict("Only an unconfirmed invoice can be removed.");
   if (await db.batches.findOne({ teamId: actor.teamId, invoiceId: id })) {
@@ -313,4 +319,14 @@ export async function discardInvoice(db: Collections, actor: Actor, id: ObjectId
     { _id: id, teamId: actor.teamId, status: "draft" },
     { $set: { status: "discarded", updatedAt: new Date() }, $inc: { version: 1 }, $push: { history: { action: "discarded", ...stamp(actor) } } },
   );
+  if (invoice.fileId) {
+    const [stillUsed, photo] = await Promise.all([
+      db.invoices.findOne({ teamId: actor.teamId, fileId: invoice.fileId, status: { $ne: "discarded" } }, { projection: { _id: 1 } }),
+      db.photos.findOne({ teamId: actor.teamId, fileId: invoice.fileId }, { projection: { _id: 1 } }),
+    ]);
+    if (!stillUsed && !photo) {
+      const file = await db.files.findOneAndUpdate({ _id: invoice.fileId, teamId: actor.teamId, removedAt: { $exists: false } }, { $set: { removedAt: new Date() } });
+      if (file) await store.remove(file.storageKey);
+    }
+  }
 }

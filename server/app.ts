@@ -117,8 +117,9 @@ export function createApp(options: AppOptions) {
       subject: header("x-mail-subject", 300),
       sentAt: Number.isNaN(sent.getTime()) ? null : sent,
       fileName: header("x-file-name", 200) || "invoice.pdf",
+      trusted: header("x-mail-trusted", 5) === "1",
     });
-    res.status(result.status === "created" ? 201 : 200).json(result);
+    res.status(result.status === "created" ? 201 : result.status === "duplicate" ? 200 : 422).json(result);
   });
 
   app.post("/api/files", async (req, res, next) => {

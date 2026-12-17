@@ -377,6 +377,8 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 .people li { display: flex; gap: 0.6rem; align-items: center; padding: 0.4rem 0; }
 .invite { font: 700 1.9rem/1.2 var(--plate-face); font-stretch: 90%; letter-spacing: 0.14em; }
 
+.head-delete { margin: -0.5rem 0 1rem; }
+.head-delete .link { color: var(--stop); }
 .mail-intake h2 { display: flex; align-items: center; gap: 0.5rem; }
 .mail-intake > p { max-width: 60ch; margin-bottom: 0.75rem; }
 .key-box { display: grid; gap: 0.6rem; justify-items: start; margin: 0.75rem 0 1rem; padding: 0.9rem 1rem; background: var(--amber-wash); border-left: 4px solid var(--amber); border-radius: 0 8px 8px 0; }

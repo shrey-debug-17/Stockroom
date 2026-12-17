@@ -4,7 +4,8 @@ import { ObjectId } from "mongodb";
 import { hasText, linesFromPdfItems } from "../../shared/pdfText";
 import { stamp, type Actor } from "../common";
 import { isDuplicateKey, type Collections, type TeamDoc } from "../db";
-import { saveFile, type FileStore } from "./files";
+import { checkInvoice } from "../../shared/invoiceCheck";
+import { saveFile, sniff, type FileStore } from "./files";
 import { applyInvoiceReading, createInvoice } from "./invoices";
 
 /**
@@ -29,7 +30,13 @@ export async function removeIntakeKey(db: Collections, actor: Actor): Promise<vo
 }
 
 export const intakeView = (team: TeamDoc | null) =>
-  team?.intake ? { createdAt: team.intake.created.at.toISOString(), lastAt: team.intake.lastAt?.toISOString() ?? null, lastFrom: team.intake.lastFrom } : null;
+  team?.intake
+    ? {
+        createdAt: team.intake.created.at.toISOString(),
+        lastAt: team.intake.lastAt?.toISOString() ?? null,
+        lastFrom: team.intake.lastFrom,
+      }
+    : null;
 
 /** The team a key belongs to, or null for a wrong or turned-off key. */
 export async function teamForKey(db: Collections, key: string): Promise<TeamDoc | null> {
@@ -44,15 +51,39 @@ export interface MailDetails {
   subject: string;
   sentAt: Date | null;
   fileName: string;
+  /** The sender is on the script's list of supplier addresses. */
+  trusted: boolean;
 }
 
-export type IntakeResult = { status: "created"; invoiceId: string; read: boolean } | { status: "duplicate"; invoiceId: string };
+export type IntakeResult =
+  | { status: "created"; invoiceId: string; read: boolean }
+  | { status: "duplicate"; invoiceId: string }
+  | { status: "skipped"; reason: string };
 
 export async function receiveInvoice(db: Collections, store: FileStore, team: TeamDoc, bytes: Buffer, mail: MailDetails): Promise<IntakeResult> {
   // Work done for email is signed as "Email", so the history shows how the invoice arrived.
   const actor: Actor = { userId: team._id, teamId: team._id, name: "Email", role: "member" };
   const sameMail = await db.invoices.findOne({ teamId: team._id, "source.mailKey": mail.mailKey }, { projection: { _id: 1 } });
   if (sameMail) return { status: "duplicate", invoiceId: sameMail._id.toHexString() };
+
+  // Decided before storing anything, and nothing about a skipped mail is kept, so a personal
+  // PDF leaves no trace here. The reason goes back to the script's own log only.
+  const skip = async (reason: string): Promise<IntakeResult> => ({ status: "skipped", reason });
+  if (sniff(bytes) !== "application/pdf") return skip("Only PDF invoices are taken from email.");
+  let text = "";
+  try {
+    text = await pdfText(bytes);
+  } catch (error) {
+    if ((error as Error).name === "PasswordException") return skip("It is password-protected, as bank and card statements are.");
+    console.error(`Couldn't read the text of an emailed PDF: ${(error as Error).message}`);
+  }
+  if (hasText(text)) {
+    const verdict = checkInvoice(text);
+    if (!verdict.ok) return skip(verdict.reason);
+  } else if (!mail.trusted) {
+    // A scan can't be checked, so it is only taken from a supplier on the script's list.
+    return skip("It is a scan, and the sender isn't on the script's list of suppliers (ONLY_FROM).");
+  }
 
   // The same PDF forwarded or re-sent in another mail is still one invoice.
   const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -75,35 +106,37 @@ export async function receiveInvoice(db: Collections, store: FileStore, team: Te
   } catch (error) {
     // Two runs of the script sent the same attachment at the same moment.
     if (!isDuplicateKey(error)) throw error;
+    await removeFile(db, store, team, file.id);
     const winner = await db.invoices.findOne({ teamId: team._id, "source.mailKey": mail.mailKey }, { projection: { _id: 1 } });
     return { status: "duplicate", invoiceId: winner!._id.toHexString() };
   }
 
-  // Most emailed invoices are made by billing software and carry their text, so they can be
-  // filled in now. Scanned ones are read on the phone when someone opens them.
+  // Invoices made by billing software carry their text, so they are filled in now. Scanned
+  // ones are read on the phone when someone opens them.
   let read = false;
-  if (file.mime === "application/pdf") {
+  if (hasText(text)) {
     try {
-      const text = await pdfText(bytes);
-      if (hasText(text)) {
-        await applyInvoiceReading(db, actor, new ObjectId(invoiceId), { full: text }, false);
-        read = true;
-        // Suppliers often send a fresh copy of an invoice already here. Its PDF differs byte
-        // for byte, but it reads as the same supplier and invoice number.
-        const same = await sameInvoice(db, team, new ObjectId(invoiceId));
-        if (same) {
-          await db.invoices.deleteOne({ _id: new ObjectId(invoiceId), teamId: team._id });
-          const saved = await db.files.findOneAndDelete({ _id: new ObjectId(file.id), teamId: team._id });
-          if (saved) await store.remove(saved.storageKey);
-          return { status: "duplicate", invoiceId: same };
-        }
-      }
+      await applyInvoiceReading(db, actor, new ObjectId(invoiceId), { full: text }, false);
+      read = true;
     } catch (error) {
-      console.error(`Couldn't read the text of an emailed invoice: ${(error as Error).message}`);
+      console.error(`Couldn't fill in an emailed invoice: ${(error as Error).message}`);
+    }
+    // Suppliers often send a fresh copy of an invoice already here. Its PDF differs byte
+    // for byte, but it reads as the same supplier and invoice number.
+    const same = read && (await sameInvoice(db, team, new ObjectId(invoiceId)));
+    if (same) {
+      await db.invoices.deleteOne({ _id: new ObjectId(invoiceId), teamId: team._id });
+      await removeFile(db, store, team, file.id);
+      return { status: "duplicate", invoiceId: same };
     }
   }
   await db.teams.updateOne({ _id: team._id }, { $set: { "intake.lastAt": new Date(), "intake.lastFrom": mail.from.slice(0, 200) } });
   return { status: "created", invoiceId, read };
+}
+
+async function removeFile(db: Collections, store: FileStore, team: TeamDoc, fileId: string) {
+  const saved = await db.files.findOneAndDelete({ _id: new ObjectId(fileId), teamId: team._id });
+  if (saved) await store.remove(saved.storageKey);
 }
 
 async function sameInvoice(db: Collections, team: TeamDoc, id: ObjectId): Promise<string | null> {

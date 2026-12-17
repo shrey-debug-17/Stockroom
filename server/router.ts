@@ -165,7 +165,7 @@ export const appRouter = t.router({
     save: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, false)),
     confirm: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, true)),
     reopen: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.reopenInvoice(ctx.db, ctx.actor, input.id)),
-    discard: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.discardInvoice(ctx.db, ctx.actor, input.id)),
+    discard: signedIn.input(z.object({ id })).mutation(({ ctx, input }) => invoices.discardInvoice(ctx.db, ctx.files, ctx.actor, input.id)),
   }),
 
   suppliers: t.router({

@@ -8,7 +8,12 @@ export interface TeamDoc {
   inviteCode: string;
   createdAt: Date;
   /** The key a mailbox script uses to send invoices in. Only its hash is kept. */
-  intake?: { keyHash: string; created: Stamp; lastAt: Date | null; lastFrom: string };
+  intake?: {
+    keyHash: string;
+    created: Stamp;
+    lastAt: Date | null;
+    lastFrom: string;
+  };
 }
 
 export interface UserDoc {
