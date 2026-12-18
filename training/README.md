@@ -20,13 +20,22 @@ works too.
    ```
    python prepare.py path\to\stockroom-box-training-YYYY-MM-DD.zip
    ```
+   Boxes added by tapping are a fixed size, not fitted to the label, so each one is fitted to
+   the white label under it. Look through `dataset/preview/`: grey is the mark as drawn, yellow
+   is what the model learns from.
 4. **Train:**
    ```
    python train.py
    ```
    On a laptop without a GPU, try `python train.py --epochs 30 --imgsz 640` first.
    Results go to `runs/boxes/`, and the best model to `models/boxes-yolov8n.pt` and `.onnx`.
-5. **Compare with the app:**
+5. **With under about 100 photos**, check it this way instead of step 4 and 6:
+   ```
+   python crossval.py
+   ```
+   It trains 3 models, each checked on the photos it didn't see, so every photo counts once.
+   Then `python train.py --all` makes the final model from every photo.
+6. **Compare with the app:**
    ```
    python evaluate.py
    ```
@@ -38,6 +47,8 @@ works too.
 - Under 100 corrected photos: a first model trains, but its numbers are rough.
 - A few hundred: a fair test.
 - Photos from different stacks, lights and products matter more than many photos of one stack.
+- Cover every kind of photo the team takes: tall stacks, a single box up close, and boxes
+  seen end-on inside an open carton. The model can't count a kind it never saw.
 
 ## When the model wins
 

@@ -9,3 +9,10 @@ storage/
 # Copied from node_modules by `npm run assets`
 client/public/ocr/
 client/public/pdfjs/
+# Box-model training: photos, runs and models stay on the computer that trains
+training/dataset/
+training/runs/
+training/crossval/
+training/models/
+*.pt
+*.onnx

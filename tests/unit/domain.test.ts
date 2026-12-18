@@ -165,6 +165,42 @@ describe("counting boxes from their labels", () => {
     }
     expect(findLabels(px, w, h)).toHaveLength(3);
   });
+  it("finds the small labels on a tall stack, 32 boxes in one photo", () => {
+    const [w, h] = [506, 900];
+    const px = new Uint8ClampedArray(w * h * 4);
+    const paint = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+    };
+    paint(0, 0, w, h, [120, 124, 128]); // a grey wall above
+    paint(0, 230, w, h, [168, 140, 104]); // the stack
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 4; col++) {
+        const [x, y] = [20 + col * 122, 255 + row * 80];
+        paint(x, y, x + 22, y + 20, [238, 238, 234]); // each label is 1/1000 of the photo
+        paint(x + 3, y + 4, x + 14, y + 6, [30, 30, 30]);
+        paint(x + 14, y + 11, x + 20, y + 17, [20, 20, 20]);
+      }
+    }
+    expect(findLabels(px, w, h)).toHaveLength(32);
+  });
+  it("counts one label per box when a second sticker sits against it", () => {
+    const [w, h] = [506, 900];
+    const px = new Uint8ClampedArray(w * h * 4);
+    const paint = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+    };
+    paint(0, 0, w, h, [168, 140, 104]);
+    for (const y of [60, 260, 460, 660]) {
+      for (const x of [40, 290]) {
+        paint(x + 6, y, x + 76, y + 18, [240, 240, 236]); // "not for retail sale", above the label
+        paint(x + 12, y + 6, x + 60, y + 11, [190, 30, 30]);
+        paint(x, y + 26, x + 82, y + 96, [240, 240, 236]); // the label
+        paint(x + 8, y + 36, x + 60, y + 42, [30, 30, 30]);
+        paint(x + 58, y + 64, x + 76, y + 82, [20, 20, 20]);
+      }
+    }
+    expect(findLabels(px, w, h)).toHaveLength(8);
+  });
   it("reads a stack of labels by majority, so one misread doesn't win", () => {
     const stack = "SSPC1-35-E\nEquipment Name POWER CONTROLLERS\nSPC1-35-E\narthame POW\nSPC1-35-E\nname POWER CONTROLLERS";
     expect(parseLabel(stack)).toMatchObject({ productCode: "SPC1-35-E", productName: "POWER CONTROLLERS" });

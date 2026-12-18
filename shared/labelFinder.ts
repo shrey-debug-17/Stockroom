@@ -3,7 +3,8 @@
  * about the same size, standing out from cardboard. It reads nothing, so it still works when
  * a label is blurred, small or washed out by glare. One label is taken to mean one box.
  *
- * Takes RGBA pixels of a photo already scaled down to about 900 pixels on its long side.
+ * Takes RGBA pixels of a photo already scaled down to about 900 pixels on its long side. A label
+ * on a tall stack can be as small as 1/2000 of the photo.
  */
 
 export interface LabelRect {
@@ -71,7 +72,26 @@ export function findLabels(rgba: Uint8ClampedArray, width: number, height: numbe
       labels.push(r);
     }
   }
-  return inRows(labels);
+  return inRows(withoutSecondStickers(labels));
+}
+
+/**
+ * Some boxes carry a second, smaller sticker ("not for retail sale", a warning) right against
+ * the label. One box is one label, so a patch much smaller than one it touches end to end is
+ * left out. Labels on neighbouring boxes are about the same size and a box apart.
+ */
+function withoutSecondStickers(labels: LabelRect[]): LabelRect[] {
+  const touching = (small: LabelRect, big: LabelRect) => {
+    const across = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+    const overlapX = across(small.x, small.x + small.w, big.x, big.x + big.w);
+    const overlapY = across(small.y, small.y + small.h, big.y, big.y + big.h);
+    // A thin strip right against the label, above or below it (or beside it, on a photo taken
+    // sideways). The label of the next box is about as thick, and further away.
+    const stacked = overlapX >= 0.5 * small.w && small.h <= 0.5 * big.h && -overlapY < 0.35 * big.h;
+    const sideBySide = overlapY >= 0.5 * small.h && small.w <= 0.5 * big.w && -overlapX < 0.35 * big.w;
+    return stacked || sideBySide;
+  };
+  return labels.filter((small) => !labels.some((big) => big.w * big.h >= 1.6 * small.w * small.h && touching(small, big)));
 }
 
 function overlaps(a: LabelRect, b: LabelRect): boolean {
@@ -143,7 +163,7 @@ function shapes(width: number, height: number, isWhite: (i: number) => boolean, 
     // Big enough to be a label, small enough not to be a sheet of paper or the floor, filled
     // like a rectangle and not too long and thin. The rectangle is measured at the label's own
     // angle, because labels on a stack are rarely square to the camera.
-    if (c.size < 0.002 * area || c.size > 0.12 * area) continue;
+    if (c.size < 0.0005 * area || c.size > 0.12 * area) continue;
     const fit = tightestRectangle(c.pixels, width);
     if (c.size / fit.area < 0.7) continue;
     if (fit.long / fit.short > 4) continue;

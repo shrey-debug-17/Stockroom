@@ -2,6 +2,7 @@
 
     python train.py                     # 100 rounds, GPU if there is one
     python train.py --epochs 30 --imgsz 640   # quicker, for a first try on a laptop
+    python train.py --all               # learn from every photo, after checking with crossval.py
 
 The best model is saved as models/boxes-yolov8n.pt, plus an ONNX copy that a browser can run.
 """
@@ -21,7 +22,17 @@ def main() -> None:
     )
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--device", default=None, help="for example 0 for the first GPU, or cpu. Default: GPU if there is one")
+    parser.add_argument(
+        "--all", action="store_true", help="also learn from the photos kept back for checking. Its own scores then mean nothing"
+    )
     args = parser.parse_args()
+    if args.all:
+        data = Path(args.data)
+        everything = data.with_name("data_all.yaml")
+        everything.write_text(
+            data.read_text(encoding="utf-8").replace("train: images/train", "train: [images/train, images/val]"), encoding="utf-8"
+        )
+        args.data = str(everything)
 
     model = YOLO("yolov8n.pt")  # downloaded the first time
     model.train(
