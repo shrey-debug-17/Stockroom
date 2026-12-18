@@ -33,6 +33,13 @@ export const COUNT_UNIT_PATTERN =
 
 export type PerBoxSource = "printed" | "assumed" | "entered";
 
+/**
+ * How a product arrives. Boxes are counted from their labels in the photo. Bags (or loose
+ * pieces) can't be: a photo of one bag shows several stickers and the cartons behind it, so
+ * the receiver counts them and the app suggests nothing.
+ */
+export type Packing = "boxes" | "bags";
+
 export interface ReceiptQuantity {
   unitsPerBox: number;
   /** Where unitsPerBox came from. "assumed" must always be shown to the receiver. */

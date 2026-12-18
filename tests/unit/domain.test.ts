@@ -95,6 +95,39 @@ describe("product labels", () => {
   it("reports no quantity when none is printed", () => {
     expect(parseLabel("B2PB-B1D\n24VDC\n14-12-2026").printed).toBeNull();
   });
+  it("reads an importer sticker and the maker's label on a bagged sensor", () => {
+    const bag = [
+      "Name and address of importer and packer :",
+      "Omron Automation Private Limited",
+      "6th Floor, B-Block, Sewa Tower, Plot No.19, Sector -18, Udyog Vihar,",
+      "Maruti Industrial Complex, Gurugram, Haryana 122008",
+      "Code : E2B 2076A",
+      "Description : E2B-S08KN04-WP-C1 2M OMI",
+      "Name of the product : PROXIMITY SENSOR(PROXIMITY SENSOR)",
+      "Quantity : 1 Unit",
+      "MRP Rs : Rs.1618.00 ( Incl of all taxes )",
+      "Manufactured by : OMI SWITCH(OES) (99686)",
+      "Date of Manufacture : Oct-26",
+      "Invoice No.: N60871IN",
+      "TYPE E2B-S08KN04-WP-C1",
+      "PROXIMITY SENSOR 2m",
+      "VOLTS.10 to 30 VDC Class2",
+      "QTY. 1",
+      "LOT No. 19X26HI",
+    ].join("\n");
+    expect(parseLabel(bag)).toMatchObject({
+      productCode: "E2B-S08KN04-WP-C1",
+      productName: "PROXIMITY SENSOR",
+      batchCode: "19X26HI",
+      printed: { quantity: 1, unit: "units" },
+    });
+    // As the phone actually read it: the start of lines lost, 0 and 8 read as O and B.
+    const photo = "Ler prot No.8, Sq,\nTG uriaram, Haryana $1004\nE2B 2076A\nTiption        : E2B-SOBKNO4-WP-C1 2M oMI\n:          the product : PROXIMITY SENSOR(PROXIMITY SENSOR)\nQuantity             $1 Unit\nMRP Rs            1 Rs.1618.00 (Incl of all taxes )";
+    expect(parseLabel(photo)).toMatchObject({ productCode: "E2B-SOBKNO4-WP-C1", productName: "PROXIMITY SENSOR", printed: { quantity: 1, unit: "units" } });
+  });
+  it("keeps the seller's spaced item code when it is the only code", () => {
+    expect(parseLabel("Code : E2B 2076A\nQuantity : 1 Unit").productCode).toBe("E2B 2076A");
+  });
 });
 
 describe("counting boxes from their labels", () => {

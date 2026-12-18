@@ -83,6 +83,8 @@ export interface ReportReceipt {
   unitsPerBox: number;
   perBoxSource: string;
   boxes: number;
+  /** "bags" when the count is of bags, not boxes. */
+  packing: "boxes" | "bags";
   total: number;
   /** Line numbers (1-based) and quantities. */
   split: { line: number; qty: number }[];
@@ -145,6 +147,7 @@ export async function invoiceReport(db: Collections, actor: Actor, id: ObjectId)
         unitsPerBox: r.unitsPerBox,
         perBoxSource: r.perBoxSource,
         boxes: r.boxes,
+        packing: r.packing ?? "boxes",
         total: r.total,
         split: (r.allocations ?? [{ invoiceLineId: r.invoiceLineId, qty: r.total }]).map((a) => ({
           line: lineNumber.get(a.invoiceLineId.toHexString()) ?? 0,

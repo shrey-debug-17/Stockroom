@@ -281,6 +281,15 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .stepper button:first-child { border-radius: 6px 0 0 6px; }
 .stepper button:last-child { border-radius: 0 6px 6px 0; }
 .stepper input { border-radius: 0 !important; text-align: center; padding-inline: 0.2rem !important; }
+/* Packed in: a two-position selector, like a switch on a control panel. */
+.packing { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; margin-bottom: 0.8rem; }
+.packing-label { font-weight: 650; }
+.packing-switch { display: inline-grid; grid-auto-flow: column; border: 2px solid var(--frame); border-radius: 8px; overflow: hidden; background: var(--plate); }
+.packing-switch label { position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0.4rem 0.95rem; font-weight: 650; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.packing-switch label + label { border-left: 2px solid var(--frame); }
+.packing-switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.packing-switch label:has(:checked) { background: var(--frame); color: #fff; }
+.packing-switch label:has(:focus-visible) { outline: 3px solid var(--signal); outline-offset: -5px; }
 .sum { font-weight: 650; }
 .assumed, .warn { margin-top: 0.6rem; padding: 0.55rem 0.8rem; background: var(--amber-wash); border-left: 4px solid var(--amber); border-radius: 0 6px 6px 0; }
 .more { margin-bottom: 0.75rem; }

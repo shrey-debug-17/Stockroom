@@ -2,7 +2,7 @@ import { Check, ImageOff, Minus, Plus, RotateCw, SquareDashedMousePointer } from
 import { useEffect, useRef, useState } from "react";
 import { onPhoto } from "../../../shared/boxCount";
 import type { LabelRect } from "../../../shared/labelFinder";
-import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
+import { roundQty, suggestTotal, UNIT, type Packing, type PerBoxSource } from "../../../shared/quantity";
 import { compareLine, groupLines } from "../../../shared/reconcile";
 import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
 import { skipReading, startLabelReading, useReading } from "../readings";
@@ -19,13 +19,22 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
   // Marks a person has changed on the photo; null while they show what was found.
   const [marks, setMarks] = useState<LabelRect[] | null>(null);
   const [marking, setMarking] = useState(false);
+  // Bags aren't counted from the photo, so a bag item shows no outlines and can't be marked.
+  const [packing, setPacking] = useState<Packing>(item.packing);
+  const bags = packing === "bags";
   const seen = JSON.stringify(item.boxesSeen);
   useEffect(() => {
     setMarks(null);
     setMarking(false);
   }, [seen]);
-  const found = item.boxesSeen ? onPhoto(item.boxesSeen.spots, item.boxesSeen.turns) : [];
-  const canMark = !item.receipt && !item.sample && !reading && !waiting && item.fileId !== null && !item.photoRemoved;
+  useEffect(() => setPacking(item.packing), [item.packing]);
+  useEffect(() => {
+    if (!bags) return;
+    setMarks(null);
+    setMarking(false);
+  }, [bags]);
+  const found = item.boxesSeen && !bags ? onPhoto(item.boxesSeen.spots, item.boxesSeen.turns) : [];
+  const canMark = !bags && !item.receipt && !item.sample && !reading && !waiting && item.fileId !== null && !item.photoRemoved;
   const title = item.productCode || item.productName || (waiting ? "New photo" : "New item");
 
   return (
@@ -50,7 +59,7 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
               mime="image/jpeg"
               alt={`Label photo for ${title}`}
               quarterTurns={turns}
-              outlines={marks ?? found}
+              outlines={bags ? [] : (marks ?? found)}
               onMarks={marking ? setMarks : undefined}
             />
             {canMark && (
@@ -94,7 +103,14 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
             </div>
           ) : (
             // A new reading or an undone receipt starts the form again from the stored values.
-            <ItemForm key={`${batch.invoice?.id}/${item.perBoxSource}/${item.productCode}/${item.total}/${item.voided.length}`} item={item} batch={batch} marks={marks} />
+            <ItemForm
+              key={`${batch.invoice?.id}/${item.perBoxSource}/${item.productCode}/${item.total}/${item.packing}/${item.voided.length}`}
+              item={item}
+              batch={batch}
+              marks={marks}
+              packing={packing}
+              onPacking={setPacking}
+            />
           )}
         </div>
       </div>
@@ -122,7 +138,10 @@ function Summary({ item, batch }: { item: Item; batch: Batch }) {
     ["Manufacturer", item.manufacturer],
     ["Batch or lot", item.batchCode || (item.sample ? "None on the label" : "")],
     ["Barcode", item.barcode || (item.sample ? "None on the label" : "")],
-    [item.sample ? "Printed quantity" : "Counted", `${amount(item.total, item.unit)}${item.sample ? "" : ` (${show(item.unitsPerBox)} per box, ${amount(item.boxes, "boxes")})`}`],
+    [
+      item.sample ? "Printed quantity" : "Counted",
+      `${amount(item.total, item.unit)}${item.sample ? "" : ` (${show(item.unitsPerBox)} per ${item.packing === "bags" ? "bag" : "box"}, ${amount(item.boxes, item.packing)})`}`,
+    ],
     ["Invoice line", line ? lineName(line) : ""],
     ["Split over", split],
   ].filter(([, value]) => value);
@@ -169,7 +188,21 @@ function Voided({ item }: { item: Item }) {
   );
 }
 
-function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: LabelRect[] | null }) {
+function ItemForm({
+  item,
+  batch,
+  marks,
+  packing,
+  onPacking,
+}: {
+  item: Item;
+  batch: Batch;
+  marks: LabelRect[] | null;
+  packing: Packing;
+  onPacking: (packing: Packing) => void;
+}) {
+  const bags = packing === "bags";
+  const pack = bags ? "bag" : "box";
   const lines = batch.invoice?.lines ?? [];
   // Invoices often list one product on several lines; they are received as one choice.
   const groups = groupLines(lines);
@@ -183,7 +216,8 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   });
   const [perBox, setPerBox] = useState(String(item.unitsPerBox));
   const [source, setSource] = useState<PerBoxSource>(item.perBoxSource);
-  const [boxes, setBoxes] = useState(String(item.boxes));
+  // A bag product that was only read, not yet counted, starts blank so its bags get counted.
+  const [boxes, setBoxes] = useState(item.packing === "bags" && item.state === "read" ? "" : String(item.boxes));
   // Null while the total simply follows the calculation.
   const [ownTotal, setOwnTotal] = useState<string | null>(item.total === suggestTotal(item.unitsPerBox, item.boxes) ? null : String(item.total));
   const [lineId, setLineId] = useState(item.invoiceLineId ?? (exact.length === 1 ? exact[0]!.id : null));
@@ -197,6 +231,15 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
     setProblem("");
   };
   const set = (key: keyof typeof text) => edit((value: string) => setText((t) => ({ ...t, [key]: value })));
+  const choosePacking = (next: Packing) => {
+    if (next === packing) return;
+    onPacking(next);
+    // Switching to bags drops the photo's count: the receiver counts the bags instead.
+    setBoxes(next === "bags" ? "" : String(item.packing === "boxes" ? item.boxes : (item.boxesSeen?.count ?? 1)));
+    setOwnTotal(null);
+    setDirty(true);
+    setProblem("");
+  };
 
   // Marking boxes on the photo sets the box count.
   const firstMarks = useRef(marks);
@@ -218,7 +261,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   const payload = () =>
     perBoxNumber === null || boxesNumber === null || total === null
       ? null
-      : { photoId: item.id, invoiceLineId: lineId, ...text, unitsPerBox: perBoxNumber, perBoxSource: source, boxes: boxesNumber, total, marks };
+      : { photoId: item.id, invoiceLineId: lineId, ...text, unitsPerBox: perBoxNumber, perBoxSource: source, boxes: boxesNumber, total, packing, marks: bags ? null : marks };
 
   const save = trpc.receiving.saveItem.useMutation({ meta: { inline: true } });
   const confirm = trpc.receiving.confirm.useMutation({ meta: { inline: true } });
@@ -239,7 +282,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
 
   const submit = async (kind: "save" | "confirm") => {
     const data = payload();
-    if (!data) return setProblem("Units per box, boxes and total must all be numbers.");
+    if (!data) return setProblem(bags && boxesNumber === null ? "Count the bags and enter how many there are." : `Units per ${pack}, ${bags ? "bags" : "boxes"} and total must all be numbers.`);
     setProblem("");
     try {
       if (kind === "save") {
@@ -257,7 +300,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   };
 
   const check = (value: string) => (item.state === "read" && value ? { kind: "check" as const, text: "Read from the label. Check it." } : null);
-  const step = (by: number) => edit(setBoxes)(String(Math.max(1, Math.round(boxesNumber ?? 1) + by)));
+  const step = (by: number) => edit(setBoxes)(String(boxesNumber === null ? 1 : Math.max(1, Math.round(boxesNumber) + by)));
   const ready = batch.invoice?.status === "confirmed" && line;
 
   return (
@@ -284,9 +327,22 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
 
       <fieldset className="count">
         <legend>Quantity</legend>
+        <div className="packing">
+          <span className="packing-label" id={`packing-${item.id}`}>
+            Packed in
+          </span>
+          <div className="packing-switch" role="radiogroup" aria-labelledby={`packing-${item.id}`}>
+            {(["boxes", "bags"] as const).map((p) => (
+              <label key={p}>
+                <input type="radio" name={`packing-${item.id}`} value={p} checked={packing === p} onChange={() => choosePacking(p)} />
+                {p === "boxes" ? "Boxes" : "Bags or loose"}
+              </label>
+            ))}
+          </div>
+        </div>
         <div className="count-inputs">
           <Field
-            label="Units per box"
+            label={`Units per ${pack}`}
             number
             value={perBox}
             onChange={edit((v: string) => {
@@ -295,13 +351,13 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
             })}
           />
           <div className="field">
-            <label htmlFor={`boxes-${item.id}`}>Boxes</label>
+            <label htmlFor={`boxes-${item.id}`}>{bags ? "Bags" : "Boxes"}</label>
             <div className="stepper">
-              <button type="button" aria-label="One box fewer" onClick={() => step(-1)} disabled={(boxesNumber ?? 1) <= 1}>
+              <button type="button" aria-label={`One ${pack} fewer`} onClick={() => step(-1)} disabled={(boxesNumber ?? 1) <= 1}>
                 <Minus aria-hidden />
               </button>
               <input id={`boxes-${item.id}`} className="number" inputMode="numeric" value={boxes} onChange={(e) => edit(setBoxes)(e.target.value)} autoComplete="off" />
-              <button type="button" aria-label="One box more" onClick={() => step(1)}>
+              <button type="button" aria-label={`One ${pack} more`} onClick={() => step(1)}>
                 <Plus aria-hidden />
               </button>
             </div>
@@ -310,7 +366,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
         </div>
         {suggested !== null && (
           <p className="sum">
-            {show(perBoxNumber!)} per box × {amount(boxesNumber!, "boxes")} = {amount(suggested, UNIT)}
+            {show(perBoxNumber!)} per {pack} × {amount(boxesNumber!, packing)} = {amount(suggested, UNIT)}
             {ownTotal !== null && total !== suggested && (
               <>
                 . You changed the total.{" "}
@@ -321,7 +377,12 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
             )}
           </p>
         )}
-        {marks ? (
+        {bags ? (
+          <p className="assumed">
+            Bags aren't counted from the photo. Count them and enter how many.
+            {item.packing !== "bags" && " Stockroom will remember that this product comes in bags."}
+          </p>
+        ) : marks ? (
           <p className="assumed">You marked {amount(marks.length, "boxes")} on the photo{marks.length > 0 ? ", so boxes follows that" : ""}. Save or confirm to keep the marks.</p>
         ) : item.boxesSeen?.by === "marked" ? (
           <p className="assumed">Boxes was marked on the photo by hand: {amount(item.boxesSeen.count, "boxes")}.</p>
@@ -335,7 +396,11 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
           )
         )}
         {item.unit !== UNIT && <p className="assumed">This was saved in {item.unit}. Check that the numbers are single units.</p>}
-        {source === "assumed" && <p className="assumed">No quantity in units could be read from a label, so this assumes 1 unit per box. Change it if a box holds more.</p>}
+        {source === "assumed" && (
+          <p className="assumed">
+            No quantity in units could be read from a label, so this assumes 1 unit per {pack}. Change it if a {pack} holds more.
+          </p>
+        )}
         {source === "printed" && item.state === "read" && <p className="assumed">Units per box was read from the label. Check it against the photo.</p>}
       </fieldset>
 
