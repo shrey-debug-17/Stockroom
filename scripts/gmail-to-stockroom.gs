@@ -87,7 +87,9 @@ function turnOff() {
 }
 
 function sendInvoices() {
-  send_(3);
+  // Each run looks at the last day only; runs every 10 minutes overlap plenty. This keeps the
+  // script well inside Gmail's free daily limits.
+  send_(1);
 }
 
 function sendLast30Days() {
@@ -100,7 +102,11 @@ function send_(days) {
   // Ids of mails already sent. Stockroom also ignores repeats, so a short memory is enough.
   const done = JSON.parse(store.getProperty("sentIds") || "[]");
   const label = GmailApp.getUserLabelByName(LABEL) || GmailApp.createLabel(LABEL);
-  const threads = GmailApp.search(`${SEARCH} newer_than:${days}d`, 0, 100);
+  // If Stockroom was unreachable, wait an hour before trying again, so a long outage doesn't
+  // use up the script's free daily run time.
+  const retryAt = Number(store.getProperty("retryAt") || 0);
+  if (Date.now() < retryAt) return;
+  const threads = GmailApp.search(`${SEARCH} newer_than:${days}d`, 0, days > 1 ? 100 : 50);
   let awake = false;
   let sent = 0;
 
@@ -126,7 +132,8 @@ function send_(days) {
       }
       if (!awake) awake = wake_();
       if (!awake) {
-        console.log("Stockroom didn't answer. Trying again on the next run.");
+        console.log("Stockroom didn't answer. Trying again in an hour.");
+        store.setProperty("retryAt", String(Date.now() + 60 * 60 * 1000));
         return save_(store, done);
       }
       let allSent = true;

@@ -127,6 +127,8 @@ export interface PhotoDoc extends LabelFields {
   invoiceLineId: ObjectId | null;
   /** Labels counted in the photo, which set the suggested number of boxes. */
   boxesSeen?: BoxesSeen | null;
+  /** What the app found by itself before a person corrected the count, to measure how well it does. */
+  autoSeen?: { count: number; by: string };
   seedKey?: string;
   created: Stamp | null;
   createdAt: Date;

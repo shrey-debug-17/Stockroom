@@ -11,6 +11,7 @@ import { readFileFor, saveFile, type FileStore } from "./services/files";
 import { receiveInvoice, teamForKey } from "./services/intake";
 import { invoiceReport } from "./services/reports";
 import { googleFavicon, logoBytes, type LogoFetcher } from "./services/suppliers";
+import { trainingZip } from "./services/training";
 
 export interface AppOptions {
   database: Database;
@@ -174,6 +175,18 @@ export function createApp(options: AppOptions) {
     if (format === "pdf") download(res, await invoicePdf(who.db, files, who.actor, report), "application/pdf", reportName(report.invoice.invoiceNumber, "pdf"));
     else download(res, await invoiceWorkbook(who.db, files, who.actor, report), XLSX, reportName(report.invoice.invoiceNumber, "xlsx"));
   });
+  app.get("/api/training/boxes.zip", async (req, res) => {
+    const who = await signedIn(req, res);
+    if (!who) return;
+    if (who.actor.role !== "owner") return void res.status(403).json({ message: "Only the team owner can download the training data." });
+    const { zip, count } = await trainingZip(who.db, files, who.actor);
+    if (count === 0) return void res.status(404).json({ message: "No photo with a hand-corrected box count is stored yet." });
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="stockroom-box-training-${new Date().toISOString().slice(0, 10)}.zip"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(zip);
+  });
+
   app.get("/api/suppliers/:key/logo", async (req, res) => {
     const who = await signedIn(req, res);
     if (!who) return;

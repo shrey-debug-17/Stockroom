@@ -13,6 +13,13 @@ import type { FileStore } from "./files";
  */
 export const KEEP_PHOTOS_FOR_MS = 72 * 60 * 60 * 1000;
 
+/**
+ * While true, photos whose box count a person corrected by hand are never deleted: they are the
+ * training data for a box-detection model (Team page, Box-count training data). Set it to false
+ * to delete them after 72 hours like every other counted photo.
+ */
+export const KEEP_CORRECTED_PHOTOS = true;
+
 export async function removeOldPhotos(db: Collections, store: FileStore, now = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - KEEP_PHOTOS_FOR_MS);
   const old = await db.files
@@ -23,7 +30,7 @@ export async function removeOldPhotos(db: Collections, store: FileStore, now = n
   const ids = old.map((f) => f._id);
   const [invoices, photos] = await Promise.all([
     db.invoices.find({ fileId: { $in: ids } }, { projection: { fileId: 1 } }).toArray(),
-    db.photos.find({ fileId: { $in: ids } }, { projection: { _id: 1, fileId: 1, state: 1, seedKey: 1 } }).toArray(),
+    db.photos.find({ fileId: { $in: ids } }, { projection: { _id: 1, fileId: 1, state: 1, seedKey: 1, "boxesSeen.by": 1 } }).toArray(),
   ]);
   const confirmed = new Set(
     (await db.receipts.find({ photoId: { $in: photos.map((p) => p._id) }, status: "confirmed" }, { projection: { photoId: 1 } }).toArray()).map((r) =>
@@ -34,7 +41,8 @@ export async function removeOldPhotos(db: Collections, store: FileStore, now = n
   for (const i of invoices) if (i.fileId) keep.add(i.fileId.toHexString());
   for (const p of photos) {
     const done = p.state === "discarded" || confirmed.has(p._id.toHexString());
-    if (!done || p.seedKey !== undefined) keep.add(p.fileId!.toHexString());
+    const corrected = KEEP_CORRECTED_PHOTOS && p.boxesSeen?.by === "marked" && p.state !== "discarded";
+    if (!done || p.seedKey !== undefined || corrected) keep.add(p.fileId!.toHexString());
   }
 
   let removed = 0;

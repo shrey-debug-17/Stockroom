@@ -1,4 +1,4 @@
-import { Copy, Mail } from "lucide-react";
+import { Copy, Download, Mail } from "lucide-react";
 import { useState } from "react";
 import gmailScript from "../../../scripts/gmail-to-stockroom.gs?raw";
 import { queryClient, trpc } from "../api";
@@ -42,6 +42,7 @@ export function AccountPage() {
         </section>
       )}
       {account.data.role === "owner" && <EmailInvoices intake={account.data.emailIntake} refresh={() => void account.refetch()} />}
+      {account.data.role === "owner" && <TrainingData />}
       <section className="block">
         <h2>Your account</h2>
         <p>
@@ -156,3 +157,26 @@ function EmailInvoices({ intake, refresh }: { intake: Intake | null; refresh: ()
   );
 }
 
+
+/** Photos with hand-corrected box counts, downloadable to train a box-detection model. */
+function TrainingData() {
+  const stats = trpc.reports.training.useQuery();
+  if (!stats.data) return null;
+  const { marked, stored, keptForTraining } = stats.data;
+  return (
+    <section className="block">
+      <h2>Box-count training data</h2>
+      <p>
+        {marked === 0
+          ? "No box count has been corrected by hand yet. Each time someone uses Fix the box count, that photo and its marked boxes become training data."
+          : `${marked} ${marked === 1 ? "photo has" : "photos have"} a box count corrected by hand; ${stored} ${stored === 1 ? "is" : "are"} still stored.`}{" "}
+        {keptForTraining ? "Corrected photos are kept, not deleted after 72 hours." : "Corrected photos are deleted 72 hours after upload, like all counted photos."}
+      </p>
+      {stored > 0 && (
+        <a className="button" href="/api/training/boxes.zip" download>
+          <Download aria-hidden /> Download training data (zip)
+        </a>
+      )}
+    </section>
+  );
+}

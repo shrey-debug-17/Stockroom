@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createApp, handleErrors } from "../../server/app";
 import { createDatabase, type Database } from "../../server/db";
 import type { AppRouter } from "../../server/router";
-import { removeOldPhotos } from "../../server/services/cleanup";
+import { KEEP_CORRECTED_PHOTOS, removeOldPhotos } from "../../server/services/cleanup";
 import { localFileStore, mongoFileStore } from "../../server/services/files";
 
 const mongo = inject("mongo");
@@ -319,6 +319,8 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await p.api.receiving.saveItem.mutate({ ...item(photoId, null, { boxes: 3, total: 3 }), marks });
     const saved = (await p.api.receiving.batch.query({ id: batchId })).items[0]!;
     expect(saved).toMatchObject({ boxes: 3, boxesSeen: { count: 3, by: "marked", turns: 0 } });
+    const stored = await raw.collection("receivingPhotos").findOne({ _id: new (await import("mongodb")).ObjectId(photoId) });
+    expect(stored?.autoSeen).toEqual({ count: 2, by: "labels" });
     expect(saved.boxesSeen!.spots[2]).toEqual({ x: 0.65, y: 0.4, w: 0.2, h: 0.2 });
     await expect(p.api.receiving.saveItem.mutate({ ...item(photoId, null), marks: [{ x: 2, y: 0, w: 0.1, h: 0.1 }] })).rejects.toThrow();
     // Saving without marks leaves the marked ones alone.
@@ -661,14 +663,17 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
     const unfinished = await add(903);
     const discarded = await add(904);
     const recent = await add(905);
+    const corrected = await add(907);
     const orphan = (await p.upload(png(906))).body.id;
     await p.api.receiving.confirm.mutate({ ...item(counted.photoId, lineId, { boxes: 2, total: 2 }), acceptDuplicate: false });
     await p.api.receiving.confirm.mutate({ ...item(recent.photoId, lineId, { boxes: 1, total: 1 }), acceptDuplicate: false });
     await p.api.receiving.discardItem.mutate({ photoId: discarded.photoId });
+    const marks = [0.1, 0.5].map((x) => ({ x, y: 0.2, w: 0.3, h: 0.25 }));
+    await p.api.receiving.confirm.mutate({ ...item(corrected.photoId, lineId, { boxes: 2, total: 2 }), marks, acceptDuplicate: false });
 
     const { ObjectId } = await import("mongodb");
     const fourDaysAgo = new Date(Date.now() - 4 * 24 * 3600 * 1000);
-    const old = [invoiceFile, counted.fileId, unfinished.fileId, discarded.fileId, orphan].map((id) => new ObjectId(id));
+    const old = [invoiceFile, counted.fileId, unfinished.fileId, discarded.fileId, orphan, corrected.fileId].map((id) => new ObjectId(id));
     await raw.collection("files").updateMany({ _id: { $in: old } }, { $set: { "uploaded.at": fourDaysAgo } });
     const keys = Object.fromEntries((await raw.collection("files").find({ _id: { $in: old } }).toArray()).map((f) => [f._id.toHexString(), f.storageKey as string]));
 
@@ -684,6 +689,8 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
     expect(await exists(invoiceFile)).toBe(true);
     expect(await exists(unfinished.fileId)).toBe(true);
     expect(await exists(recent.fileId)).toBe(true);
+    // A photo whose box count was corrected by hand is training data, kept while that is switched on.
+    expect(await exists(corrected.fileId)).toBe(KEEP_CORRECTED_PHOTOS);
     // The contents are really gone, not just hidden.
     await expect(store.get(keys[counted.fileId]!)).rejects.toThrow();
 
@@ -706,6 +713,35 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
     expect(pdf.status).toBe(200);
     const xlsx = await p.request(`${base}/api/reports/invoices/${invoiceId}/xlsx`);
     expect(xlsx.status).toBe(200);
+  });
+});
+
+describe.skipIf(!mongo)("box-count training data", () => {
+  it("exports hand-corrected photos with their boxes in YOLO format, for the owner only", async () => {
+    const owner = await signUp();
+    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    expect(await owner.api.reports.training.query()).toEqual({ marked: 0, stored: 0, keptForTraining: KEEP_CORRECTED_PHOTOS });
+    expect((await owner.request(`${base}/api/training/boxes.zip`)).status).toBe(404);
+
+    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: null });
+    const photoId = await owner.api.receiving.addItem.mutate({ batchId, fileId: (await owner.upload(await sharp({ create: { width: 400, height: 300, channels: 3, background: "#a08060" } }).jpeg().toBuffer(), "stack.jpg")).body.id });
+    await owner.api.receiving.applyReading.mutate({ photoId, text: "MODEL: B2PB-B1D", barcode: "", boxesSeen: { count: 2, by: "labels", spots: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.4, y: 0.1, w: 0.2, h: 0.2 }], turns: 0 } });
+    const marks = [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.4, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.6, y: 0.5, w: 0.3, h: 0.4 }];
+    await owner.api.receiving.saveItem.mutate({ ...item(photoId, null, { boxes: 3, total: 3, unitsPerBox: 1, productCode: "B2PB-B1D" }), marks });
+    // Uncorrected photos aren't training data.
+    await owner.api.receiving.addItem.mutate({ batchId, fileId: (await owner.upload(png(951))).body.id });
+
+    expect(await owner.api.reports.training.query()).toMatchObject({ marked: 1, stored: 1 });
+    expect((await member.request(`${base}/api/training/boxes.zip`)).status).toBe(403);
+    const response = await owner.request(`${base}/api/training/boxes.zip`);
+    expect(response.status).toBe(200);
+    const JSZip = (await import("jszip")).default;
+    const zip = await JSZip.loadAsync(Buffer.from(await response.arrayBuffer()));
+    expect(Object.keys(zip.files).filter((f) => !f.endsWith("/")).sort()).toEqual(["README.txt", "classes.txt", `images/${photoId}.jpg`, `labels/${photoId}.txt`, "photos.csv"].sort());
+    expect(await zip.file(`labels/${photoId}.txt`)!.async("string")).toBe("0 0.200000 0.200000 0.200000 0.200000\n0 0.500000 0.200000 0.200000 0.200000\n0 0.750000 0.700000 0.300000 0.400000\n");
+    const rows = (await zip.file("photos.csv")!.async("string")).trim().split("\n");
+    expect(rows[1]).toBe(`${photoId},images/${photoId}.jpg,3,2,labels,B2PB-B1D,${rows[1]!.split(",")[6]}`);
+    expect((await sharp(await zip.file(`images/${photoId}.jpg`)!.async("nodebuffer")).metadata()).width).toBe(400);
   });
 });
 

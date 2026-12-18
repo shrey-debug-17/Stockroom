@@ -10,6 +10,7 @@ import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
 import * as intake from "./services/intake";
 import * as suppliers from "./services/suppliers";
+import * as training from "./services/training";
 import type { LogoFetcher } from "./services/suppliers";
 import type { FileStore } from "./services/files";
 
@@ -183,6 +184,7 @@ export const appRouter = t.router({
   reports: t.router({
     overview: signedIn.query(({ ctx }) => reports.overview(ctx.db, ctx.actor)),
     products: signedIn.query(({ ctx }) => reports.products(ctx.db, ctx.actor)),
+    training: signedIn.query(({ ctx }) => training.trainingStats(ctx.db, ctx.actor)),
   }),
 
   receiving: t.router({

@@ -297,8 +297,14 @@ export interface ItemInput extends Omit<LabelFields, "unit"> {
 }
 
 /** A person's marks replace what was found, drawn on the photo as it was taken. */
-const marked = (input: ItemInput) =>
-  input.marks ? { boxesSeen: { count: input.marks.length, by: "marked" as const, spots: input.marks.map(({ x, y, w, h }) => ({ x, y, w, h })), turns: 0 } } : {};
+const marked = (input: ItemInput, photo: PhotoDoc) => {
+  if (!input.marks) return {};
+  return {
+    boxesSeen: { count: input.marks.length, by: "marked" as const, spots: input.marks.map(({ x, y, w, h }) => ({ x, y, w, h })), turns: 0 },
+    // The first correction keeps what the app had found, so the app and a trained model can be compared.
+    ...(photo.boxesSeen?.by !== "marked" && { autoSeen: { count: photo.boxesSeen?.count ?? 0, by: photo.boxesSeen?.by ?? "none" } }),
+  };
+};
 
 function cleanFields(input: ItemInput): LabelFields {
   return {
@@ -315,7 +321,7 @@ export async function saveItem(db: Collections, actor: Actor, input: ItemInput):
   if (input.invoiceLineId) await findLine(db, actor, photo, input.invoiceLineId);
   await db.photos.updateOne(
     { _id: photo._id, teamId: actor.teamId },
-    { $set: { ...cleanFields(input), ...marked(input), invoiceLineId: input.invoiceLineId, state: "edited" } },
+    { $set: { ...cleanFields(input), ...marked(input, photo), invoiceLineId: input.invoiceLineId, state: "edited" } },
   );
 }
 
@@ -388,7 +394,7 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     if (!winner) throw error;
     return { alreadyConfirmed: true, receipt: receiptView(winner) };
   }
-  await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, ...marked(input), invoiceLineId: line._id, state: "edited" } });
+  await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, ...marked(input, photo), invoiceLineId: line._id, state: "edited" } });
   return { alreadyConfirmed: false, receipt: receiptView(receipt) };
 }
 
