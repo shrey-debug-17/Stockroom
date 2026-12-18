@@ -7,12 +7,14 @@ import { looseCode } from "./reconcile";
  * a review screen, and a field that cannot be read stays empty instead of being guessed.
  */
 
-/** Text from each OCR pass. A digital PDF only has `full`. */
+/** Text from each OCR pass. A digital PDF only has `full` and `heading`. */
 export interface InvoiceText {
   full: string;
   header?: string;
   items?: string;
   codes?: string;
+  /** Lines printed in the largest type near the top of the first page, largest first. */
+  heading?: string;
 }
 
 export interface SuggestedLine {
@@ -134,7 +136,38 @@ function supplierCandidates(lines: string[]): { name: string; score: number }[] 
   return out;
 }
 
-function findSupplier(passes: string[][]): string {
+/**
+ * The supplier's name is the heading printed in the largest type. "TAX INVOICE" and similar
+ * titles are often as large, so the largest line that reads as a name wins.
+ */
+function supplierFromHeading(heading: string): string {
+  const lines = toLines(heading);
+  for (let i = 0; i < lines.length; i++) {
+    const name = cleanStart(lines[i]!);
+    if (!headingName(name)) continue;
+    // A name set on two lines of the same size: "Autonics Automation" / "India Pvt. Ltd."
+    const next = lines[i + 1] ? cleanStart(lines[i + 1]!) : "";
+    if (!SUFFIX.test(name) && next && SUFFIX.test(next) && headingName(next)) return tidySupplier(`${name} ${next}`);
+    return tidySupplier(name);
+  }
+  return "";
+}
+
+function headingName(line: string): boolean {
+  return (
+    line.replace(/[^A-Za-z]/g, "").length >= 3 &&
+    line.length <= 80 &&
+    !TITLE.test(line) &&
+    !hasInvoiceLabel(line) &&
+    ![BUYER_LABEL, CONTACT, TAX_LABEL, GSTIN, CIN].some((p) => p.test(line)) &&
+    !/\b(?:original|duplicate|triplicate|copy|page)\b/i.test(line) &&
+    (line.match(/\d/g) ?? []).length <= 2
+  );
+}
+
+function findSupplier(passes: string[][], heading = ""): string {
+  const fromHeading = supplierFromHeading(heading);
+  if (fromHeading) return fromHeading;
   for (const lines of passes) {
     const labelled = lines.map((l) => /^\W*(?:supplier|seller|vendor|sender|sold\s+by)\s*(?:name)?\s*[:\-]\s*(.{3,})$/i.exec(l)).find(Boolean);
     if (labelled && !SUFFIX.test(labelled[1]!)) return tidySupplier(labelled[1]!);
@@ -202,7 +235,35 @@ function isTableHeader(line: string): boolean {
   return new Set((line.match(TABLE_HEADER) ?? []).map((w) => w.toLowerCase())).size >= 2;
 }
 
+/** The buyer's order number. Used as the invoice number only when the invoice has none. */
+const ORDER_LABEL =
+  /\b(?:(?:buyer'?s?|customer'?s?|purchase|sales|your|our|client'?s?)\s+)?(?:order|p\.?\s?o\.?|s\.?o\.?)\s*\.?\s*(?:n[o0]\b|n[o0](?=[.:/\-])|num(?:ber)?\b|#|ref(?:erence)?\b)\s*\.?/i;
+const NOT_ORDER_LABEL =
+  /\b(?:e-?\s?way\s*bill|ack|reference|ref|delivery\s*note|challan|dispatch(?:ed)?|despatch(?:ed)?|lr|rr|vehicle|a\/?c|account|ifsc|hsn|sac|irn|gstin|cin|pan|phone|mobile|quotation|contract|serial|invoice|inv)\b[^A-Za-z0-9]*(?:doc\w*\s*)?(?:n[o0]s?|num(?:ber)?|#)?\b/i;
+
 function findInvoiceNumber(passes: string[][]): string {
+  const invoice = labelledNumber(passes, INVOICE_LABEL, OTHER_REF_LABEL);
+  if (invoice) return invoice;
+
+  // The label itself was unreadable: accept only a token with a full financial-year pattern.
+  for (const raw of passes) {
+    for (const line of raw.map((l) => l.replace(/\s*\/\s*/g, "/"))) {
+      if (isTableHeader(line)) break;
+      if (OTHER_REF_LABEL.test(line) || TAX_LABEL.test(line)) continue;
+      const hit = numberTokens(line).find(({ token }) => numberShape(token) >= 9);
+      if (hit) return hit.token;
+    }
+  }
+  // No invoice number at all: the order number stands in for it. Only the header counts, since
+  // rows often repeat the buyer's order number for each product.
+  const headers = passes.map((lines) => {
+    const table = lines.findIndex(isTableHeader);
+    return table < 0 ? lines : lines.slice(0, table);
+  });
+  return labelledNumber(headers, ORDER_LABEL, NOT_ORDER_LABEL);
+}
+
+function labelledNumber(passes: string[][], labelPattern: RegExp, otherLabel: RegExp): string {
   const scores = new Map<string, { token: string; score: number }>();
   const offer = (token: string, score: number) => {
     const key = token.toUpperCase();
@@ -215,14 +276,14 @@ function findInvoiceNumber(passes: string[][]): string {
   for (const raw of passes) {
     const lines = raw.map((l) => l.replace(/\s*\/\s*/g, "/"));
     lines.forEach((line, at) => {
-      for (const label of line.matchAll(new RegExp(INVOICE_LABEL, "gi"))) {
+      for (const label of line.matchAll(new RegExp(labelPattern, "gi"))) {
         const after = label.index + label[0].length;
         for (let i = at; i < Math.min(at + 13, lines.length); i++) {
           const text = lines[i]!;
           if (i > at && isTableHeader(text)) break;
           const rowPenalty = (ADDRESS.test(text) ? 4 : 0) + (CONTACT.test(text) ? 6 : 0);
           const previous = i > at ? lines[i - 1]! : "";
-          const underOtherLabel = i - 1 > at && OTHER_REF_LABEL.test(previous) && !hasInvoiceLabel(previous);
+          const underOtherLabel = i - 1 > at && otherLabel.test(previous) && !labelPattern.test(previous);
           for (const { token, index } of numberTokens(text)) {
             if (i === at && index < after) continue;
             const shape = numberShape(token);
@@ -230,7 +291,7 @@ function findInvoiceNumber(passes: string[][]): string {
             const lead = text.slice(i === at ? after : 0, index);
             let score = shape + 6 - (i - at) * 0.6 - rowPenalty;
             if (i === at && !/[A-Za-z0-9]/.test(lead)) score += 6; // printed right beside the label
-            if (OTHER_REF_LABEL.test(lead) || TAX_LABEL.test(lead)) score -= 9;
+            if (otherLabel.test(lead) || TAX_LABEL.test(lead)) score -= 9;
             if (underOtherLabel) score -= 4;
             if (shape <= 0 && i > at + 1) score -= 4; // a bare number needs to sit close to the label
             offer(token, score);
@@ -240,18 +301,7 @@ function findInvoiceNumber(passes: string[][]): string {
     });
   }
   const best = [...scores.values()].sort((a, b) => b.score - a.score)[0];
-  if (best && best.score >= 4) return best.token.replace(/[.\-_]+$/, "");
-
-  // The label itself was unreadable: accept only a token with a full financial-year pattern.
-  for (const raw of passes) {
-    for (const line of raw.map((l) => l.replace(/\s*\/\s*/g, "/"))) {
-      if (isTableHeader(line)) break;
-      if (OTHER_REF_LABEL.test(line) || TAX_LABEL.test(line)) continue;
-      const hit = numberTokens(line).find(({ token }) => numberShape(token) >= 9);
-      if (hit) return hit.token;
-    }
-  }
-  return "";
+  return best && best.score >= 4 ? best.token.replace(/[.\-_]+$/, "") : "";
 }
 
 function hasInvoiceLabel(line: string): boolean {
@@ -286,8 +336,25 @@ function findInvoiceDate(passes: string[][], invoiceNumber: string): string | nu
 
 /* ------------------------------------------------------------ order lines */
 
+/**
+ * Lines inside a product row that only refer to other documents: "PO No./Date.: 697-10/LADDER",
+ * "Pick Slip No.- 81310270", "Batch: B23". Their numbers look like product codes but aren't.
+ */
+const REFERENCE =
+  /(?:^|\s)(?:(?:buyer'?s?|customer'?s?|your|our|cust\.?)\s+)?(?:p\.?\s?o\.?|purchase\s+order|sales\s+order|s\.?o\.?|order|pick\s*slip|packing\s*slip|slip|d\.?c\.?|delivery\s*(?:note|challan)|challan|dispatch|despatch|indent|grn|ref(?:erence)?|batch|lot|serial|s\/?n|mfg|exp(?:iry)?|warranty|imei)\s*\.?\s*(?:(?:n[o0]s?\b|num(?:ber)?\b|#|date\b|dt\b)\.?\s*(?:[\/&]\s*(?:date|dt)\b\.?)?\s*[:\-=]?|[:=]|-(?=\s))/i;
+
+/**
+ * Charges listed among the products (freight, forwarding, delivery, packing and the like) are
+ * never products, so their lines are left out.
+ */
+const CHARGE =
+  /(?<![\w-])(?:freight|frei?ght|frieght|fright|frt|ferd|fwd|frwd|forwarding|cartage|carriage|courier|postage|octroi|p\s*&\s*f|p\s*and\s*f)(?![\w-])|(?<![\w-])(?:delivery|del|transport(?:ation)?|shipping|packing|packaging|handling|loading|unloading|insurance|service|installation|labou?r|misc(?:ellaneous)?|other|extra)\s+(?:charges?|chgs?|chrgs?|exp(?:enses)?|cost)(?![\w-])|(?<![\w-])(?:discount|tcs|round(?:ing|ed)?\s*off)(?![\w-])/i;
+
 const ROWS_END = /^\W*(?:sub\s*)?total\b|\b(?:[cs]gst|igst|taxable\s+value|amount\s+chargeable|round(?:ed)?\s*off|bank\s+details|declaration|grand\s+total|authori[sz]ed)\b/i;
 const QTY_WITH_UNIT = new RegExp(`(?<![\\w.,/-])(\\d{1,3}(?:,\\d{2,3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(${COUNT_UNIT_PATTERN})\\b\\.?`, "i");
+
+/** A Tally-style quantity, printed with three decimals ("7.000") when its unit is on another line. */
+const THREE_DECIMALS = /(?<![\w.,/-])(\d{1,3}(?:,\d{3})*|\d+)\.\d{3}(?![\d.,])/g;
 
 /** A model number: letters and digits together, and not a quantity, rating, date or tax ID. */
 function isProductCode(token: string): boolean {
@@ -300,7 +367,19 @@ function isProductCode(token: string): boolean {
 }
 
 function codeTokens(line: string): string[] {
-  return (line.match(/[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]/gi) ?? []).filter(isProductCode);
+  const out: string[] = [];
+  const pattern = /[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]/gi;
+  let previous: { text: string; end: number } | null = null;
+  for (let m = pattern.exec(line); m; m = pattern.exec(line)) {
+    const token = m[0];
+    // A short prefix that belongs to the code: "E2B 2076A". Alone, "2076A" would read as 2076 amps.
+    const prefixed =
+      previous && m.index - previous.end === 1 && /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{2,3}$/i.test(previous.text) && /^\d[A-Z0-9]*[A-Z][A-Z0-9]*$/i.test(token);
+    if (prefixed) out.push(`${previous!.text} ${token}`);
+    else if (isProductCode(token)) out.push(token);
+    previous = { text: token, end: m.index + token.length };
+  }
+  return out;
 }
 
 function plainNumbers(line: string): number[] {
@@ -328,16 +407,30 @@ function readRows(lines: string[], needsHeader: boolean): SuggestedLine[] {
   let open: SuggestedLine | null = null;
   let sinceCode = 0;
 
-  for (const line of lines.slice(header + 1)) {
-    if (isTableHeader(line)) continue;
-    if (ROWS_END.test(line)) {
+  for (const raw of lines.slice(header + 1)) {
+    if (isTableHeader(raw)) continue;
+    if (ROWS_END.test(raw)) {
       if (rows.length > 0) break;
       continue;
     }
-    if (TAX_LABEL.test(line) || /\b(?:batch|lot|serial|s\/n)\b/i.test(line)) continue;
+    if (CHARGE.test(raw)) {
+      open = null; // what follows a charge isn't part of the product above it
+      continue;
+    }
+    // A reference to another document ends the useful part of a line; at its start, the whole line.
+    const ref = REFERENCE.exec(raw);
+    const line = ref ? raw.slice(0, ref.index).trim() : raw;
+    if (line.replace(/[^A-Za-z0-9]/g, "").length < 2) {
+      sinceCode++;
+      continue;
+    }
+    if (TAX_LABEL.test(line) || /\b(?:batch|lot|serial|s\/n)\b(?![\w-])/i.test(line)) continue;
 
     const unitMatch = QTY_WITH_UNIT.exec(line);
-    const qty = unitMatch ? Number(unitMatch[1]!.replace(/,/g, "")) : quantityByArithmetic(line);
+    const decimals = [...line.matchAll(THREE_DECIMALS)];
+    const qty = unitMatch
+      ? Number(unitMatch[1]!.replace(/,/g, ""))
+      : (quantityByArithmetic(line) ?? (decimals.length === 1 && codeTokens(line).length > 0 ? Number(decimals[0]![0].replace(/,/g, "")) : null));
     const unit = unitMatch ? normaliseUnit(unitMatch[2]!) : "units";
     const code = codeTokens(line)[0] ?? "";
     const startsRow = code !== "" || (qty !== null && /[A-Za-z]{3}/.test(line.replace(QTY_WITH_UNIT, "")));
@@ -355,8 +448,10 @@ function readRows(lines: string[], needsHeader: boolean): SuggestedLine[] {
       continue;
     }
     sinceCode++;
-    if (open && !open.description && sinceCode === 1 && /[A-Za-z]{4}/.test(line) && !/\d{4}/.test(line)) {
-      open.description = line.replace(/^[^A-Za-z]+|[^A-Za-z0-9)]+$/g, "");
+    if (open && !open.description && sinceCode === 1) {
+      if (/[A-Za-z]{4}/.test(line) && !/\d{4}/.test(line)) open.description = line.replace(/^[^A-Za-z]+|[^A-Za-z0-9)]+$/g, "");
+      // The maker's model number, printed under the seller's item code.
+      else if (code && looseCode(code) !== looseCode(open.productCode)) open.description = describe(line, "", unitMatch?.[0]) || code;
     }
   }
   return rows.filter((r) => r.productCode || r.orderedQty !== null);
@@ -368,6 +463,7 @@ function describe(line: string, code: string, quantity: string | undefined): str
   if (quantity) rest = rest.slice(0, Math.max(rest.indexOf(quantity), 0)) || rest.replace(quantity, " ");
   const words = rest
     .replace(/[|[\]{}]/g, " ")
+    .replace(/(?<![\w-])\d{1,3}(?:,\d{2,3})+(?:\.\d+)?(?![\w-])|(?<![\w-])\d+\.\d+(?![\w-])/g, " ")
     .replace(/(?<![\w-])[\d,.]+%?(?![\w-])/g, " ")
     .replace(new RegExp(`\\b(?:${COUNT_UNIT_PATTERN})\\b`, "gi"), " ")
     .replace(/\s+/g, " ")
@@ -419,7 +515,7 @@ export function parseInvoice(text: InvoiceText): InvoiceSuggestion {
   const passes = [text.full, text.header ?? ""].map(toLines).filter((l) => l.length > 0);
   const invoiceNumber = findInvoiceNumber(passes);
   return {
-    supplier: findSupplier(passes),
+    supplier: findSupplier(passes, text.heading ?? ""),
     invoiceNumber,
     invoiceDate: findInvoiceDate(passes, invoiceNumber),
     lines: findLines(text),

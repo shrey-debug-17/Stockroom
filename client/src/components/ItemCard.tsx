@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { onPhoto } from "../../../shared/boxCount";
 import type { LabelRect } from "../../../shared/labelFinder";
 import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
-import { compareCodes, groupLines } from "../../../shared/reconcile";
+import { compareLine, groupLines } from "../../../shared/reconcile";
 import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
 import { skipReading, startLabelReading, useReading } from "../readings";
 import { FileView } from "./FileView";
@@ -173,7 +173,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   const lines = batch.invoice?.lines ?? [];
   // Invoices often list one product on several lines; they are received as one choice.
   const groups = groupLines(lines);
-  const exact = groups.filter((g) => compareCodes(g.productCode, item.productCode) === "exact");
+  const exact = groups.filter((g) => compareLine(g, item.productCode) === "exact");
   const [text, setText] = useState({
     productCode: item.productCode,
     productName: item.productName,
@@ -213,7 +213,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   const total = ownTotal === null ? suggested : parseNumber(ownTotal);
   const group = groups.find((g) => g.lines.some((l) => l.id === lineId));
   const line = group && { productCode: group.productCode, balance: group.balance };
-  const match = line ? compareCodes(line.productCode, text.productCode) : "unknown";
+  const match = group ? compareLine(group, text.productCode) : "unknown";
 
   const payload = () =>
     perBoxNumber === null || boxesNumber === null || total === null

@@ -5,7 +5,7 @@ import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { allocate, balanceOf, compareCodes, groupLines, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, compareLine, balanceOf, compareCodes, groupLines, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -221,5 +221,15 @@ describe("suppliers", () => {
     expect(websiteDomain("avinyaengineers.com")).toBe("avinyaengineers.com");
     expect(websiteDomain("WWW.Example.co.in")).toBe("example.co.in");
     for (const bad of ["", "not a site", "localhost", "http://192.168.1.4", "javascript:alert(1)", "a.b"]) expect(websiteDomain(bad)).toBeNull();
+  });
+});
+
+describe("matching a label to an invoice line", () => {
+  it("matches the maker's model number printed under the seller's item code", () => {
+    const line = { productCode: "3G3M3231H", description: "3G3MX2-A4007-V2" };
+    expect(compareLine(line, "3G3MX2-A4007-V2")).toBe("exact");
+    expect(compareLine(line, "3G3M3231H")).toBe("exact");
+    expect(compareLine(line, "3G3MX2-A4040-V2")).toBe("different");
+    expect(compareLine({ productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI" }, "E2B-S08KN04-WP-C1 2M")).toBe("exact");
   });
 });

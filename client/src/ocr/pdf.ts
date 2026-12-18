@@ -1,4 +1,4 @@
-import { linesFromPdfItems } from "../../../shared/pdfText";
+import { headingFromPdfItems, linesFromPdfItems } from "../../../shared/pdfText";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
@@ -25,6 +25,7 @@ export async function renderPage(page: PDFPageProxy, longSide: number): Promise<
 }
 
 /** Rebuilds the printed lines from a digital PDF's text, left to right and top to bottom. */
-export async function pageText(page: PDFPageProxy): Promise<string> {
-  return linesFromPdfItems((await page.getTextContent()).items);
+export async function pageText(page: PDFPageProxy): Promise<{ text: string; heading: string }> {
+  const { items } = await page.getTextContent();
+  return { text: linesFromPdfItems(items), heading: headingFromPdfItems(items, page.view[3]) };
 }

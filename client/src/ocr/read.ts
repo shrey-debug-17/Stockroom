@@ -1,4 +1,4 @@
-import { hasText } from "../../../shared/pdfText";
+import { hasText, headingFromOcrLines } from "../../../shared/pdfText";
 import type { InvoiceText } from "../../../shared/invoiceParser";
 import { boxesSeen, countCodeMentions, countLabels, type Found, type Spot } from "../../../shared/boxCount";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
@@ -31,7 +31,7 @@ async function readInvoicePage(page: HTMLCanvasElement, withHeader: boolean, onS
     MODE.sparse,
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/. ",
   );
-  return { full: full.text, header, items, codes: codes.text };
+  return { full: full.text, header, items, codes: codes.text, heading: headingFromOcrLines(full.lines) };
 }
 
 /** Finds the order table from the first pass, or falls back to where it usually sits. */
@@ -49,15 +49,16 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
   onStep("Opening the PDF", 0.02);
   const pdf = await openPdf(blob);
   try {
-    const all: Required<InvoiceText> = { full: "", header: "", items: "", codes: "" };
+    const all: Required<InvoiceText> = { full: "", header: "", items: "", codes: "", heading: "" };
     let scanned = 0;
     for (let n = 1; n <= pdf.numPages; n++) {
       const share = (step: string, done: number) => onStep(pdf.numPages > 1 ? `Page ${n} of ${pdf.numPages}: ${step}` : step, (n - 1 + done) / pdf.numPages);
       const page = await pdf.getPage(n);
-      const text = await pageText(page);
+      const { text, heading } = await pageText(page);
       if (hasText(text)) {
         share("Reading the text", 0.5);
         all.full += `${text}\n`;
+        if (n === 1) all.heading = heading;
       } else if (scanned < MAX_SCANNED_PAGES) {
         scanned++;
         const read = await readInvoicePage(await renderPage(page, 2800), n === 1, share);
@@ -65,6 +66,7 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
         all.header += read.header;
         all.items += `${read.items}\n`;
         all.codes += `${read.codes}\n`;
+        if (n === 1) all.heading = read.heading;
       }
       page.cleanup();
     }

@@ -212,7 +212,7 @@ function Editor({ invoice }: { invoice: Invoice }) {
       <h2>Invoice details</h2>
       <Field label="Supplier" value={head.supplier} onChange={(v) => edit(() => setHead({ ...head, supplier: v }))} hint={hint(head.supplier, read?.supplier)} />
       <div className="pair">
-        <Field label="Invoice number" code value={head.invoiceNumber} onChange={(v) => edit(() => setHead({ ...head, invoiceNumber: v }))} hint={hint(head.invoiceNumber, read?.invoiceNumber)} />
+        <Field label="Invoice no. (or order no.)" code value={head.invoiceNumber} onChange={(v) => edit(() => setHead({ ...head, invoiceNumber: v }))} hint={hint(head.invoiceNumber, read?.invoiceNumber)} />
         <Field label="Invoice date" type="date" value={head.invoiceDate} onChange={(v) => edit(() => setHead({ ...head, invoiceDate: v }))} hint={hint(head.invoiceDate, read?.invoiceDate)} />
       </div>
 

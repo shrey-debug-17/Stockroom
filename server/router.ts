@@ -156,12 +156,12 @@ export const appRouter = t.router({
         z.object({
           id,
           replace: z.boolean(),
-          text: z.object({ full: ocrText, header: ocrText.optional(), items: ocrText.optional(), codes: ocrText.optional() }),
+          text: z.object({ full: ocrText, header: ocrText.optional(), items: ocrText.optional(), codes: ocrText.optional(), heading: ocrText.optional() }),
         }),
       )
       .mutation(({ ctx, input }) => {
-        const { full, header = "", items = "", codes = "" } = input.text;
-        return invoices.applyInvoiceReading(ctx.db, ctx.actor, input.id, { full, header, items, codes }, input.replace);
+        const { full, header = "", items = "", codes = "", heading = "" } = input.text;
+        return invoices.applyInvoiceReading(ctx.db, ctx.actor, input.id, { full, header, items, codes, heading }, input.replace);
       }),
     save: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, false)),
     confirm: signedIn.input(invoiceInput).mutation(({ ctx, input }) => invoices.saveInvoice(ctx.db, ctx.actor, input, true)),

@@ -71,6 +71,23 @@ export function compareCodes(a: string, b: string): CodeMatch {
 }
 
 /**
+ * How a label's product code matches an invoice line: by the line's code, or by the maker's model
+ * number when the invoice gives its own item code and the model under it ("3G3M3231H" over
+ * "3G3MX2-A4007-V2"). Labels carry the model.
+ */
+export function compareLine(line: { productCode: string; description: string }, code: string): CodeMatch {
+  const byCode = compareCodes(line.productCode, code);
+  if (byCode === "exact") return byCode;
+  const strict = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const target = strict(code);
+  const description = strict(line.description);
+  if (target.length >= 6 && description.includes(target)) return "exact";
+  const model = line.description.split(/\s+/)[0] ?? "";
+  if (strict(model).length >= 6 && byCode !== "similar" && compareCodes(model, code) === "similar") return "similar";
+  return byCode;
+}
+
+/**
  * Invoice lines for the same product are received as one. Lines match on product code, ignoring
  * case and punctuation, or on description when there is no code. A line with neither stands alone.
  */

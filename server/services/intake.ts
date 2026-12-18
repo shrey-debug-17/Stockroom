@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { ObjectId } from "mongodb";
-import { hasText, linesFromPdfItems } from "../../shared/pdfText";
+import { hasText, headingFromPdfItems, linesFromPdfItems } from "../../shared/pdfText";
 import { stamp, type Actor } from "../common";
 import { isDuplicateKey, type Collections, type TeamDoc } from "../db";
 import { checkInvoice } from "../../shared/invoiceCheck";
@@ -71,8 +71,9 @@ export async function receiveInvoice(db: Collections, store: FileStore, team: Te
   const skip = async (reason: string): Promise<IntakeResult> => ({ status: "skipped", reason });
   if (sniff(bytes) !== "application/pdf") return skip("Only PDF invoices are taken from email.");
   let text = "";
+  let heading = "";
   try {
-    text = await pdfText(bytes);
+    ({ text, heading } = await pdfText(bytes));
   } catch (error) {
     if ((error as Error).name === "PasswordException") return skip("It is password-protected, as bank and card statements are.");
     console.error(`Couldn't read the text of an emailed PDF: ${(error as Error).message}`);
@@ -116,7 +117,7 @@ export async function receiveInvoice(db: Collections, store: FileStore, team: Te
   let read = false;
   if (hasText(text)) {
     try {
-      await applyInvoiceReading(db, actor, new ObjectId(invoiceId), { full: text }, false);
+      await applyInvoiceReading(db, actor, new ObjectId(invoiceId), { full: text, heading }, false);
       read = true;
     } catch (error) {
       console.error(`Couldn't fill in an emailed invoice: ${(error as Error).message}`);
@@ -148,20 +149,23 @@ async function sameInvoice(db: Collections, team: TeamDoc, id: ObjectId): Promis
 
 const MAX_PAGES = 20;
 
-/** The digital text of a PDF, page by page. Scanned pages give nothing. */
-async function pdfText(bytes: Buffer): Promise<string> {
+/** The digital text of a PDF, page by page, and its first page's heading. Scanned pages give nothing. */
+async function pdfText(bytes: Buffer): Promise<{ text: string; heading: string }> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = pdfjs.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, useSystemFonts: false, stopAtErrors: false });
   try {
     const pdf = await task.promise;
     let text = "";
+    let heading = "";
     for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGES); n++) {
       const page = await pdf.getPage(n);
-      const pageText = linesFromPdfItems((await page.getTextContent()).items);
+      const { items } = await page.getTextContent();
+      const pageText = linesFromPdfItems(items);
       if (hasText(pageText)) text += `${pageText}\n`;
+      if (n === 1) heading = headingFromPdfItems(items, page.view[3]);
       page.cleanup();
     }
-    return text;
+    return { text, heading };
   } finally {
     await task.destroy();
   }
