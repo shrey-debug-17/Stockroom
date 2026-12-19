@@ -113,7 +113,7 @@ export function lotsOf(text: string): { lot: string; qty: number | null }[] {
 export const modelKey = (model: string) => looseCode(model.replace(/\([^)]*\)/g, " "));
 
 const TRIAL =
-  /\btri[ae]l\b|\btrail\b|will\s+get\s+(it\s+)?back|get\s+(it\s+)?back|come\s+back|\bdemo\b|\btesting\b|\bfor\s+test\b|\bon\s+loan\b|\bloan\b|will\s+return|to\s+be\s+returned|\bsample\b/i;
+  /\btri[ae]l\b|\btrail\b|will\s+get\s+(it\s+)?back|get\s+(it\s+)?back|come\s+back|\bdemo\b|\btesting\b|\bfor\s+test\b|\bon\s+loan\b|\bloan\b|will\s+return|to\s+be\s+returned|\bsample\b|\b\d+\s*(nos?|pcs?|units?)?\s+(is|are)\s+(in|at|with)\s+\w|\b(lying|kept|placed)\s+(in|at|with)\b/i;
 
 export function statusKind(status: string): StatusKind {
   if (!status) return "none";

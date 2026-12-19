@@ -71,7 +71,7 @@ what the sheet now says, so a corrected quantity moves only the difference. A li
 only if the product was received through Stockroom on or before the challan's date, because goods
 sent earlier came from stock Stockroom never counted. A challan whose status says the goods went
 for trial or will come back ("for trial", "will get back", on loan; not "returnable", which means returnable if faulty) takes nothing out:
-those units stay counted and show as on trial, until the register shows the challan billed. A quantity written once for two different
+those units stay counted and show as on trial, until the register shows the challan billed. "1 is in X and 1 is in Y" (units placed at a customer) also counts as trial. A quantity written once for two different
 models, with no lot counts to split it, is left unclear and takes nothing out until the sheet is
 fixed. Merged cells in the .xlsx count once. Stock can go below zero, which is shown as a likely
 missing receipt rather than hidden.

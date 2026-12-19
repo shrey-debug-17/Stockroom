@@ -342,7 +342,7 @@ describe("counting boxes from their labels", () => {
     expect(challans.map((c) => [c.number, c.date, c.company, c.statusKind, c.salesPerson])).toEqual([
       ["1-101", "2026-04-02", "ACME CONTROLS", "billed", "RAVI"],
       ["2", "2026-04-03", "BETA PANELS", "returned", "ASHA"],
-      ["3", "2026-04-04", "GAMMA LTD", "other", "ASHA"],
+      ["3", "2026-04-04", "GAMMA LTD", "trial", "ASHA"],
     ]);
     // Two serial rows of one model under one quantity are one line of 2.
     expect(challans[0]!.lines.map((l) => [l.model, l.qty, l.serials, l.rows])).toEqual([
@@ -357,6 +357,8 @@ describe("counting boxes from their labels", () => {
     expect(challans[2]!.lines[0]!.note).toBe("One quantity (1) is written for XY-1, XY-2. Write each model's quantity in the sheet.");
     expect(["FOR TRIAL", "for trail", "WILL GET BACK", "given on loan", "DEMO UNIT", "for testing"].map(statusKind)).toEqual(Array(6).fill("trial"));
     // Returnable if faulty is a sale, not a trial.
+    expect(statusKind("1 is in kalin Technology and 1 is in Tulasi Laser")).toBe("trial");
+    expect(statusKind("2 nos lying at customer site")).toBe("trial");
     expect(statusKind("RETURNABLE IF DEFECTIVE")).toBe("other");
     expect(statusKind("FOR TRIAL, BILL DONE (5-6-26)")).toBe("billed");
     expect(statusKind("MATERIAL RETURN (RTS)")).toBe("returned");
