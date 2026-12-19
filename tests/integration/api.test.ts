@@ -325,6 +325,78 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(((await notExcel.json()) as { message: string }).message).toMatch(/couldn't be read as an Excel workbook/);
   });
 
+  it("takes challan register rows out of stock once, and follows changes to the register", async () => {
+    const owner = await signUp();
+    const invoice = await confirmedInvoice(owner, "CH-STOCK");
+    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
+    const photoId = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await owner.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id), acceptDuplicate: false });
+    const { key } = (await owner.api.stock.list.query()).products[0]!;
+    const onHand = async () => (await owner.api.stock.product.query({ key })).onHand;
+    expect(await onHand()).toBe(10);
+
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split("-").reverse().join("-");
+    const sheet = (rows: string[]) => ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", ...rows].join("\n");
+    const upload = async (who: Person, body: string | Buffer, name = "register.csv") => {
+      const response = await who.request(`${base}/api/challans/register`, { method: "POST", body: body as BodyInit, headers: { "x-file-name": name } });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> & { message?: string } };
+    };
+    const register = [
+      `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,3,BILL DONE,RAVI`,
+      `${today},CH-1,ACME CONTROLS,NEVER-RECEIVED-9,,1,BILL DONE,RAVI`,
+      "05-01-2026,CH-0,OLD CUSTOMER,B2PB-B1D,,2,BILL DONE,RAVI",
+    ];
+    // Finance can upload it; two uploads at the same moment still take the units out once.
+    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    const [a, b] = await Promise.all([upload(member, sheet(register)), upload(owner, sheet(register))]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(await onHand()).toBe(7);
+    const { challans } = await owner.api.challans.list.query();
+    expect(challans.map((c) => [c.number, c.out, c.units])).toEqual([["CH-1", 3, 4], ["CH-0", 0, 2]]);
+    const ch1 = await owner.api.challans.get.query({ id: challans[0]!.id });
+    expect(ch1.lines.map((l) => [l.model, l.stock])).toEqual([["B2PB-B1D", "out"], ["NEVER-RECEIVED-9", "not-received"]]);
+    const ch0 = await owner.api.challans.get.query({ id: challans[1]!.id });
+    expect(ch0.lines[0]!.stock).toBe("before-stock");
+    const history = await owner.api.stock.product.query({ key });
+    expect(history.moves[0]).toMatchObject({ kind: "sent_out", qty: -3, party: "ACME CONTROLS", challan: { number: "CH-1" } });
+
+    // The same register again changes nothing.
+    expect(await upload(owner, sheet(register))).toMatchObject({ status: 200, body: { added: 0, changed: 0, unchanged: 2 } });
+    expect(await onHand()).toBe(7);
+
+    // Finance corrects the quantity: only the difference moves.
+    register[0] = register[0]!.replace(",3,", ",5,");
+    expect(await upload(owner, sheet(register))).toMatchObject({ body: { changed: 1 } });
+    expect(await onHand()).toBe(5);
+    expect((await owner.api.stock.product.query({ key })).moves[0]).toMatchObject({ kind: "sent_out_changed", qty: -2 });
+
+    // A quantity shared by two models with nothing to split it puts the units back until it's fixed.
+    register[1] = `${today},CH-1,ACME CONTROLS,NEVER-RECEIVED-9,,,BILL DONE,RAVI`;
+    await upload(owner, sheet(register));
+    expect(await onHand()).toBe(10);
+    const unclear = await owner.api.challans.get.query({ id: challans[0]!.id });
+    expect(unclear.lines.map((l) => [l.stock, Boolean(l.note)])).toEqual([["unclear", true], ["not-received", true]]);
+
+    // An .xlsx with the quantity merged over two serial rows counts it once.
+    const book = new ExcelJS.Workbook();
+    const ws = book.addWorksheet("Sheet1");
+    ws.addRow(["DATE", "CHALLAN NO", "COMPANY NAME", "MODAL NO", "LOT NO / S/N.: ", "QTY", "STATUS", "SALES TEAM NAME"]);
+    ws.addRow([new Date(`${today.split("-").reverse().join("-")}T00:00:00Z`), "CH-2", "BETA PANELS", "B2PB-B1D", "S9", 2, "", "ASHA"]);
+    ws.addRow([null, null, null, "B2PB-B1D", "S10", null, "", "ASHA"]);
+    ws.mergeCells("F2:F3");
+    ws.mergeCells("A2:A3");
+    ws.mergeCells("B2:B3");
+    ws.mergeCells("C2:C3");
+    expect(await upload(owner, Buffer.from(await book.xlsx.writeBuffer()), "register.xlsx")).toMatchObject({ status: 200, body: { added: 1 } });
+    expect(await onHand()).toBe(8);
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    const old = await upload(owner, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), "register.xls");
+    expect(old).toMatchObject({ status: 400, body: { message: expect.stringMatching(/old .xls file/) } });
+    const empty = await upload(owner, "Name,Amount\nA,1");
+    expect(empty).toMatchObject({ status: 400, body: { message: expect.stringMatching(/No heading row/) } });
+  });
+
   it("receives one product listed on several lines as one, filling each line in turn", async () => {
     const p = await signUp();
     const tb2 = { productCode: "SA-TB2", description: "TRIANGLE 2HOLE", orderedQty: 10 as number | null };

@@ -210,15 +210,82 @@ export interface StockMoveDoc {
   locationId: ObjectId | null;
   /** Units, positive in, negative out. */
   qty: number;
-  kind: "received" | "receipt_voided";
+  /** "sent_out" is a challan taking units out; "sent_out_changed" corrects it after the register changed. */
+  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed";
   sourceKey: string;
-  source: { receiptId: ObjectId; invoiceId: ObjectId; batchId: ObjectId; photoId: ObjectId };
-  supplier: string;
-  /** When it happened and who did it: for a receipt, when it was confirmed or undone. */
+  source: ReceiptSource | ChallanSource;
+  /** The supplier for a receipt, the company it went to for a challan. */
+  party: string;
+  /** When it was recorded and by whom: for a receipt, when it was confirmed or undone. */
   at: Stamp;
+  /** For a challan, the day on it (YYYY-MM-DD). */
+  day?: string;
   reason?: string;
   /** Added from a receipt confirmed before stock was kept. */
   backfilled?: true;
+}
+
+export interface ReceiptSource {
+  receiptId: ObjectId;
+  invoiceId: ObjectId;
+  batchId: ObjectId;
+  photoId: ObjectId;
+}
+
+export interface ChallanSource {
+  challanId: ObjectId;
+  /** The challan line, by its folded model. */
+  lineKey: string;
+}
+
+export const isReceiptSource = (s: ReceiptSource | ChallanSource): s is ReceiptSource => "receiptId" in s;
+
+/**
+ * One product line on a challan. `stock` says what it did to stock: "out" took its units out;
+ * the others didn't, because the product was never received through Stockroom, it went out
+ * before Stockroom recorded the product, or the sheet doesn't give its quantity clearly.
+ */
+export interface ChallanLineDoc {
+  key: string;
+  model: string;
+  qty: number | null;
+  serials: string[];
+  rows: number[];
+  note: string;
+  productKey: string | null;
+  stock: "out" | "not-received" | "before-stock" | "unclear";
+}
+
+/** A delivery challan, from the register finance keeps in Excel. Goods have left when it is recorded. */
+export interface ChallanDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  number: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  /** Folded number and date, so uploading the register again updates rather than duplicates. */
+  identity: string;
+  company: string;
+  status: string;
+  statusKind: "billed" | "returned" | "used" | "other" | "none";
+  salesPerson: string;
+  lines: ChallanLineDoc[];
+  importId: ObjectId;
+  created: Stamp;
+  updated: Stamp;
+}
+
+/** One upload of the challan register, with the file kept as it was sent. */
+export interface ChallanImportDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  fileName: string;
+  at: Stamp;
+  challans: number;
+  added: number;
+  changed: number;
+  problems: string[];
+  workbook: Binary;
 }
 
 /**
@@ -252,6 +319,8 @@ export interface Collections {
   stock: Collection<StockDoc>;
   stockMoves: Collection<StockMoveDoc>;
   warehouses: Collection<WarehouseDoc>;
+  challans: Collection<ChallanDoc>;
+  challanImports: Collection<ChallanImportDoc>;
   /**
    * Runs `work` as one transaction: every write in it lands, or none does. Pass `session` to
    * every read and write inside. It is retried from the start on a write conflict, so it must
@@ -279,6 +348,8 @@ function collectionsOf(client: MongoClient, db: Db): Collections {
     stock: db.collection("stock"),
     stockMoves: db.collection("stockMoves"),
     warehouses: db.collection("warehouses"),
+    challans: db.collection("challans"),
+    challanImports: db.collection("challanImports"),
   };
 }
 
@@ -323,6 +394,11 @@ async function createIndexes(c: Collections): Promise<void> {
     c.stockMoves.createIndex({ teamId: 1, sourceKey: 1 }, { unique: true, name: "one_entry_per_event" }),
     c.stockMoves.createIndex({ teamId: 1, productKey: 1, "at.at": -1 }),
     c.warehouses.createIndex({ teamId: 1 }, { unique: true }),
+    // Uploading the register again updates each challan instead of adding it twice.
+    c.challans.createIndex({ teamId: 1, identity: 1 }, { unique: true }),
+    c.challans.createIndex({ teamId: 1, date: -1 }),
+    c.challanImports.createIndex({ teamId: 1, "at.at": -1 }),
+    c.stockMoves.createIndex({ teamId: 1, "source.challanId": 1 }, { partialFilterExpression: { "source.challanId": { $exists: true } } }),
   ]);
 }
 

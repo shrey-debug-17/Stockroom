@@ -16,6 +16,7 @@ import { ReceivingPage } from "./pages/Receiving";
 import { ReportsPage } from "./pages/Reports";
 import { SignInPage } from "./pages/SignIn";
 import { ProductStockPage, StockPage } from "./pages/Stock";
+import { ChallanPage, ChallansPage } from "./pages/Challans";
 import { SupplierPage } from "./pages/Supplier";
 
 function App() {
@@ -47,6 +48,8 @@ function App() {
           <Route path="/receiving" component={ReceivingPage} />
           <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
           <Route path="/stock" component={StockPage} />
+          <Route path="/stock/challans" component={ChallansPage} />
+          <Route path="/stock/challans/:id">{({ id }) => <ChallanPage key={id} id={id} />}</Route>
           <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={decodeURIComponent(key)} />}</Route>
           <Route path="/reports" component={ReportsPage} />
           <Route path="/team" component={AccountPage} />

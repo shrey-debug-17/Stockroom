@@ -39,6 +39,8 @@ It was built new from the project brief, because the earlier repository wasn't a
 | `stockMoves` | The stock ledger: every change to stock, only ever added to | **one entry per event** (team + source key) |
 | `products` | Each product in stock: codes it was received under, suppliers, units on hand and reserved | unique team + product key |
 | `stock` | Units of a product in one place (no place yet until bins exist) | unique team + product + place |
+| `challans` | Delivery challans from finance's Excel register, each line with what it did to stock | unique team + challan number and date |
+| `challanImports` | Each upload of the register, with the file as sent | team + time |
 | `warehouses` | The rack layout for the 3D view: its size and which product is drawn in which bin, plus the last Excel file the owner uploaded | unique team |
 
 Quantities are numbers with a `unit` field that is always `units`. Lines saved by the first version can hold
@@ -61,6 +63,17 @@ ledger's sum by those transactions. The Stock page lets the owner check this at 
 product is one stock item by its code with look-alike characters folded, whichever supplier or
 invoice it came on. Receipts confirmed before stock was kept are added when the server starts,
 once each.
+
+**Challans come from finance's register, after the goods have left.** Goods go out with a
+handwritten challan; finance types it into an Excel register later. Uploading the register (any
+member, .xlsx or CSV) adds each challan once, matched by number and date, and takes its units out
+of stock. Uploading it again applies only what changed: each line's stock entries are brought to
+what the sheet now says, so a corrected quantity moves only the difference. A line takes units out
+only if the product was received through Stockroom on or before the challan's date, because goods
+sent earlier came from stock Stockroom never counted. A quantity written once for two different
+models, with no lot counts to split it, is left unclear and takes nothing out until the sheet is
+fixed. Merged cells in the .xlsx count once. Stock can go below zero, which is shown as a likely
+missing receipt rather than hidden.
 
 **The rack layout only draws the warehouse.** Aisles, racks, shelves and bins exist for the 3D view.
 The app gives every product a bin by itself, keeping a supplier's products together, and a product

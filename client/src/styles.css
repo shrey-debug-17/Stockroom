@@ -247,6 +247,23 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .ledger-qty.is-in { color: var(--run); }
 .ledger-qty.is-out { color: var(--stop); }
 
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; padding: 0.25rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: 26rem; }
+.tabs a { flex: 1; display: grid; place-items: center; min-height: 2.75rem; border-radius: 7px; color: var(--ink-soft); font-weight: 650; text-decoration: none; }
+.tabs a[aria-current] { background: var(--plate); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.stock-row.is-short .stock-qty strong, .stock-facts .is-short dd { color: var(--stop); }
+.short-note { color: var(--stop) !important; font-weight: 600; }
+.register { margin-top: 0; margin-bottom: 1.25rem; }
+.register > p { max-width: 60ch; margin-bottom: 0.6rem; }
+.register details summary { cursor: pointer; font-weight: 650; min-height: 2.75rem; display: flex; align-items: center; }
+.register details { display: block; }
+.challan-line { grid-template-columns: minmax(0, 1fr) auto; }
+.challan-line:hover { background: none; }
+.challan-line::before { display: none; }
+.challan-line a { display: inline-block; padding-block: 0.6rem; margin-block: -0.6rem; }
+.challan-line.is-unclear { background: var(--amber-wash); }
+.line-note { color: var(--amber-ink) !important; font-weight: 600; }
+.status-text { font-size: 1.0625rem !important; font-weight: 600 !important; }
+
 .block { margin-top: 1.25rem; }
 .block h2 { margin-bottom: 0.6rem; }
 .block > p { max-width: 60ch; margin-bottom: 0.6rem; }

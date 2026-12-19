@@ -13,6 +13,7 @@ import { invoiceReport } from "./services/reports";
 import { googleFavicon, logoBytes, type LogoFetcher } from "./services/suppliers";
 import { trainingZip } from "./services/training";
 import { importLayout, layoutWorkbook } from "./services/warehouse";
+import { importRegister } from "./services/challans";
 
 export interface AppOptions {
   database: Database;
@@ -231,6 +232,27 @@ export function createApp(options: AppOptions) {
       }
     },
   );
+  // The challan register finance keeps in Excel. Uploading it takes sent-out goods out of stock.
+  app.post(
+    "/api/challans/register",
+    async (req, res, next) => {
+      const who = await signedIn(req, res);
+      if (!who) return;
+      res.locals.who = who;
+      next();
+    },
+    express.raw({ type: () => true, limit: "10mb" }),
+    async (req, res) => {
+      const { db, actor } = res.locals.who;
+      let name = "challans.xlsx";
+      try {
+        name = decodeURIComponent(req.get("x-file-name") ?? name);
+      } catch {
+        // Keep the default name.
+      }
+      res.json(await importRegister(db, actor, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), name));
+    },
+  );
   app.get("/api/reports/summary.xlsx", async (req, res) => {
     const who = await signedIn(req, res);
     if (!who) return;
@@ -279,7 +301,11 @@ export function handleErrors(error: unknown, req: Request, res: Response, next: 
   if (error instanceof TRPCError && error.code === "BAD_REQUEST") return void res.status(400).json({ message: error.message });
   if (error instanceof TRPCError && error.code === "NOT_FOUND") return void res.status(404).json({ message: error.message });
   if (status === 413) {
-    const limit = req.path.startsWith("/api/warehouse/") ? "2 MB. A layout file is much smaller; check you chose the right one" : "25 MB. Use a smaller one";
+    const limit = req.path.startsWith("/api/warehouse/")
+      ? "2 MB. A layout file is much smaller; check you chose the right one"
+      : req.path.startsWith("/api/challans/")
+        ? "10 MB. Save the register without pictures, or upload one year at a time"
+        : "25 MB. Use a smaller one";
     return void res.status(413).json({ message: `That file is larger than ${limit}.` });
   }
   if (status && status >= 400 && status < 500) return void res.status(status).json({ message: "That request couldn't be read." });

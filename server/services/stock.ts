@@ -4,7 +4,7 @@ import { roundQty } from "../../shared/quantity";
 import { codesOf, stockKey } from "../../shared/reconcile";
 import { supplierKey } from "../../shared/supplier";
 import { conflict, notFound, stampView, type Actor } from "../common";
-import type { Collections, InvoiceDoc, ReceiptDoc, Stamp, StockMoveDoc } from "../db";
+import { isReceiptSource, type Collections, type InvoiceDoc, type ReceiptDoc, type Stamp, type StockMoveDoc } from "../db";
 
 /**
  * Stock on hand. Confirmed receipts are what puts units into stock: confirming one adds its units
@@ -54,7 +54,7 @@ export async function receive(db: Collections, session: ClientSession, receipt: 
       kind: "received",
       sourceKey,
       source: sourceOf(receipt),
-      supplier: invoice.supplier,
+      party: invoice.supplier,
       at,
       ...(backfilled && { backfilled: true as const }),
     },
@@ -119,7 +119,7 @@ export async function unreceive(db: Collections, session: ClientSession, receipt
       kind: "receipt_voided",
       sourceKey: voidedKey(receipt),
       source: sourceOf(receipt),
-      supplier: invoice.supplier,
+      party: invoice.supplier,
       at,
       reason,
       ...(inbound.backfilled && { backfilled: true as const }),
@@ -202,8 +202,9 @@ export async function listStock(db: Collections, actor: Actor) {
       lastReceivedAt: p.lastReceivedAt.toISOString(),
     };
   });
-  // In stock first, then by code; products with none left go last.
-  rows.sort((a, b) => Number(b.onHand > 0) - Number(a.onHand > 0) || (a.code || a.name).localeCompare(b.code || b.name));
+  // Below zero first (something to look into), then in stock by code; products with none left go last.
+  const rank = (n: number) => (n < 0 ? 0 : n > 0 ? 1 : 2);
+  rows.sort((a, b) => rank(a.onHand) - rank(b.onHand) || (a.code || a.name).localeCompare(b.code || b.name));
   return { products: rows, units: roundQty(rows.reduce((t, r) => t + r.onHand, 0)) };
 }
 
@@ -211,14 +212,17 @@ export async function productStock(db: Collections, actor: Actor, key: string) {
   const product = await db.products.findOne({ teamId: actor.teamId, key });
   if (!product) throw notFound("This product isn't in stock. It may have been received under another code.");
   const moves = await db.stockMoves.find({ teamId: actor.teamId, productKey: key }).sort({ "at.at": -1, _id: -1 }).limit(300).toArray();
-  const invoiceIds = [...new Set(moves.map((m) => m.source.invoiceId.toHexString()))].map((id) => new ObjectId(id));
-  const batchIds = [...new Set(moves.map((m) => m.source.batchId.toHexString()))].map((id) => new ObjectId(id));
-  const [invoices, batches] = await Promise.all([
-    db.invoices.find({ teamId: actor.teamId, _id: { $in: invoiceIds } }, { projection: { invoiceNumber: 1 } }).toArray(),
-    db.batches.find({ teamId: actor.teamId, _id: { $in: batchIds } }, { projection: { name: 1 } }).toArray(),
+  const ids = (pick: (m: StockMoveDoc) => ObjectId | undefined) => [...new Set(moves.map(pick).filter(Boolean).map((id) => id!.toHexString()))].map((id) => new ObjectId(id));
+  const receipt = (m: StockMoveDoc) => (isReceiptSource(m.source) ? m.source : null);
+  const challan = (m: StockMoveDoc) => (isReceiptSource(m.source) ? null : m.source);
+  const [invoices, batches, challans] = await Promise.all([
+    db.invoices.find({ teamId: actor.teamId, _id: { $in: ids((m) => receipt(m)?.invoiceId) } }, { projection: { invoiceNumber: 1 } }).toArray(),
+    db.batches.find({ teamId: actor.teamId, _id: { $in: ids((m) => receipt(m)?.batchId) } }, { projection: { name: 1 } }).toArray(),
+    db.challans.find({ teamId: actor.teamId, _id: { $in: ids((m) => challan(m)?.challanId) } }, { projection: { number: 1 } }).toArray(),
   ]);
   const invoiceNumber = new Map(invoices.map((i) => [i._id.toHexString(), i.invoiceNumber]));
   const batchName = new Map(batches.map((b) => [b._id.toHexString(), b.name]));
+  const challanNumber = new Map(challans.map((c) => [c._id.toHexString(), c.number]));
   return {
     key: product.key,
     code: product.code,
@@ -231,17 +235,23 @@ export async function productStock(db: Collections, actor: Actor, key: string) {
     supplier: product.supplier,
     suppliers: product.supplierKeys.length,
     firstReceivedAt: product.firstReceivedAt.toISOString(),
-    moves: moves.map((m) => ({
-      id: m._id.toHexString(),
-      kind: m.kind,
-      qty: roundQty(m.qty),
-      at: stampView(m.at),
-      reason: m.reason ?? "",
-      supplier: m.supplier,
-      backfilled: m.backfilled === true,
-      invoice: { id: m.source.invoiceId.toHexString(), number: invoiceNumber.get(m.source.invoiceId.toHexString()) ?? "" },
-      batch: { id: m.source.batchId.toHexString(), name: batchName.get(m.source.batchId.toHexString()) ?? "" },
-    })),
+    moves: moves.map((m) => {
+      const r = receipt(m);
+      const c = challan(m);
+      return {
+        id: m._id.toHexString(),
+        kind: m.kind,
+        qty: roundQty(m.qty),
+        at: stampView(m.at),
+        day: m.day ?? null,
+        reason: m.reason ?? "",
+        party: m.party,
+        backfilled: m.backfilled === true,
+        invoice: r ? { id: r.invoiceId.toHexString(), number: invoiceNumber.get(r.invoiceId.toHexString()) ?? "" } : null,
+        batch: r ? { id: r.batchId.toHexString(), name: batchName.get(r.batchId.toHexString()) ?? "" } : null,
+        challan: c ? { id: c.challanId.toHexString(), number: challanNumber.get(c.challanId.toHexString()) ?? "" } : null,
+      };
+    }),
   };
 }
 

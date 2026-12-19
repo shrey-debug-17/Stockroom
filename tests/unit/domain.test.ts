@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lotsOf, modelKey, parseCsv, parseRegister, sheetDate } from "../../shared/challanSheet";
 import { placeAll, suggestSize } from "../../shared/layout";
 import { focusMap, subjectArea } from "../../shared/focus";
 import { boxesSeen, onPhoto, countCodeMentions, countLabels, shapesHoldCodes, type Spot } from "../../shared/boxCount";
@@ -323,6 +324,42 @@ describe("counting boxes from their labels", () => {
     const px = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set((x + y) % 6 < 3 ? [30, 30, 30, 255] : [230, 230, 230, 255], (y * w + x) * 4);
     expect(subjectArea(focusMap(px, w, h))).toBeNull();
+  });
+  it("reads the challan register with its blank and shared quantity cells", () => {
+    const csv = [
+      "DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME",
+      "02-04-2026,1-101,ACME CONTROLS,AB-1000,S100,2,BILL DONE   (6-4-26),RAVI",
+      "02-04-2026,1-101,ACME CONTROLS,AB-1000 ,S101,,BILL DONE   (6-4-26),RAVI",
+      "02-04-2026,1-101,ACME CONTROLS,CD-20 (12345),,1,BILL DONE   (6-4-26),RAVI",
+      '03-04-2026,2,BETA PANELS,K8-PM2,"19825M,6",10,MATERIAL RETURN (RTS),ASHA',
+      '03-04-2026,2,BETA PANELS,K8-PM3,"20825M,4",,MATERIAL RETURN (RTS),ASHA',
+      "04-04-2026,3,GAMMA LTD,XY-1,L1,1,1 is at site,ASHA",
+      "04-04-2026,3,GAMMA LTD,XY-2,,,1 is at site,ASHA",
+      "31-13-2026,4,BAD DATE LTD,ZZ-1,,1,,ASHA",
+      ",,,,,,,",
+    ].join("\r\n");
+    const { challans, problems } = parseRegister(parseCsv(csv).map((cells, i) => ({ n: i + 1, cells })));
+    expect(problems).toEqual(['Row 9 (challan 4): the date "31-13-2026" couldn\'t be read. Write it like 02-04-2026.']);
+    expect(challans.map((c) => [c.number, c.date, c.company, c.statusKind, c.salesPerson])).toEqual([
+      ["1-101", "2026-04-02", "ACME CONTROLS", "billed", "RAVI"],
+      ["2", "2026-04-03", "BETA PANELS", "returned", "ASHA"],
+      ["3", "2026-04-04", "GAMMA LTD", "other", "ASHA"],
+    ]);
+    // Two serial rows of one model under one quantity are one line of 2.
+    expect(challans[0]!.lines.map((l) => [l.model, l.qty, l.serials, l.rows])).toEqual([
+      ["AB-1000", 2, ["S100", "S101"], [2, 3]],
+      ["CD-20 (12345)", 1, [], [4]],
+    ]);
+    expect(challans[0]!.lines[1]!.key).toBe(modelKey("CD-20"));
+    // One quantity for two models, split by the counts in the lot column.
+    expect(challans[1]!.lines.map((l) => [l.model, l.qty])).toEqual([["K8-PM2", 6], ["K8-PM3", 4]]);
+    // One quantity for two models with nothing to split it by: left for a person.
+    expect(challans[2]!.lines.map((l) => l.qty)).toEqual([null, null]);
+    expect(challans[2]!.lines[0]!.note).toBe("One quantity (1) is written for XY-1, XY-2. Write each model's quantity in the sheet.");
+    expect(sheetDate(46114)).toBe("2026-04-02");
+    expect(sheetDate("2/4/26")).toBe("2026-04-02");
+    expect(lotsOf("24725HI:1 / 23725HI:2/22725HI:1")).toEqual([{ lot: "24725HI", qty: 1 }, { lot: "23725HI", qty: 2 }, { lot: "22725HI", qty: 1 }]);
+    expect(parseRegister([{ n: 1, cells: ["Name", "Amount"] }]).problems[0]).toMatch(/No heading row/);
   });
   it("places products in the 3D layout, keeping bins and grouping each supplier's goods", () => {
     const size = { aisles: 1, racksPerAisle: 1, shelvesPerRack: 1, binsPerShelf: 3 };

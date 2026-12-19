@@ -5,9 +5,31 @@ import { looseCode } from "../../../shared/reconcile";
 import { refreshAll, trpc, type ProductStock } from "../api";
 import { Nameplate } from "../components/Nameplate";
 import { toast } from "../components/toast";
+import { formatDay } from "../../../shared/dates";
 import { LoadError, Loading, show, when } from "../components/ui";
 
-const units = (n: number) => `${show(n)} ${n === 1 ? "unit" : "units"}`;
+const units = (n: number) => `${show(n)} ${Math.abs(n) === 1 ? "unit" : "units"}`;
+
+const MOVE_TITLE = {
+  received: "Received",
+  receipt_voided: "Receipt undone",
+  sent_out: "Sent out",
+  sent_out_changed: "Challan changed in the register",
+} as const;
+
+/** The two views of stock: what's here, and what went out on challans. */
+export function StockTabs({ current }: { current: "stock" | "challans" }) {
+  return (
+    <nav className="tabs" aria-label="Stock">
+      <Link href="/stock" aria-current={current === "stock" ? "page" : undefined}>
+        In stock
+      </Link>
+      <Link href="/stock/challans" aria-current={current === "challans" ? "page" : undefined}>
+        Challans
+      </Link>
+    </nav>
+  );
+}
 
 export function StockPage() {
   const list = trpc.stock.list.useQuery();
@@ -30,7 +52,8 @@ export function StockPage() {
       <div className="page-head">
         <h1>Stock</h1>
       </div>
-      <p className="quiet stock-note">Everything confirmed in receiving is counted here. Goods sent out aren't recorded yet, so they still show as in stock.</p>
+      <StockTabs current="stock" />
+      <p className="quiet stock-note">What's confirmed in receiving, less what went out on challans uploaded under Challans.</p>
       {me.data?.role === "owner" && <StockCheck />}
       {list.isPending && <Loading what="stock" />}
       {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
@@ -48,7 +71,7 @@ export function StockPage() {
           <ul className="rows">
             {shown.map((p) => (
               <li key={p.key}>
-                <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`row stock-row ${p.onHand > 0 ? "" : "is-empty"}`}>
+                <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`row stock-row ${p.onHand < 0 ? "is-short" : p.onHand > 0 ? "" : "is-empty"}`}>
                   <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
                   <span className="row-main">
                     <strong className="code">{p.code || p.name}</strong>
@@ -57,6 +80,7 @@ export function StockPage() {
                       {p.supplier}
                       {p.otherSuppliers > 0 && ` and ${p.otherSuppliers} more`}
                     </span>
+                    {p.onHand < 0 && <span className="short-note">More sent out than received. A receipt may be missing.</span>}
                   </span>
                   <span className="stock-qty">
                     <strong>{show(p.onHand)}</strong>
@@ -134,7 +158,7 @@ function ProductDetail({ p }: { p: ProductStock }) {
       </div>
       {p.code && p.name && <p className="product-name">{p.name}</p>}
       <dl className="stock-facts">
-        <div>
+        <div className={p.onHand < 0 ? "is-short" : ""}>
           <dt>In stock</dt>
           <dd>{units(p.onHand)}</dd>
         </div>
@@ -163,24 +187,33 @@ function ProductDetail({ p }: { p: ProductStock }) {
           {p.moves.map((m) => (
             <li key={m.id} className="row ledger-row">
               <span className="row-main">
-                <strong>{m.kind === "received" ? "Received" : "Receipt undone"}</strong>
-                <span>
-                  {m.invoice.number ? (
-                    <>
-                      Invoice <Link href={`/invoices/${m.invoice.id}`} className="code">{m.invoice.number}</Link>
-                    </>
-                  ) : (
-                    "Invoice"
-                  )}{" "}
-                  from {m.supplier}
-                  {m.batch.name && (
-                    <>
-                      , delivery <Link href={`/receiving/${m.batch.id}`}>{m.batch.name}</Link>
-                    </>
-                  )}
-                </span>
+                <strong>{MOVE_TITLE[m.kind]}</strong>
+                {m.invoice && (
+                  <span>
+                    {m.invoice.number ? (
+                      <>
+                        Invoice <Link href={`/invoices/${m.invoice.id}`} className="code">{m.invoice.number}</Link>
+                      </>
+                    ) : (
+                      "Invoice"
+                    )}{" "}
+                    from {m.party}
+                    {m.batch?.name && (
+                      <>
+                        , delivery <Link href={`/receiving/${m.batch.id}`}>{m.batch.name}</Link>
+                      </>
+                    )}
+                  </span>
+                )}
+                {m.challan && (
+                  <span>
+                    Challan <Link href={`/stock/challans/${m.challan.id}`} className="code">{m.challan.number || "?"}</Link>
+                    {m.day && `, ${formatDay(m.day)}`} to {m.party}
+                  </span>
+                )}
                 {m.reason && <span>Reason: {m.reason}</span>}
                 <span>
+                  {m.challan ? "Recorded by " : ""}
                   {m.at.name}, {when(m.at.at)}
                 </span>
               </span>

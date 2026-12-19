@@ -10,6 +10,7 @@ import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
 import * as stock from "./services/stock";
 import * as warehouse from "./services/warehouse";
+import * as challans from "./services/challans";
 import * as intake from "./services/intake";
 import * as suppliers from "./services/suppliers";
 import * as training from "./services/training";
@@ -189,6 +190,11 @@ export const appRouter = t.router({
     check: signedIn.query(({ ctx }) => stock.checkStock(ctx.db, ctx.actor)),
     fix: signedIn.mutation(({ ctx }) => stock.fixStock(ctx.db, ctx.actor)),
     layout: signedIn.query(({ ctx }) => warehouse.layoutSummary(ctx.db, ctx.actor)),
+  }),
+
+  challans: t.router({
+    list: signedIn.query(({ ctx }) => challans.listChallans(ctx.db, ctx.actor)),
+    get: signedIn.input(z.object({ id })).query(({ ctx, input }) => challans.getChallan(ctx.db, ctx.actor, input.id)),
   }),
 
   reports: t.router({
