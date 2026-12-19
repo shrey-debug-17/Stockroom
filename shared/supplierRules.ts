@@ -73,16 +73,29 @@ function dateAfterLabel(lines: string[], label: RegExp): string | null {
 const ROWS_END =
   /^\W*(?:sub\s*)?total\b|\b(?:interest|[il1]gst|cgst|sgst|taxable\s+value|amount\s+chargeable|round(?:ed)?\s*off|grand\s+total|declaration|packaging\s+and\s+forwarding)\b/i;
 const TABLE_HEAD = /\b(?:description|item\s+code|hsn|qty|quantity)\b/i;
+/** The top of a new page: "Page 2 of 6", "Page 2", "continued". */
+export const PAGE_BREAK = /\bpage\s*(?:no\.?\s*)?\d+(?:\s*(?:of|\/)\s*\d+)?\b|\bcontinued\b/i;
 
 /**
- * The lines of the first product table: from its heading to its totals. Multi-page PDFs repeat
- * the whole invoice for the transporter and the supplier, and only the first copy is read.
+ * The lines of the product table, from its heading to its totals. A long invoice carries on over
+ * several pages, each repeating the supplier, the buyer and the column headings, so those are
+ * skipped and the rows carry on. Some PDFs repeat the whole invoice for the transporter and the
+ * supplier instead; those copies come after the totals, so only the first is read.
  */
 function tableLines(lines: string[]): string[] {
   const start = lines.findIndex((l) => TABLE_HEAD.test(l));
-  const rest = start < 0 ? lines : lines.slice(start + 1);
-  const end = rest.findIndex((l, i) => i > 0 && ROWS_END.test(l));
-  return end < 0 ? rest : rest.slice(0, end);
+  if (start < 0) return lines.filter((l) => !ROWS_END.test(l));
+  const rows: string[] = [];
+  let pageTop = false;
+  for (const line of lines.slice(start + 1)) {
+    if (PAGE_BREAK.test(line)) pageTop = true;
+    // The column headings mention IGST and CGST, so they're checked before the totals.
+    else if (TABLE_HEAD.test(line)) pageTop = false;
+    else if (pageTop) continue;
+    else if (ROWS_END.test(line) && rows.length > 0) break;
+    else rows.push(line);
+  }
+  return rows;
 }
 
 /** A product code: letters and digits together, four characters or more. */
@@ -157,10 +170,12 @@ const autonics: SupplierRule = {
 const OMRON_ROW = /^\W*\d{1,3}\s+([A-Z0-9][A-Z0-9\-/. ]*?[A-Z0-9])\s+(?:(\S{6,9})\s+)?(\d[\d,]*\.\d{3})(?!\d)/i;
 
 export function omronModel(text: string): string {
+  // Only a line that starts with a model, never the top of the next page.
+  if (!isCode(text.trim().split(/\s+/)[0] ?? "")) return "";
   return text
     .replace(new RegExp(`\\s+(?:${UNIT})\\b.*$`, "i"), "")
     .replace(/\s+\d[\d,]*\.\d{2}.*$/, "")
-    .replace(/\s+OM[A-Z]{0,2}-?$/i, "")
+    .replace(/(?:\s+BY)?\s+OM[A-Z]{0,2}-?$/i, "")
     .replace(/[-\s]+$/, "")
     .trim();
 }

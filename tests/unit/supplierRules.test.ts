@@ -169,3 +169,53 @@ describe("DICS", () => {
     expect(rows(text)).toEqual([["S8VK-G48024", "Power Supply, 480W, 24VDC, 20A", 2]]);
   });
 });
+
+/** A long invoice: each page repeats the supplier, the buyer and the column headings (with IGST). */
+function pages(supplier: string, rowsPerPage: string[][]): string {
+  return rowsPerPage
+    .map(
+      (rowsOnPage, i) => `Original for Recipient Page ${i + 1} of ${rowsPerPage.length}
+${supplier}
+TAX INVOICE Invoice No TI-22223333 Date : 08-Dec-2026
+Name & Address of Consignee (Ship To) : 1 Name & Address of Buyer (Bill To) : 2
+SAMPLE TRADERS SAMPLE TRADERS
+Plot 9, Sample Estate Plot 9, Sample Estate
+Sr. Item Code HSN / Qty Rate Taxable IGST CGST SGST/UTGST GST Cess
+Discount Additions
+${rowsOnPage.join("\n")}`,
+    )
+    .join("\n");
+}
+const row = (n: number, code: string, qty: number, model: string) =>
+  `${n} ${code} 85371090 ${qty}.000 100.00 ${qty * 100}.00 18.00% 0.00% 0.00% 0.00%\n${model}- PC ${qty * 100}.00 18.00 0.00 0.00 0.00\nPO No./Date.: 10${n}/SAMPLE 01-Dec-2026\nPick Slip No.- 8000000${n}`;
+
+describe("invoices longer than a page", () => {
+  const book = [
+    [row(1, "NX010140D", 2, "NX102-1200"), row(2, "R8D10009D", 8, "R88D-1SN15H-ECT")],
+    [row(3, "MKSN8494C", 20, "MKS2PIN AC230 BY OMZ"), row(4, "S8VK3001B", 1, "S8VK-T24024")],
+    [row(5, "NX020182D", 5, "NX-ID5442"), "Total 36.000 3600.00 3600.00 648.00 0.00 0.00 0.00\nGrand Total 4248.00"],
+  ];
+
+  it("Omron: reads the rows on every page, not just the first", () => {
+    const found = parseInvoice({ full: pages("OMRON AUTOMATION PVT LTD", book) });
+    expect(found.lines.map((l) => [l.productCode, l.description, l.orderedQty])).toEqual([
+      ["NX010140D", "NX102-1200", 2],
+      ["R8D10009D", "R88D-1SN15H-ECT", 8],
+      ["MKSN8494C", "MKS2PIN AC230", 20],
+      ["S8VK3001B", "S8VK-T24024", 1],
+      ["NX020182D", "NX-ID5442", 5],
+    ]);
+    expect(found.lines.reduce((t, l) => t + l.orderedQty!, 0)).toBe(36);
+  });
+
+  it("the general reader carries on over pages too, for a supplier without a rule", () => {
+    const found = parseInvoice({ full: pages("SAMPLE CONTROLS PVT LTD", book) });
+    expect(found.lines.map((l) => [l.productCode, l.orderedQty])).toEqual([
+      ["NX010140D", 2],
+      ["R8D10009D", 8],
+      ["MKSN8494C", 20],
+      ["S8VK3001B", 1],
+      ["NX020182D", 5],
+    ]);
+  });
+});

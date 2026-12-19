@@ -55,7 +55,8 @@ removed.
 **Each regular supplier has its own reading rule** (`shared/supplierRules.ts`): Autonics, Omron,
 Avinya, Glorious and DICS. A rule is picked by the supplier's name or invoice-number pattern printed
 first on the page, and reads that layout's number, date and rows; any field it can't find falls back
-to the general reader. Avinya's RMS credits are a service, so they're left out, and an emailed
+to the general reader. Tables carry on across pages: a page's repeated header (supplier, buyer, column
+headings) is skipped until its column headings, and rows stop only at the totals. Avinya's RMS credits are a service, so they're left out, and an emailed
 invoice with only services is skipped. For phone photos, the table's ruled lines are whitened
 before the row passes, since OCR otherwise reads them as letters.
 

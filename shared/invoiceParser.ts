@@ -1,7 +1,7 @@
 import { findDates } from "./dates";
 import { COUNT_UNIT_PATTERN, normaliseUnit, roundQty } from "./quantity";
 import { looseCode } from "./reconcile";
-import { ruleFor, type SupplierRule } from "./supplierRules";
+import { PAGE_BREAK, ruleFor, type SupplierRule } from "./supplierRules";
 
 /**
  * Turns OCR text into editable suggestions. Nothing here is trusted: every value goes to
@@ -409,9 +409,20 @@ function readRows(lines: string[], needsHeader: boolean): SuggestedLine[] {
   const rows: SuggestedLine[] = [];
   let open: SuggestedLine | null = null;
   let sinceCode = 0;
+  // A long invoice carries on over pages that repeat the supplier, the buyer and the headings.
+  let pageTop = false;
 
   for (const raw of lines.slice(header + 1)) {
-    if (isTableHeader(raw)) continue;
+    if (PAGE_BREAK.test(raw)) {
+      pageTop = true;
+      open = null;
+      continue;
+    }
+    if (isTableHeader(raw)) {
+      pageTop = false;
+      continue;
+    }
+    if (pageTop) continue;
     if (ROWS_END.test(raw)) {
       if (rows.length > 0) break;
       continue;
