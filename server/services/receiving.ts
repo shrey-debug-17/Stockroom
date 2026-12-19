@@ -7,6 +7,7 @@ import { allocate, groupLines, invoiceSpelling, lineForLabel, productKey } from 
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type BatchDoc, type Collections, type InvoiceDoc, type LabelFields, type PhotoDoc, type ReceiptDoc } from "../db";
 import { findInvoice, lineViews, receivedByLine } from "./invoices";
+import * as stock from "./stock";
 
 /* ----------------------------------------------------------------- sample */
 
@@ -411,22 +412,41 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     confirmed: stamp(actor),
     voided: null,
   };
+  // The receipt and the units it adds to stock land together, or not at all.
   try {
-    await db.receipts.insertOne(receipt);
+    await db.transaction(async (session) => {
+      await db.receipts.insertOne(receipt, { session });
+      await stock.receive(db, session, receipt, invoice, receipt.confirmed);
+      await db.photos.updateOne(
+        { _id: photo._id, teamId: actor.teamId },
+        { $set: { ...fields, ...marked(input, photo), invoiceLineId: line._id, state: "edited" } },
+        { session },
+      );
+    });
   } catch (error) {
     const winner = isDuplicateKey(error) ? await activeReceipt(db, actor, photo._id) : null;
     if (!winner) throw error;
     return { alreadyConfirmed: true, receipt: receiptView(winner) };
   }
-  await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, ...marked(input, photo), invoiceLineId: line._id, state: "edited" } });
   return { alreadyConfirmed: false, receipt: receiptView(receipt) };
 }
 
-/** Takes a receipt back out of the balance. The voided record stays as history. */
+/**
+ * Takes a receipt back out of the balance and its units out of stock, together. The voided record
+ * stays as history. Refused when its units are no longer all in stock.
+ */
 export async function voidReceipt(db: Collections, actor: Actor, photoId: ObjectId, reason: string): Promise<void> {
   const photo = await findPhoto(db, actor, photoId);
-  await db.receipts.updateOne(
-    { teamId: actor.teamId, photoId: photo._id, status: "confirmed" },
-    { $set: { status: "voided", voided: { ...stamp(actor), reason } } },
-  );
+  const voided = { ...stamp(actor), reason };
+  await db.transaction(async (session) => {
+    const receipt = await db.receipts.findOneAndUpdate(
+      { teamId: actor.teamId, photoId: photo._id, status: "confirmed" },
+      { $set: { status: "voided", voided } },
+      { session, returnDocument: "after" },
+    );
+    if (!receipt) return;
+    const invoice = await db.invoices.findOne({ _id: receipt.invoiceId, teamId: actor.teamId }, { session, projection: { supplier: 1, lines: 1 } });
+    if (!invoice) throw notFound("The invoice for this receipt is missing.");
+    await stock.unreceive(db, session, receipt, invoice, voided, reason);
+  });
 }

@@ -10,6 +10,7 @@ export type Invoice = Outputs["invoices"]["get"];
 export type InvoiceLine = Invoice["lines"][number];
 export type Batch = Outputs["receiving"]["batch"];
 export type Item = Batch["items"][number];
+export type ProductStock = Outputs["stock"]["product"];
 
 export const trpc = createTRPCReact<AppRouter>();
 

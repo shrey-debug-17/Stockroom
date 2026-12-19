@@ -66,7 +66,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; }
 .brand { display: inline-flex; align-items: center; gap: 0.6rem; font: 760 1.35rem/1 var(--plate-face); font-stretch: 118%; color: #fff; text-decoration: none; letter-spacing: -0.01em; }
 /* A lit run lamp: the app is on. */
 .brand-mark { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #8ee0ad, var(--run-lamp) 55%, #17733e); box-shadow: 0 0 0 3px var(--frame-2), 0 0 12px 2px rgb(47 165 94 / 0.55); }
-.top nav { position: fixed; z-index: 6; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--frame); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -1px 0 rgb(0 0 0 / 0.25); }
+.top nav { position: fixed; z-index: 6; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--frame); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -1px 0 rgb(0 0 0 / 0.25); }
 .top nav a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.65rem 0 0.45rem; color: var(--frame-ink); text-decoration: none; font-size: 0.875rem; font-weight: 600; transition: color 0.2s; }
 .top nav a::before { content: ""; position: absolute; top: 0.3rem; left: calc(50% + 0.85rem); width: 0.4rem; height: 0.4rem; border-radius: 50%; background: transparent; transition: background 0.2s, box-shadow 0.2s; }
 .top nav a[aria-current] { color: #fff; }
@@ -221,6 +221,31 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem 1.25rem; margin-bottom: 0.75rem; }
 .facts dt { color: var(--ink-soft); font-size: 0.9375rem; }
 .facts dd { font-weight: 650; overflow-wrap: anywhere; }
+
+/* Stock */
+.stock-note { max-width: 60ch; margin-bottom: 0.75rem; }
+.stock-check { margin-bottom: 0.75rem; }
+.stock-total { margin-bottom: 0.75rem; font-size: 1.0625rem; }
+.problems { margin-top: 0.3rem; padding-left: 1.2rem; list-style: disc; }
+.stock-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.stock-row .plate { width: 2.75rem; height: 2.75rem; padding: 0.3rem; }
+.stock-row.is-empty { opacity: 0.6; }
+.stock-qty { display: grid; justify-items: end; line-height: 1.15; }
+.stock-qty strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+.stock-qty span { color: var(--ink-soft); font-size: 0.875rem; }
+.product-name { margin: -0.6rem 0 1rem; color: var(--ink-soft); font-size: 1.0625rem; }
+.stock-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; }
+.stock-facts div { padding: 0.75rem 1rem; background: var(--plate); border: 1px solid var(--line); border-radius: 10px; }
+.stock-facts dt { color: var(--ink-soft); font-size: 0.9375rem; }
+.stock-facts dd { font-size: 1.1875rem; font-weight: 650; overflow-wrap: anywhere; }
+.stock-facts .is-wide { grid-column: 1 / -1; }
+.ledger-row a { display: inline-block; padding-block: 0.6rem; margin-block: -0.6rem; }
+.ledger-row { grid-template-columns: minmax(0, 1fr) auto; }
+.ledger-row:hover { background: none; }
+.ledger-row::before { display: none; }
+.ledger-qty { align-self: start; font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ledger-qty.is-in { color: var(--run); }
+.ledger-qty.is-out { color: var(--stop); }
 
 .block { margin-top: 1.25rem; }
 .block h2 { margin-bottom: 0.6rem; }

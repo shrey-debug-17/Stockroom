@@ -8,6 +8,8 @@ import * as auth from "./services/auth";
 import * as invoices from "./services/invoices";
 import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
+import * as stock from "./services/stock";
+import * as warehouse from "./services/warehouse";
 import * as intake from "./services/intake";
 import * as suppliers from "./services/suppliers";
 import * as training from "./services/training";
@@ -179,6 +181,14 @@ export const appRouter = t.router({
       .input(z.object({ key: supplierKeyInput, fileId: z.string().regex(/^[a-f0-9]{24}$/, "That upload isn't valid.") }))
       .mutation(({ ctx, input }) => suppliers.setLogoFromFile(ctx.db, ctx.files, ctx.actor, input.key, input.fileId)),
     removeLogo: signedIn.input(z.object({ key: supplierKeyInput })).mutation(({ ctx, input }) => suppliers.removeLogo(ctx.db, ctx.actor, input.key)),
+  }),
+
+  stock: t.router({
+    list: signedIn.query(({ ctx }) => stock.listStock(ctx.db, ctx.actor)),
+    product: signedIn.input(z.object({ key: z.string().min(1).max(400) })).query(({ ctx, input }) => stock.productStock(ctx.db, ctx.actor, input.key)),
+    check: signedIn.query(({ ctx }) => stock.checkStock(ctx.db, ctx.actor)),
+    fix: signedIn.mutation(({ ctx }) => stock.fixStock(ctx.db, ctx.actor)),
+    layout: signedIn.query(({ ctx }) => warehouse.layoutSummary(ctx.db, ctx.actor)),
   }),
 
   reports: t.router({

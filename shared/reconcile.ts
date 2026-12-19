@@ -61,6 +61,27 @@ export function looseCode(code: string): string {
     .replace(/B/g, "8");
 }
 
+/**
+ * Which stock item a received product adds to. A product is one item by its code, with look-alike
+ * characters folded, so a model read as "E2B-SOBKNO4" and typed as "E2B-S08KN04" is one product
+ * however it came in. A product with no code is known by its name. Empty when there is neither.
+ */
+export function stockKey(code: string, name: string): string {
+  const folded = looseCode(code);
+  if (folded) return `code:${folded}`;
+  const named = name.toUpperCase().replace(/\s+/g, " ").trim();
+  return named ? `name:${named}` : "";
+}
+
+/** The codes a received item is known by: the label's, the invoice line's, and the model that leads the line's description. */
+export function codesOf(labelCode: string, lineCode: string, lineDescription: string): string[] {
+  const model = lineDescription.trim().split(/\s+/)[0] ?? "";
+  const fold = (c: string) => looseCode(c);
+  // A model is only taken from the description when it looks like a code, with a digit in it.
+  const candidates = [labelCode, lineCode, /\d/.test(model) && model.length >= 4 ? model : ""];
+  return [...new Set(candidates.map(fold).filter((c) => c.length >= 3))];
+}
+
 export type CodeMatch = "exact" | "similar" | "different" | "unknown";
 
 export function compareCodes(a: string, b: string): CodeMatch {

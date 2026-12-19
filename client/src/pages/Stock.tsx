@@ -1,0 +1,198 @@
+import { ArrowLeft, Search } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import { Link } from "wouter";
+import { looseCode } from "../../../shared/reconcile";
+import { refreshAll, trpc, type ProductStock } from "../api";
+import { Nameplate } from "../components/Nameplate";
+import { toast } from "../components/toast";
+import { LoadError, Loading, show, when } from "../components/ui";
+
+const units = (n: number) => `${show(n)} ${n === 1 ? "unit" : "units"}`;
+
+export function StockPage() {
+  const list = trpc.stock.list.useQuery();
+  const me = trpc.auth.me.useQuery();
+  const [search, setSearch] = useState("");
+  const term = useDeferredValue(search.trim());
+
+  const products = list.data?.products ?? [];
+  const words = term.toLowerCase();
+  const folded = looseCode(term);
+  const shown = term
+    ? products.filter(
+        (p) =>
+          `${p.code} ${p.name} ${p.supplier}`.toLowerCase().includes(words) || (folded.length >= 3 && looseCode(p.code).includes(folded)),
+      )
+    : products;
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>Stock</h1>
+      </div>
+      <p className="quiet stock-note">Everything confirmed in receiving is counted here. Goods sent out aren't recorded yet, so they still show as in stock.</p>
+      {me.data?.role === "owner" && <StockCheck />}
+      {list.isPending && <Loading what="stock" />}
+      {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
+      {list.data && products.length === 0 && <p className="quiet">Nothing in stock yet. Units are added here when a receipt is confirmed in receiving.</p>}
+      {products.length > 0 && (
+        <>
+          <p className="stock-total">
+            <strong>{units(list.data!.units)}</strong> of {products.length} {products.length === 1 ? "product" : "products"}
+          </p>
+          <label className="search">
+            <Search aria-hidden />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Product code, name or supplier" aria-label="Find a product" />
+          </label>
+          {shown.length === 0 && <p className="quiet">No product matches “{term}”.</p>}
+          <ul className="rows">
+            {shown.map((p) => (
+              <li key={p.key}>
+                <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`row stock-row ${p.onHand > 0 ? "" : "is-empty"}`}>
+                  <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
+                  <span className="row-main">
+                    <strong className="code">{p.code || p.name}</strong>
+                    {p.code && p.name && <span>{p.name}</span>}
+                    <span>
+                      {p.supplier}
+                      {p.otherSuppliers > 0 && ` and ${p.otherSuppliers} more`}
+                    </span>
+                  </span>
+                  <span className="stock-qty">
+                    <strong>{show(p.onHand)}</strong>
+                    <span>{p.onHand === 1 ? "unit" : "units"}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+/** For the owner: whether stock agrees with its history and with every receipt. */
+function StockCheck() {
+  const check = trpc.stock.check.useQuery();
+  const fix = trpc.stock.fix.useMutation({
+    onSuccess: async ({ added, removed }) => {
+      toast(added || removed ? `Stock updated from ${added + removed} ${added + removed === 1 ? "receipt" : "receipts"}` : "Stock was already up to date");
+      await refreshAll();
+    },
+    onError: (error) => toast(error.message, "error"),
+  });
+  if (!check.data) return null;
+  const c = check.data;
+  if (c.ok) {
+    return (
+      <p className="quiet stock-check">
+        Checked: stock matches all {show(c.receipts)} confirmed {c.receipts === 1 ? "receipt" : "receipts"}.
+      </p>
+    );
+  }
+  return (
+    <div className="notice notice-bad" role="alert">
+      <div>
+        <p>Stock doesn't match its history:</p>
+        <ul className="problems">
+          {c.problems.slice(0, 8).map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      </div>
+      {c.unsynced > 0 && (
+        <button type="button" className="button" disabled={fix.isPending} onClick={() => fix.mutate()}>
+          Update stock from receipts
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ProductStockPage({ productKey }: { productKey: string }) {
+  const product = trpc.stock.product.useQuery({ key: productKey });
+  return (
+    <>
+      <p className="back">
+        <Link href="/stock">
+          <ArrowLeft aria-hidden /> Stock
+        </Link>
+      </p>
+      {product.isPending && <Loading what="product" />}
+      {product.isError && <LoadError error={product.error} retry={() => void product.refetch()} />}
+      {product.data && <ProductDetail p={product.data} />}
+    </>
+  );
+}
+
+function ProductDetail({ p }: { p: ProductStock }) {
+  return (
+    <>
+      <div className="page-head">
+        <h1 className="code">{p.code || p.name}</h1>
+      </div>
+      {p.code && p.name && <p className="product-name">{p.name}</p>}
+      <dl className="stock-facts">
+        <div>
+          <dt>In stock</dt>
+          <dd>{units(p.onHand)}</dd>
+        </div>
+        {p.reserved > 0 && (
+          <div>
+            <dt>Free to use</dt>
+            <dd>{units(p.available)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Units per box</dt>
+          <dd>{show(p.unitsPerBox)}</dd>
+        </div>
+        <div className="is-wide">
+          <dt>{p.suppliers > 1 ? "Last supplier" : "Supplier"}</dt>
+          <dd>
+            {p.supplier}
+            {p.suppliers > 1 && ` (${p.suppliers} suppliers)`}
+          </dd>
+        </div>
+      </dl>
+
+      <section className="block">
+        <h2>History</h2>
+        <ul className="rows ledger">
+          {p.moves.map((m) => (
+            <li key={m.id} className="row ledger-row">
+              <span className="row-main">
+                <strong>{m.kind === "received" ? "Received" : "Receipt undone"}</strong>
+                <span>
+                  {m.invoice.number ? (
+                    <>
+                      Invoice <Link href={`/invoices/${m.invoice.id}`} className="code">{m.invoice.number}</Link>
+                    </>
+                  ) : (
+                    "Invoice"
+                  )}{" "}
+                  from {m.supplier}
+                  {m.batch.name && (
+                    <>
+                      , delivery <Link href={`/receiving/${m.batch.id}`}>{m.batch.name}</Link>
+                    </>
+                  )}
+                </span>
+                {m.reason && <span>Reason: {m.reason}</span>}
+                <span>
+                  {m.at.name}, {when(m.at.at)}
+                </span>
+              </span>
+              <span className={`ledger-qty ${m.qty < 0 ? "is-out" : "is-in"}`}>
+                {m.qty > 0 ? "+" : "−"}
+                {show(Math.abs(m.qty))}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {p.moves.length >= 300 && <p className="quiet">Showing the latest 300 changes.</p>}
+      </section>
+    </>
+  );
+}

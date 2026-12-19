@@ -83,5 +83,7 @@ anyone who finds the address can start a team. If the server's disk doesn't surv
 The API tests need a real MongoDB. They use `TEST_MONGODB_URI` if it is set, otherwise they start
 a temporary server. They never use `MONGODB_URI`, and they delete the database they create. If
 no server can start, they are skipped with a warning, so check for "skipped" in the summary.
+Stock changes run as transactions, so `TEST_MONGODB_URI` must be a replica set. Atlas always is.
+For a local `mongod`, start it with `--replSet rs0` and run `rs.initiate()` once in `mongosh`.
 
 See `requirements.md` for what the app must do and `architecture.md` for how it works.

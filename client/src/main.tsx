@@ -2,7 +2,7 @@ import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/archivo/wdth.css";
 import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
+import { Boxes, ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useRoute } from "wouter";
 import { queryClient, trpc, trpcClient } from "./api";
@@ -15,6 +15,7 @@ import { InvoicesPage } from "./pages/Invoices";
 import { ReceivingPage } from "./pages/Receiving";
 import { ReportsPage } from "./pages/Reports";
 import { SignInPage } from "./pages/SignIn";
+import { ProductStockPage, StockPage } from "./pages/Stock";
 import { SupplierPage } from "./pages/Supplier";
 
 function App() {
@@ -33,6 +34,7 @@ function App() {
         <nav aria-label="Main">
           <NavLink to="/invoices" also="/suppliers" icon={<ClipboardList aria-hidden />} label="Invoices" />
           <NavLink to="/receiving" icon={<PackageOpen aria-hidden />} label="Receiving" />
+          <NavLink to="/stock" icon={<Boxes aria-hidden />} label="Stock" />
           <NavLink to="/reports" icon={<ChartNoAxesColumn aria-hidden />} label="Reports" />
           <NavLink to="/team" icon={<UsersRound aria-hidden />} label="Team" />
         </nav>
@@ -44,6 +46,8 @@ function App() {
           <Route path="/suppliers/:key">{({ key }) => <SupplierPage key={key} supplierKey={key} />}</Route>
           <Route path="/receiving" component={ReceivingPage} />
           <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
+          <Route path="/stock" component={StockPage} />
+          <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={decodeURIComponent(key)} />}</Route>
           <Route path="/reports" component={ReportsPage} />
           <Route path="/team" component={AccountPage} />
           <Route path="/">

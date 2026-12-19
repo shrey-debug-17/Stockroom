@@ -2,14 +2,16 @@
 // account. Data is kept in .data/ between runs. The first run downloads MongoDB (about 100 MB or more).
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { MongoMemoryServer } from "mongodb-memory-server-core";
+import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 
 const dbPath = path.resolve(".data/mongo");
 mkdirSync(dbPath, { recursive: true });
 console.log("Starting a local MongoDB. The first time, this downloads it and can take a few minutes.");
 
-const mongo = await MongoMemoryServer.create({
-  instance: { dbPath, storageEngine: "wiredTiger" },
+// A one-member replica set, because stock changes run as transactions.
+const mongo = await MongoMemoryReplSet.create({
+  replSet: { count: 1, storageEngine: "wiredTiger" },
+  instanceOpts: [{ dbPath }],
   binary: { downloadDir: path.resolve(".data/mongodb-binaries") },
 });
 process.env.MONGODB_URI = mongo.getUri();

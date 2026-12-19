@@ -1,0 +1,289 @@
+import { TRPCError } from "@trpc/server";
+import { ObjectId, type ClientSession } from "mongodb";
+import { roundQty } from "../../shared/quantity";
+import { codesOf, stockKey } from "../../shared/reconcile";
+import { supplierKey } from "../../shared/supplier";
+import { conflict, notFound, stampView, type Actor } from "../common";
+import type { Collections, InvoiceDoc, ReceiptDoc, Stamp, StockMoveDoc } from "../db";
+
+/**
+ * Stock on hand. Confirmed receipts are what puts units into stock: confirming one adds its units
+ * in the same transaction, and undoing it takes them out again. Every change is an entry in the
+ * stockMoves ledger, and the balances in products and stock are kept equal to the ledger's sum.
+ * Nothing else writes those three collections.
+ */
+
+const receivedKey = (r: { _id: ObjectId }) => `receipt:${r._id.toHexString()}`;
+const voidedKey = (r: { _id: ObjectId }) => `receipt:${r._id.toHexString()}:voided`;
+/** Rounding slack, so 0.1 + 0.2 still counts as 0.3. */
+const SLACK = 1e-6;
+
+type Invoice = Pick<InvoiceDoc, "_id" | "supplier" | "lines">;
+
+function productOf(receipt: ReceiptDoc, invoice: Invoice) {
+  const line = invoice.lines.find((l) => l._id.equals(receipt.invoiceLineId));
+  const code = receipt.productCode || line?.productCode || "";
+  const name = receipt.productName || line?.description || "";
+  return {
+    key: stockKey(code, name) || receivedKey(receipt),
+    code,
+    name,
+    codes: codesOf(receipt.productCode, line?.productCode ?? "", line?.description ?? ""),
+  };
+}
+
+const sourceOf = (r: ReceiptDoc): StockMoveDoc["source"] => ({ receiptId: r._id, invoiceId: r.invoiceId, batchId: r.batchId, photoId: r.photoId });
+
+/**
+ * Adds a confirmed receipt's units to stock, not yet put away in a bin. Does nothing if they are
+ * in already. Call inside db.transaction, with the receipt's own confirmation as `at`.
+ */
+export async function receive(db: Collections, session: ClientSession, receipt: ReceiptDoc, invoice: Invoice, at: Stamp, backfilled = false): Promise<void> {
+  const { teamId } = receipt;
+  const sourceKey = receivedKey(receipt);
+  if (await db.stockMoves.findOne({ teamId, sourceKey }, { session, projection: { _id: 1 } })) return;
+  const product = productOf(receipt, invoice);
+  const qty = roundQty(receipt.total);
+  await db.stockMoves.insertOne(
+    {
+      _id: new ObjectId(),
+      teamId,
+      productKey: product.key,
+      locationId: null,
+      qty,
+      kind: "received",
+      sourceKey,
+      source: sourceOf(receipt),
+      supplier: invoice.supplier,
+      at,
+      ...(backfilled && { backfilled: true as const }),
+    },
+    { session },
+  );
+  const perBox = receipt.unitsPerBox > 0 ? receipt.unitsPerBox : null;
+  await db.products.updateOne(
+    { teamId, key: product.key },
+    {
+      $inc: { onHand: qty },
+      $set: { supplier: invoice.supplier, ...(product.name && { name: product.name }), ...(perBox && { unitsPerBox: perBox }) },
+      $setOnInsert: { _id: new ObjectId(), code: product.code, reserved: 0, ...(!product.name && { name: "" }), ...(!perBox && { unitsPerBox: 1 }) },
+      $addToSet: { codes: { $each: product.codes }, supplierKeys: supplierKey(invoice.supplier) },
+      $min: { firstReceivedAt: at.at },
+      $max: { lastReceivedAt: at.at },
+    },
+    { upsert: true, session },
+  );
+  await db.stock.updateOne(
+    { teamId, productKey: product.key, locationId: null },
+    { $inc: { onHand: qty }, $min: { firstReceivedAt: at.at }, $setOnInsert: { _id: new ObjectId() } },
+    { upsert: true, session },
+  );
+}
+
+/**
+ * Takes an undone receipt's units back out of stock. Refused when they are no longer all there.
+ * Call inside db.transaction, with the undoing as `at`.
+ */
+export async function unreceive(db: Collections, session: ClientSession, receipt: ReceiptDoc, invoice: Invoice, at: Stamp, reason: string): Promise<void> {
+  const { teamId } = receipt;
+  // A receipt confirmed before stock was kept goes in first, so taking it out balances.
+  await receive(db, session, receipt, invoice, receipt.confirmed, true);
+  if (await db.stockMoves.findOne({ teamId, sourceKey: voidedKey(receipt) }, { session, projection: { _id: 1 } })) return;
+  const inbound = await db.stockMoves.findOne({ teamId, sourceKey: receivedKey(receipt) }, { session });
+  if (!inbound) throw new Error(`Stock entry for receipt ${receipt._id.toHexString()} is missing.`);
+  const qty = inbound.qty;
+
+  const product = await db.products.findOneAndUpdate(
+    { teamId, key: inbound.productKey, $expr: { $gte: [{ $subtract: ["$onHand", "$reserved"] }, qty - SLACK] } },
+    { $inc: { onHand: -qty } },
+    { session },
+  );
+  if (!product) {
+    const now = await db.products.findOne({ teamId, key: inbound.productKey }, { session });
+    const free = now ? roundQty(now.onHand - now.reserved) : 0;
+    throw conflict(`This receipt added ${qty} units, but only ${free} of them are still free in stock. Undo what used them first, then undo this receipt.`);
+  }
+  const place = await db.stock.updateOne(
+    { teamId, productKey: inbound.productKey, locationId: inbound.locationId, onHand: { $gte: qty - SLACK } },
+    { $inc: { onHand: -qty } },
+    { session },
+  );
+  if (place.matchedCount === 0) throw conflict("Some of these units were moved after they were received. Move them back, then undo the receipt.");
+  await db.stockMoves.insertOne(
+    {
+      _id: new ObjectId(),
+      teamId,
+      productKey: inbound.productKey,
+      locationId: inbound.locationId,
+      qty: -qty,
+      kind: "receipt_voided",
+      sourceKey: voidedKey(receipt),
+      source: sourceOf(receipt),
+      supplier: invoice.supplier,
+      at,
+      reason,
+      ...(inbound.backfilled && { backfilled: true as const }),
+    },
+    { session },
+  );
+}
+
+/**
+ * Receipts that stock doesn't reflect yet: confirmed ones not added, and undone ones not taken
+ * out. Normally none, except receipts confirmed before stock was kept.
+ */
+async function unsynced(db: Collections, filter: { teamId?: ObjectId }) {
+  const keys = new Set(
+    (await db.stockMoves.find({ ...filter, kind: { $in: ["received", "receipt_voided"] } }, { projection: { sourceKey: 1 } }).toArray()).map((m) => m.sourceKey),
+  );
+  const receipts = await db.receipts.find(filter).sort({ "confirmed.at": 1 }).toArray();
+  return receipts.filter((r) => (r.status === "confirmed" ? !keys.has(receivedKey(r)) : keys.has(receivedKey(r)) && !keys.has(voidedKey(r))));
+}
+
+/**
+ * Brings stock up to date with every receipt, for one team or all of them. Safe to run any number
+ * of times, and at the same moment as receiving: each receipt is counted once.
+ */
+export async function addEarlierReceipts(db: Collections, teamId?: ObjectId): Promise<{ added: number; removed: number }> {
+  const missing = await unsynced(db, teamId ? { teamId } : {});
+  const ids = [...new Set(missing.map((r) => r.invoiceId.toHexString()))].map((id) => new ObjectId(id));
+  const invoices = new Map(
+    (await db.invoices.find({ _id: { $in: ids } }, { projection: { supplier: 1, lines: 1 } }).toArray()).map((i) => [i._id.toHexString(), i]),
+  );
+  let added = 0;
+  let removed = 0;
+  for (const r of missing) {
+    const invoice = invoices.get(r.invoiceId.toHexString());
+    if (!invoice) continue;
+    const done = await db.transaction(async (session) => {
+      // Read again inside: the receipt may have been undone since the list was made.
+      const now = await db.receipts.findOne({ _id: r._id }, { session });
+      if (!now) return null;
+      if (now.status === "confirmed") {
+        await receive(db, session, now, invoice, now.confirmed, true);
+        return "added";
+      }
+      if (now.voided && (await db.stockMoves.findOne({ teamId: now.teamId, sourceKey: receivedKey(now) }, { session }))) {
+        await unreceive(db, session, now, invoice, now.voided, now.voided.reason);
+        return "removed";
+      }
+      return null;
+    });
+    if (done === "added") added++;
+    if (done === "removed") removed++;
+  }
+  return { added, removed };
+}
+
+/* ------------------------------------------------------------------ views */
+
+export async function listStock(db: Collections, actor: Actor) {
+  const products = await db.products.find({ teamId: actor.teamId }).toArray();
+  const keys = [...new Set(products.map((p) => supplierKey(p.supplier)))];
+  const logos = new Map(
+    (await db.suppliers.find({ teamId: actor.teamId, key: { $in: keys }, logo: { $ne: null } }, { projection: { key: 1, "logo.at": 1 } }).toArray()).map(
+      (s) => [s.key, `/api/suppliers/${encodeURIComponent(s.key)}/logo?v=${s.logo!.at.getTime()}`],
+    ),
+  );
+  const rows = products.map((p) => {
+    const key = supplierKey(p.supplier);
+    return {
+      key: p.key,
+      code: p.code,
+      name: p.name,
+      onHand: roundQty(p.onHand),
+      reserved: roundQty(p.reserved),
+      available: roundQty(p.onHand - p.reserved),
+      supplier: p.supplier,
+      supplierKey: key,
+      otherSuppliers: Math.max(0, p.supplierKeys.length - 1),
+      logo: logos.get(key) ?? null,
+      unitsPerBox: p.unitsPerBox,
+      lastReceivedAt: p.lastReceivedAt.toISOString(),
+    };
+  });
+  // In stock first, then by code; products with none left go last.
+  rows.sort((a, b) => Number(b.onHand > 0) - Number(a.onHand > 0) || (a.code || a.name).localeCompare(b.code || b.name));
+  return { products: rows, units: roundQty(rows.reduce((t, r) => t + r.onHand, 0)) };
+}
+
+export async function productStock(db: Collections, actor: Actor, key: string) {
+  const product = await db.products.findOne({ teamId: actor.teamId, key });
+  if (!product) throw notFound("This product isn't in stock. It may have been received under another code.");
+  const moves = await db.stockMoves.find({ teamId: actor.teamId, productKey: key }).sort({ "at.at": -1, _id: -1 }).limit(300).toArray();
+  const invoiceIds = [...new Set(moves.map((m) => m.source.invoiceId.toHexString()))].map((id) => new ObjectId(id));
+  const batchIds = [...new Set(moves.map((m) => m.source.batchId.toHexString()))].map((id) => new ObjectId(id));
+  const [invoices, batches] = await Promise.all([
+    db.invoices.find({ teamId: actor.teamId, _id: { $in: invoiceIds } }, { projection: { invoiceNumber: 1 } }).toArray(),
+    db.batches.find({ teamId: actor.teamId, _id: { $in: batchIds } }, { projection: { name: 1 } }).toArray(),
+  ]);
+  const invoiceNumber = new Map(invoices.map((i) => [i._id.toHexString(), i.invoiceNumber]));
+  const batchName = new Map(batches.map((b) => [b._id.toHexString(), b.name]));
+  return {
+    key: product.key,
+    code: product.code,
+    name: product.name,
+    codes: product.codes,
+    onHand: roundQty(product.onHand),
+    reserved: roundQty(product.reserved),
+    available: roundQty(product.onHand - product.reserved),
+    unitsPerBox: product.unitsPerBox,
+    supplier: product.supplier,
+    suppliers: product.supplierKeys.length,
+    firstReceivedAt: product.firstReceivedAt.toISOString(),
+    moves: moves.map((m) => ({
+      id: m._id.toHexString(),
+      kind: m.kind,
+      qty: roundQty(m.qty),
+      at: stampView(m.at),
+      reason: m.reason ?? "",
+      supplier: m.supplier,
+      backfilled: m.backfilled === true,
+      invoice: { id: m.source.invoiceId.toHexString(), number: invoiceNumber.get(m.source.invoiceId.toHexString()) ?? "" },
+      batch: { id: m.source.batchId.toHexString(), name: batchName.get(m.source.batchId.toHexString()) ?? "" },
+    })),
+  };
+}
+
+/**
+ * Checks that stock can be trusted: each product's and each place's units equal what the ledger
+ * adds up to, and every receipt is reflected exactly once.
+ */
+export async function checkStock(db: Collections, actor: Actor) {
+  const teamId = actor.teamId;
+  const [byProduct, byPlace, products, places, missing, confirmed] = await Promise.all([
+    db.stockMoves.aggregate<{ _id: string; qty: number }>([{ $match: { teamId } }, { $group: { _id: "$productKey", qty: { $sum: "$qty" } } }]).toArray(),
+    db.stockMoves
+      .aggregate<{ _id: { p: string; l: ObjectId | null }; qty: number }>([{ $match: { teamId } }, { $group: { _id: { p: "$productKey", l: "$locationId" }, qty: { $sum: "$qty" } } }])
+      .toArray(),
+    db.products.find({ teamId }).toArray(),
+    db.stock.find({ teamId }).toArray(),
+    unsynced(db, { teamId }),
+    db.receipts.countDocuments({ teamId, status: "confirmed" }),
+  ]);
+  const problems: string[] = [];
+  const ledger = new Map(byProduct.map((g) => [g._id, g.qty]));
+  const name = new Map(products.map((p) => [p.key, p.code || p.name]));
+  for (const p of products) {
+    const sum = ledger.get(p.key) ?? 0;
+    if (Math.abs(p.onHand - sum) > SLACK) problems.push(`${p.code || p.name} shows ${roundQty(p.onHand)} units, but its history adds up to ${roundQty(sum)}.`);
+    ledger.delete(p.key);
+  }
+  for (const key of ledger.keys()) problems.push(`${key.replace(/^\w+:/, "")} has stock history but no stock record.`);
+  const placeSum = new Map(byPlace.map((g) => [`${g._id.p}|${g._id.l?.toHexString() ?? ""}`, g.qty]));
+  for (const s of places) {
+    const sum = placeSum.get(`${s.productKey}|${s.locationId?.toHexString() ?? ""}`) ?? 0;
+    if (Math.abs(s.onHand - sum) > SLACK) problems.push(`${name.get(s.productKey) ?? s.productKey} shows ${roundQty(s.onHand)} units in one place, but its history there adds up to ${roundQty(sum)}.`);
+  }
+  const notAdded = missing.filter((r) => r.status === "confirmed").length;
+  const notRemoved = missing.length - notAdded;
+  if (notAdded) problems.push(`${notAdded} confirmed ${notAdded === 1 ? "receipt isn't" : "receipts aren't"} in stock yet.`);
+  if (notRemoved) problems.push(`${notRemoved} undone ${notRemoved === 1 ? "receipt is" : "receipts are"} still counted in stock.`);
+  return { ok: problems.length === 0, problems, receipts: confirmed, products: products.length, unsynced: missing.length };
+}
+
+/** For the owner: adds receipts that stock doesn't reflect yet. */
+export async function fixStock(db: Collections, actor: Actor) {
+  if (actor.role !== "owner") throw new TRPCError({ code: "FORBIDDEN", message: "Only the team owner can update stock from receipts." });
+  return addEarlierReceipts(db, actor.teamId);
+}

@@ -5,6 +5,7 @@ import { createDatabase } from "./db";
 import { loadEnv } from "./env";
 import { scheduleCleanup } from "./services/cleanup";
 import { localFileStore, mongoFileStore } from "./services/files";
+import { addEarlierReceipts } from "./services/stock";
 
 async function main() {
   const env = loadEnv();
@@ -34,9 +35,14 @@ async function main() {
 
   // The app still starts if the database is down; requests answer 503 and reconnect on their own.
   database.ready().then(
-    () => {
+    (db) => {
       console.log(`Connected to MongoDB, database "${env.mongoDb}"`);
       scheduleCleanup(() => database.ready(), files);
+      // Receipts confirmed before stock was kept, or while it couldn't be updated, are added once.
+      addEarlierReceipts(db).then(
+        ({ added, removed }) => (added || removed) && console.log(`Stock: added ${added} earlier receipts, took out ${removed} undone ones.`),
+        (error: Error) => console.error(`Stock couldn't be brought up to date with receipts: ${error.message}`),
+      );
     },
     () => console.error("Can't reach MongoDB yet. Check MONGODB_URI and, on Atlas, that your IP address is allowed."),
   );

@@ -10,6 +10,7 @@ declare module "vitest" {
 
 /**
  * Gives the API tests a real MongoDB: TEST_MONGODB_URI if set, otherwise a temporary local one.
+ * TEST_MONGODB_URI must point at a replica set (Atlas is one), since stock uses transactions.
  * MONGODB_URI is never used, and the randomly named database is dropped afterwards.
  */
 export default async function setup(project: TestProject) {
@@ -18,8 +19,9 @@ export default async function setup(project: TestProject) {
   let stopServer = async () => {};
   if (!uri) {
     try {
-      const { MongoMemoryServer } = await import("mongodb-memory-server-core");
-      const server = await MongoMemoryServer.create();
+      // A one-member replica set, because stock changes run as transactions.
+      const { MongoMemoryReplSet } = await import("mongodb-memory-server-core");
+      const server = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: "wiredTiger" } });
       uri = server.getUri();
       stopServer = async () => void (await server.stop());
     } catch (error) {

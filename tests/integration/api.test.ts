@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createTRPCClient, httpLink } from "@trpc/client";
 import ExcelJS from "exceljs";
-import { MongoClient, type Db } from "mongodb";
+import { MongoClient, ObjectId, type Db } from "mongodb";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -149,6 +149,180 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const after = await p.api.invoices.get.query({ id: invoice.id });
     expect(after.lines.find((l) => l.id === first!.id)!.balance).toEqual({ ordered: 20, received: 30, pending: 0, excess: 10 });
     expect(after.lines.find((l) => l.id === second!.id)!.balance).toEqual({ ordered: 20, received: 0, pending: 20, excess: 0 });
+  });
+
+  it("adds confirmed receipts to stock once, as one product per code, and takes undone ones out", async () => {
+    const p = await signUp();
+    const invoice = await confirmedInvoice(p, "STK-1", [{ productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI", orderedQty: 30 }]);
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Sensors", invoiceId: invoice.id });
+    const first = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    const sensor = { productCode: "E2B-S08KN04-WP-C1", productName: "PROXIMITY SENSOR", unitsPerBox: 1 };
+    const input = { ...item(first, invoice.lines[0]!.id, { ...sensor, boxes: 10, total: 10 }), acceptDuplicate: false };
+    // Tapped many times at once: one receipt, so stock goes up once.
+    await Promise.all(Array.from({ length: 6 }, () => p.api.receiving.confirm.mutate(input)));
+
+    // The same model from another supplier, typed with look-alike characters, is the same product.
+    const id = await p.api.invoices.create.mutate({ fileId: null });
+    const lines = [{ productCode: "E2B-SOBKNO4-WP-C1", description: "", orderedQty: 5 }];
+    await p.api.invoices.confirm.mutate({ id, version: 1, supplier: "Omron Automation Pvt. Ltd.", invoiceNumber: "OM-77", invoiceDate: "2026-12-18", lines });
+    const omron = await p.api.invoices.get.query({ id });
+    const batch2 = await p.api.receiving.createBatch.mutate({ name: "Sensors 2", invoiceId: id });
+    const other = await p.api.receiving.addItem.mutate({ batchId: batch2, fileId: null });
+    await p.api.receiving.confirm.mutate({ ...item(other, omron.lines[0]!.id, { ...sensor, productCode: "E2B-SOBKNO4-WP-C1", boxes: 5, total: 5 }), acceptDuplicate: false });
+
+    const list = await p.api.stock.list.query();
+    expect(list.products).toHaveLength(1);
+    expect(list.products[0]).toMatchObject({ code: "E2B-S08KN04-WP-C1", name: "PROXIMITY SENSOR", onHand: 15, available: 15, otherSuppliers: 1 });
+    expect(list.units).toBe(15);
+    const key = list.products[0]!.key;
+    const detail = await p.api.stock.product.query({ key });
+    // Known by the seller's code on the invoice too, for matching challans later.
+    expect(detail.codes).toEqual(expect.arrayContaining(["E282076A", "E28508KN04WPC1"]));
+    expect(detail.moves.map((m) => m.qty).sort()).toEqual([10, 5].sort());
+
+    await p.api.receiving.void.mutate({ photoId: first, reason: "Wrong delivery" });
+    await p.api.receiving.void.mutate({ photoId: first, reason: "Wrong delivery" });
+    const after = await p.api.stock.product.query({ key });
+    expect(after.onHand).toBe(5);
+    expect(after.moves[0]).toMatchObject({ kind: "receipt_voided", qty: -10, reason: "Wrong delivery" });
+    expect(after.moves).toHaveLength(3);
+    expect(await p.api.stock.check.query()).toMatchObject({ ok: true, problems: [], receipts: 1 });
+  });
+
+  it("refuses to undo a receipt whose units are no longer free, and changes nothing", async () => {
+    const p = await signUp();
+    const invoice = await confirmedInvoice(p, "STK-3");
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
+    const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await p.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id), acceptDuplicate: false });
+    const { key } = (await p.api.stock.list.query()).products[0]!;
+    // Stands in for a challan holding 4 of the 10 units.
+    await raw.collection("products").updateOne({ key, onHand: 10 }, { $set: { reserved: 4 } });
+    await expect(p.api.receiving.void.mutate({ photoId, reason: "Recount" })).rejects.toThrow(/only 6 of them are still free/);
+    const batch = await p.api.receiving.batch.query({ id: batchId });
+    expect(batch.items[0]!.receipt).not.toBeNull();
+    expect((await p.api.stock.product.query({ key })).moves).toHaveLength(1);
+    await raw.collection("products").updateOne({ key, onHand: 10 }, { $set: { reserved: 0 } });
+  });
+
+  it("adds receipts confirmed before stock was kept, once however often it runs", async () => {
+    const owner = await signUp();
+    const invoice = await confirmedInvoice(owner, "OLD-1", [
+      { productCode: "B2PB-B1D", description: "", orderedQty: 20 },
+      { productCode: "TCN4S-24R", description: "", orderedQty: 20 },
+    ]);
+    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Before stock", invoiceId: invoice.id });
+    const kept = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
+    const undone = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await owner.api.receiving.confirm.mutate({ ...item(kept, invoice.lines[0]!.id, { boxes: 2, total: 20 }), acceptDuplicate: false });
+    await owner.api.receiving.confirm.mutate({ ...item(undone, invoice.lines[1]!.id, { productCode: "TCN4S-24R" }), acceptDuplicate: false });
+    await owner.api.receiving.void.mutate({ photoId: undone, reason: "Sent back" });
+    // Forget all stock, as it was before this version.
+    const { teamId } = (await raw.collection("receipts").findOne({ photoId: new ObjectId(kept) }))!;
+    for (const name of ["stockMoves", "products", "stock"]) await raw.collection(name).deleteMany({ teamId });
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: false, unsynced: 1, problems: ["1 confirmed receipt isn't in stock yet."] });
+
+    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    await expect(member.api.stock.fix.mutate()).rejects.toThrow(/Only the team owner/);
+
+    expect(await owner.api.stock.fix.mutate()).toEqual({ added: 1, removed: 0 });
+    expect(await owner.api.stock.fix.mutate()).toEqual({ added: 0, removed: 0 });
+    const list = await owner.api.stock.list.query();
+    expect(list.products.map((p) => [p.code, p.onHand])).toEqual([["B2PB-B1D", 20]]);
+    const detail = await owner.api.stock.product.query({ key: list.products[0]!.key });
+    expect(detail.moves).toMatchObject([{ kind: "received", qty: 20, backfilled: true }]);
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    // A wrong total is caught.
+    await raw.collection("products").updateOne({ teamId }, { $inc: { onHand: 1 } });
+    expect((await owner.api.stock.check.query()).problems).toEqual(["B2PB-B1D shows 21 units, but its history adds up to 20."]);
+    await raw.collection("products").updateOne({ teamId }, { $inc: { onHand: -1 } });
+  });
+
+  it("keeps the 3D rack layout as an Excel file the owner downloads, edits and uploads", async () => {
+    const owner = await signUp();
+    const invoice = await confirmedInvoice(owner, "LAY-1", [
+      { productCode: "B2PB-B1D", description: "", orderedQty: 20 },
+      { productCode: "TCN4S-24R", description: "", orderedQty: 20 },
+    ]);
+    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Layout", invoiceId: invoice.id });
+    for (const [line, code] of [[invoice.lines[0]!, "B2PB-B1D"], [invoice.lines[1]!, "TCN4S-24R"]] as const) {
+      const photoId = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
+      await owner.api.receiving.confirm.mutate({ ...item(photoId, line.id, { productCode: code }), acceptDuplicate: false });
+    }
+    // The app places every product by itself.
+    expect(await owner.api.stock.layout.query()).toMatchObject({ size: { aisles: 3, racksPerAisle: 4, shelvesPerRack: 5, binsPerShelf: 4 }, bins: 240, used: 2, uploaded: null });
+
+    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    expect((await member.request(`${base}/api/warehouse/layout.xlsx`)).status).toBe(403);
+    await expect(member.api.stock.layout.query()).rejects.toThrow(/Only the team owner/);
+
+    const download = async () => {
+      const response = await owner.request(`${base}/api/warehouse/layout.xlsx`);
+      expect(response.status).toBe(200);
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(await response.arrayBuffer());
+      return book;
+    };
+    const send = async (book: ExcelJS.Workbook) => {
+      const response = await owner.request(`${base}/api/warehouse/layout.xlsx`, { method: "POST", body: Buffer.from(await book.xlsx.writeBuffer()) as BodyInit, headers: { "x-file-name": "layout.xlsx" } });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> & { message?: string } };
+    };
+    const rowsOf = (book: ExcelJS.Workbook) => {
+      const sheet = book.getWorksheet("Products")!;
+      const rows: Record<string, unknown>[] = [];
+      sheet.eachRow((row, n) => n > 1 && rows.push({ n, code: row.getCell(1).value, rack: row.getCell(5).value, shelf: row.getCell(6).value, bin: row.getCell(7).value }));
+      return rows;
+    };
+
+    let book = await download();
+    expect(rowsOf(book)).toEqual([
+      { n: 2, code: "B2PB-B1D", rack: "A01", shelf: 1, bin: 1 },
+      { n: 3, code: "TCN4S-24R", rack: "A01", shelf: 1, bin: 2 },
+    ]);
+
+    // Two aisles, and one product moved; the other left for Stockroom to place.
+    book.getWorksheet("Layout")!.getCell("B2").value = 2;
+    const products = book.getWorksheet("Products")!;
+    products.getRow(3).getCell(5).value = "B02";
+    products.getRow(3).getCell(6).value = 3;
+    products.getRow(3).getCell(7).value = 4;
+    products.getRow(2).getCell(5).value = null;
+    products.getRow(2).getCell(6).value = null;
+    products.getRow(2).getCell(7).value = null;
+    expect(await send(book)).toMatchObject({ status: 200, body: { placedByYou: 1, placedByApp: 1, grown: false } });
+    expect(await owner.api.stock.layout.query()).toMatchObject({ size: { aisles: 2 }, bins: 160, used: 2, uploaded: { fileName: "layout.xlsx" } });
+    book = await download();
+    // The product left empty goes next to its supplier's other product.
+    expect(rowsOf(book).map((r) => [r.code, r.rack, r.shelf, r.bin])).toEqual([
+      ["TCN4S-24R", "B02", 3, 4],
+      ["B2PB-B1D", "B02", 4, 1],
+    ]);
+
+    // Anything that doesn't fit changes nothing and is listed by row.
+    const again = book.getWorksheet("Products")!;
+    again.getRow(2).getCell(5).value = "B02";
+    again.getRow(2).getCell(6).value = 3;
+    again.getRow(2).getCell(7).value = 4;
+    again.getRow(3).getCell(5).value = "B02";
+    again.getRow(3).getCell(6).value = 3;
+    again.getRow(3).getCell(7).value = 4;
+    again.getRow(4).getCell(1).value = "NOT-A-PRODUCT";
+    again.getRow(5).getCell(1).value = "TCN4S-24R";
+    again.getRow(5).getCell(5).value = "Z09";
+    again.getRow(5).getCell(6).value = 1;
+    again.getRow(5).getCell(7).value = 1;
+    const refused = await send(book);
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toMatch(/^Nothing was changed/);
+    expect(refused.body.message).toContain("Rows 2 and 3 both use bin B02-3-4.");
+    expect(refused.body.message).toContain("Row 4: no product with code NOT-A-PRODUCT is in stock.");
+    expect(refused.body.message).toContain("Row 5 (TCN4S-24R): rack Z09 isn't in the layout, which has racks A01 to B04.");
+    expect((await owner.api.stock.layout.query()).size.aisles).toBe(2);
+
+    const notExcel = await owner.request(`${base}/api/warehouse/layout.xlsx`, { method: "POST", body: png(3) as BodyInit });
+    expect(notExcel.status).toBe(400);
+    expect(((await notExcel.json()) as { message: string }).message).toMatch(/couldn't be read as an Excel workbook/);
   });
 
   it("receives one product listed on several lines as one, filling each line in turn", async () => {

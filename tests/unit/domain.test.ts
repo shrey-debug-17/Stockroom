@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { placeAll, suggestSize } from "../../shared/layout";
 import { focusMap, subjectArea } from "../../shared/focus";
 import { boxesSeen, onPhoto, countCodeMentions, countLabels, shapesHoldCodes, type Spot } from "../../shared/boxCount";
 import { findLabels } from "../../shared/labelFinder";
@@ -6,7 +7,7 @@ import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { allocate, compareLine, balanceOf, compareCodes, groupLines, invoiceSpelling, lineForLabel, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, compareLine, balanceOf, compareCodes, codesOf, groupLines, invoiceSpelling, lineForLabel, stockKey, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -322,6 +323,39 @@ describe("counting boxes from their labels", () => {
     const px = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set((x + y) % 6 < 3 ? [30, 30, 30, 255] : [230, 230, 230, 255], (y * w + x) * 4);
     expect(subjectArea(focusMap(px, w, h))).toBeNull();
+  });
+  it("places products in the 3D layout, keeping bins and grouping each supplier's goods", () => {
+    const size = { aisles: 1, racksPerAisle: 1, shelvesPerRack: 1, binsPerShelf: 3 };
+    const products = [
+      { key: "a", supplierKey: "omron", code: "A" },
+      { key: "b", supplierKey: "autonics", code: "B" },
+      { key: "c", supplierKey: "omron", code: "C" },
+    ];
+    const first = placeAll(size, products, [{ productKey: "c", rack: "A01", shelf: 1, bin: 1 }]);
+    // C keeps its bin; A joins its supplier right after it; B takes what's left.
+    expect(first.placements).toEqual([
+      { productKey: "c", rack: "A01", shelf: 1, bin: 1 },
+      { productKey: "a", rack: "A01", shelf: 1, bin: 2 },
+      { productKey: "b", rack: "A01", shelf: 1, bin: 3 },
+    ]);
+    expect(first.grown).toBe(false);
+    const more = placeAll(size, [...products, { key: "d", supplierKey: "omron", code: "D" }], first.placements);
+    expect(more.grown).toBe(true);
+    expect(more.size.aisles).toBe(2);
+    expect(more.placements.at(-1)).toEqual({ productKey: "d", rack: "B01", shelf: 1, bin: 1 });
+    // A placement outside the layout, or a product no longer in stock, is dropped and redone.
+    const moved = placeAll(size, products.slice(0, 1), [{ productKey: "a", rack: "Q01", shelf: 1, bin: 1 }, { productKey: "gone", rack: "A01", shelf: 1, bin: 2 }]);
+    expect(moved.placements).toEqual([{ productKey: "a", rack: "A01", shelf: 1, bin: 1 }]);
+    expect(suggestSize(10)).toEqual({ aisles: 3, racksPerAisle: 4, shelvesPerRack: 5, binsPerShelf: 4 });
+    expect(suggestSize(200).aisles).toBe(4);
+  });
+  it("keeps one stock item per product code, however its characters were read", () => {
+    expect(stockKey("E2B-SOBKNO4-WP-C1", "")).toBe(stockKey("E2B-S08KN04-WP-C1", "PROXIMITY SENSOR"));
+    expect(stockKey("E2B-S08KN04-WP-C1", "")).not.toBe(stockKey("E2B-S08KN05-WP-C1", ""));
+    expect(stockKey("", "  Current   transformer ")).toBe("name:CURRENT TRANSFORMER");
+    expect(stockKey("", "")).toBe("");
+    expect(codesOf("E2B-S08KN04-WP-C1", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI")).toEqual(["E28508KN04WPC1", "E282076A"]);
+    expect(codesOf("", "", "TRIANGLE 2HOLE")).toEqual([]);
   });
   it("takes the invoice's spelling of a code misread by look-alike characters", () => {
     const line = { productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI" };

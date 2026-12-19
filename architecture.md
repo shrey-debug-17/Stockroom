@@ -36,6 +36,10 @@ It was built new from the project brief, because the earlier repository wasn't a
 | `receivingBatches` | Deliveries and their invoice link | team + invoice |
 | `receivingPhotos` | Photo details and the editable label values | team + batch, team + fingerprint, one sample per team |
 | `receipts` | Confirmed and undone receipts | **one active receipt per photo** |
+| `stockMoves` | The stock ledger: every change to stock, only ever added to | **one entry per event** (team + source key) |
+| `products` | Each product in stock: codes it was received under, suppliers, units on hand and reserved | unique team + product key |
+| `stock` | Units of a product in one place (no place yet until bins exist) | unique team + product + place |
+| `warehouses` | The rack layout for the 3D view: its size and which product is drawn in which bin, plus the last Excel file the owner uploaded | unique team |
 
 Quantities are numbers with a `unit` field that is always `units`. Lines saved by the first version can hold
 another unit: they can't be received against until someone reopens the invoice and enters the quantity in units. Invoice dates are `YYYY-MM-DD` text, since they are
@@ -48,6 +52,21 @@ transactions. Each line keeps a permanent ID that receipts point to. A line with
 removed.
 
 **Balances are never stored.** They are summed from confirmed receipts on each read, so they can't drift.
+
+**Stock is the one stored balance.** Confirmed receipts are what put units into stock. Confirming a
+receipt adds its units, and undoing it takes them out, in the same transaction as the receipt
+itself. Every change is a `stockMoves` entry. `products` and `stock` hold running totals because
+picking will need an atomic "never below zero" check, and the totals are kept equal to the
+ledger's sum by those transactions. The Stock page lets the owner check this at any time. A
+product is one stock item by its code with look-alike characters folded, whichever supplier or
+invoice it came on. Receipts confirmed before stock was kept are added when the server starts,
+once each.
+
+**The rack layout only draws the warehouse.** Aisles, racks, shelves and bins exist for the 3D view.
+The app gives every product a bin by itself, keeping a supplier's products together, and a product
+keeps its bin. The owner edits the layout as an Excel file (download, change, upload on the Team
+page). An upload is saved only if every row fits, otherwise nothing changes and the rows to fix are
+listed. The team doesn't see the layout, and stock never depends on it.
 
 **Confirming is idempotent in the database.** A unique index allows one active receipt per photo, so
 double taps, retries and two people confirming at once still produce one receipt.

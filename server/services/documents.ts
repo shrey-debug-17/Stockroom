@@ -343,7 +343,7 @@ export async function invoicePdf(db: Collections, store: FileStore, actor: Actor
 
 const HEADER = { font: { bold: true, color: { argb: "FFFFFFFF" } }, fill: { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A4FA3" } } } as const;
 
-function styleHeader(sheet: ExcelJS.Worksheet) {
+export function styleHeader(sheet: ExcelJS.Worksheet) {
   const row = sheet.getRow(1);
   row.eachCell((c) => {
     c.font = HEADER.font;

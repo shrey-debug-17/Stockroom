@@ -1,5 +1,6 @@
-import { Binary, GridFSBucket, MongoClient, MongoServerError, ObjectId, type Collection, type Db } from "mongodb";
+import { Binary, GridFSBucket, MongoClient, MongoServerError, ObjectId, type ClientSession, type Collection, type Db } from "mongodb";
 import type { BoxesSeen } from "../shared/boxCount";
+import type { LayoutSize, Placement } from "../shared/layout";
 import type { PerBoxSource } from "../shared/quantity";
 
 export interface TeamDoc {
@@ -162,6 +163,81 @@ export interface SupplierDoc {
   updated: Stamp;
 }
 
+/**
+ * One product in stock, across every supplier it was bought from. Products are told apart by
+ * their code with look-alike characters folded (stockKey), so one model read two ways is one
+ * product. Written only by services/stock.ts, inside transactions.
+ */
+export interface ProductDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  key: string;
+  /** The code as first received, for showing. */
+  code: string;
+  name: string;
+  /** Every code it was received under, folded: the label's, the invoice line's, the model in the description. */
+  codes: string[];
+  supplierKeys: string[];
+  /** The supplier it last came from. */
+  supplier: string;
+  unitsPerBox: number;
+  onHand: number;
+  /** Held for challans not yet picked. Always 0 until dispatch is built. */
+  reserved: number;
+  firstReceivedAt: Date;
+  lastReceivedAt: Date;
+}
+
+/** Units of one product in one place. `locationId` null means not put away in a bin yet. */
+export interface StockDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  productKey: string;
+  locationId: ObjectId | null;
+  onHand: number;
+  firstReceivedAt: Date;
+}
+
+/**
+ * The stock ledger. Entries are only ever added: every balance in products and stock is the sum
+ * of these, and a correction is a new entry. `sourceKey` is unique per team, so the same event
+ * can never be counted twice.
+ */
+export interface StockMoveDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  productKey: string;
+  locationId: ObjectId | null;
+  /** Units, positive in, negative out. */
+  qty: number;
+  kind: "received" | "receipt_voided";
+  sourceKey: string;
+  source: { receiptId: ObjectId; invoiceId: ObjectId; batchId: ObjectId; photoId: ObjectId };
+  supplier: string;
+  /** When it happened and who did it: for a receipt, when it was confirmed or undone. */
+  at: Stamp;
+  reason?: string;
+  /** Added from a receipt confirmed before stock was kept. */
+  backfilled?: true;
+}
+
+/**
+ * The rack layout for the 3D view, one per team: its size and which product is drawn in which
+ * bin. The owner edits it as an Excel file. It places products in the picture only.
+ */
+export interface WarehouseDoc {
+  _id: ObjectId;
+  teamId: ObjectId;
+  size: LayoutSize;
+  placements: Placement[];
+  version: number;
+  /** Who last uploaded a layout, or null while the app has set it alone. */
+  uploaded: (Stamp & { fileName: string }) | null;
+  /** The last workbook the owner uploaded, kept as it was sent. */
+  workbook: Binary | null;
+  updatedAt: Date;
+}
+
 export interface Collections {
   teams: Collection<TeamDoc>;
   users: Collection<UserDoc>;
@@ -172,10 +248,24 @@ export interface Collections {
   photos: Collection<PhotoDoc>;
   receipts: Collection<ReceiptDoc>;
   suppliers: Collection<SupplierDoc>;
+  products: Collection<ProductDoc>;
+  stock: Collection<StockDoc>;
+  stockMoves: Collection<StockMoveDoc>;
+  warehouses: Collection<WarehouseDoc>;
+  /**
+   * Runs `work` as one transaction: every write in it lands, or none does. Pass `session` to
+   * every read and write inside. It is retried from the start on a write conflict, so it must
+   * read what it needs again rather than rely on values from outside.
+   */
+  transaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T>;
 }
 
-function collectionsOf(db: Db): Collections {
+function collectionsOf(client: MongoClient, db: Db): Collections {
   return {
+    transaction: (work) =>
+      client.withSession((session) =>
+        session.withTransaction(() => work(session), { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary" }),
+      ),
     teams: db.collection("teams"),
     users: db.collection("users"),
     sessions: db.collection("sessions"),
@@ -185,6 +275,10 @@ function collectionsOf(db: Db): Collections {
     photos: db.collection("receivingPhotos"),
     receipts: db.collection("receipts"),
     suppliers: db.collection("suppliers"),
+    products: db.collection("products"),
+    stock: db.collection("stock"),
+    stockMoves: db.collection("stockMoves"),
+    warehouses: db.collection("warehouses"),
   };
 }
 
@@ -222,6 +316,13 @@ async function createIndexes(c: Collections): Promise<void> {
       { photoId: 1 },
       { unique: true, partialFilterExpression: { status: "confirmed" }, name: "one_active_receipt_per_photo" },
     ),
+    c.products.createIndex({ teamId: 1, key: 1 }, { unique: true }),
+    c.products.createIndex({ teamId: 1, codes: 1 }),
+    c.stock.createIndex({ teamId: 1, productKey: 1, locationId: 1 }, { unique: true }),
+    // The guarantee behind "stock never counts the same event twice".
+    c.stockMoves.createIndex({ teamId: 1, sourceKey: 1 }, { unique: true, name: "one_entry_per_event" }),
+    c.stockMoves.createIndex({ teamId: 1, productKey: 1, "at.at": -1 }),
+    c.warehouses.createIndex({ teamId: 1 }, { unique: true }),
   ]);
 }
 
@@ -237,7 +338,7 @@ export interface Database {
 /** One pooled client for the whole process; requests share it. */
 export function createDatabase(uri: string, dbName: string): Database {
   const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000, appName: "stockroom" });
-  const collections = collectionsOf(client.db(dbName));
+  const collections = collectionsOf(client, client.db(dbName));
   let starting: Promise<Collections> | null = null;
   return {
     ready() {
