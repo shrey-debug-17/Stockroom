@@ -22,5 +22,8 @@ export function checkInvoice(text: string): Verdict {
   }
   const found = parseInvoice({ full: text });
   if (!found.invoiceNumber && found.lines.length === 0) return { ok: false, reason: "No invoice number or product lines were found in it." };
+  if (found.lines.length === 0 && found.services?.length) {
+    return { ok: false, reason: `It's for a service (${found.services.join(", ")}), with no goods to receive.` };
+  }
   return { ok: true };
 }

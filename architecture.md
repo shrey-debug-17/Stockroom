@@ -52,6 +52,13 @@ calendar days. Events are stored as UTC times.
 transactions. Each line keeps a permanent ID that receipts point to. A line with receipts can't be
 removed.
 
+**Each regular supplier has its own reading rule** (`shared/supplierRules.ts`): Autonics, Omron,
+Avinya, Glorious and DICS. A rule is picked by the supplier's name or invoice-number pattern printed
+first on the page, and reads that layout's number, date and rows; any field it can't find falls back
+to the general reader. Avinya's RMS credits are a service, so they're left out, and an emailed
+invoice with only services is skipped. For phone photos, the table's ruled lines are whitened
+before the row passes, since OCR otherwise reads them as letters.
+
 **Balances are never stored.** They are summed from confirmed receipts on each read, so they can't drift.
 
 **Stock is the one stored balance.** Confirmed receipts are what put units into stock. Confirming a

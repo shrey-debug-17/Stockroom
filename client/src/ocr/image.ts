@@ -99,3 +99,54 @@ export function clean(source: HTMLCanvasElement): HTMLCanvasElement {
   context.putImageData(page, 0, 0);
   return canvas;
 }
+
+/**
+ * Whitens the ruled lines of a table (long straight runs of dark pixels), left on a cleaned
+ * canvas. In single-block mode OCR reads a row's borders as letters and loses the row; without
+ * them it reads the cells left to right. Text strokes are far shorter than any border.
+ */
+export function unrule(source: HTMLCanvasElement): HTMLCanvasElement {
+  const { width: w, height: h } = source;
+  const context = source.getContext("2d", { willReadFrequently: true })!;
+  const image = context.getImageData(0, 0, w, h);
+  const px = image.data;
+  const dark = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) dark[i] = px[i * 4]! < 150 ? 1 : 0;
+  const line = new Uint8Array(w * h);
+  const across = Math.round(w * 0.06);
+  const down = Math.round(Math.max(h * 0.06, w * 0.025));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; ) {
+      if (!dark[y * w + x]) { x++; continue; }
+      let end = x;
+      while (end < w && dark[y * w + end]) end++;
+      if (end - x >= across) line.fill(1, y * w + x, y * w + end);
+      x = end;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; ) {
+      if (!dark[y * w + x]) { y++; continue; }
+      let end = y;
+      while (end < h && dark[end * w + x]) end++;
+      if (end - y >= down) for (let k = y; k < end; k++) line[k * w + x] = 1;
+      y = end;
+    }
+  }
+  // A border's anti-aliased edge is a pixel or two wider than its dark core.
+  const grow = 2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (line[y * w + x] !== 1) continue;
+      for (let dy = -grow; dy <= grow; dy++) {
+        for (let dx = -grow; dx <= grow; dx++) {
+          const yy = y + dy, xx = x + dx;
+          if (yy >= 0 && yy < h && xx >= 0 && xx < w && line[yy * w + xx] === 0) line[yy * w + xx] = 2;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < w * h; i++) if (line[i]) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255;
+  context.putImageData(image, 0, 0);
+  return source;
+}

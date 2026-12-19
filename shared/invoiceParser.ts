@@ -1,6 +1,7 @@
 import { findDates } from "./dates";
 import { COUNT_UNIT_PATTERN, normaliseUnit, roundQty } from "./quantity";
 import { looseCode } from "./reconcile";
+import { ruleFor, type SupplierRule } from "./supplierRules";
 
 /**
  * Turns OCR text into editable suggestions. Nothing here is trusted: every value goes to
@@ -29,6 +30,8 @@ export interface InvoiceSuggestion {
   invoiceNumber: string;
   invoiceDate: string | null;
   lines: SuggestedLine[];
+  /** Services on the invoice (credits, subscriptions): nothing arrives, so they aren't order lines. */
+  services?: string[];
 }
 
 const GSTIN = /\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]{3}\b/i;
@@ -471,9 +474,13 @@ function describe(line: string, code: string, quantity: string | undefined): str
   return /[A-Za-z]{3}/.test(words) ? words : "";
 }
 
-function findLines(text: InvoiceText): SuggestedLine[] {
-  const fromFull = readRows(toLines(text.full), true);
-  const fromItems = text.items ? readRows(toLines(text.items), false) : [];
+function findLines(text: InvoiceText, rule: SupplierRule | null): SuggestedLine[] {
+  // The supplier's own rule reads its rows; the general reader steps in if it finds none.
+  const byRule = (lines: string[]) => (rule ? rule.rows(lines) : []);
+  const ruled = [byRule(toLines(text.full)), text.items ? byRule(toLines(text.items)) : []];
+  const found = ruled.some((rows) => rows.length > 0);
+  const fromFull = found ? ruled[0]! : readRows(toLines(text.full), true);
+  const fromItems = found ? ruled[1]! : text.items ? readRows(toLines(text.items), false) : [];
   const codeVotes = new Map<string, Map<string, number>>();
   const vote = (code: string) => {
     if (!code) return;
@@ -513,11 +520,16 @@ function findLines(text: InvoiceText): SuggestedLine[] {
 
 export function parseInvoice(text: InvoiceText): InvoiceSuggestion {
   const passes = [text.full, text.header ?? ""].map(toLines).filter((l) => l.length > 0);
-  const invoiceNumber = findInvoiceNumber(passes);
+  const rule = ruleFor([text.heading ?? "", text.full, text.header ?? ""].join("\n"));
+  const invoiceNumber = (rule && passes.map((lines) => rule.number(lines.join("\n"))).find(Boolean)) || findInvoiceNumber(passes);
+  const invoiceDate = (rule && passes.map((lines) => rule.date(lines, invoiceNumber)).find(Boolean)) || findInvoiceDate(passes, invoiceNumber);
+  const lines = findLines(text, rule);
+  const services = rule?.service ? lines.filter((l) => rule.service!.test(`${l.productCode} ${l.description}`)) : [];
   return {
-    supplier: findSupplier(passes, text.heading ?? ""),
+    supplier: rule?.name ?? findSupplier(passes, text.heading ?? ""),
     invoiceNumber,
-    invoiceDate: findInvoiceDate(passes, invoiceNumber),
-    lines: findLines(text),
+    invoiceDate,
+    lines: lines.filter((l) => !services.includes(l)),
+    ...(services.length > 0 && { services: services.map((l) => l.description || l.productCode) }),
   };
 }

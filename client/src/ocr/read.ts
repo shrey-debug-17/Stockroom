@@ -5,7 +5,7 @@ import { focusMap, subjectArea } from "../../../shared/focus";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
-import { clean, crop, openImage, straighten, turn, type Region } from "./image";
+import { clean, crop, openImage, straighten, turn, unrule, type Region } from "./image";
 import { openPdf, pageText, renderPage } from "./pdf";
 
 export type OnStep = (step: string, done: number) => void;
@@ -25,10 +25,10 @@ async function readInvoicePage(page: HTMLCanvasElement, withHeader: boolean, onS
     header = (await recognise(clean(crop(page, { ...WHOLE, bottom: table.top + 0.02 }, 2600)), MODE.block)).text;
   }
   onStep("Reading the order rows", 0.65);
-  const items = (await recognise(clean(crop(page, { ...WHOLE, ...table }, 2800)), MODE.block)).text;
+  const items = (await recognise(unrule(clean(crop(page, { ...WHOLE, ...table }, 2800))), MODE.block)).text;
   onStep("Checking product codes", 0.85);
   const codes = await recognise(
-    clean(crop(page, { ...WHOLE, ...table, right: 0.65 }, 2800)),
+    unrule(clean(crop(page, { ...WHOLE, ...table, right: 0.65 }, 2800))),
     MODE.sparse,
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/. ",
   );
