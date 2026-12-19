@@ -56,11 +56,15 @@ export function startInvoiceReading(invoiceId: string, fileId: string, options: 
   );
 }
 
-export function startLabelReading(photoId: string, fileId: string, quarterTurns = 0): void {
+/**
+ * Reads a box photo. Right after it is taken, the full-size photo still on the phone is read:
+ * the uploaded copy is made smaller, and small print on a label reads worse from it.
+ */
+export function startLabelReading(photoId: string, fileId: string, quarterTurns = 0, original?: Blob): void {
   void run(
     photoId,
     async (stillWanted) => {
-      const { text, barcode, boxesSeen } = await readLabel(await fetchFile(fileId), quarterTurns);
+      const { text, barcode, boxesSeen } = await readLabel(original ?? (await fetchFile(fileId)), quarterTurns);
       if (stillWanted()) await api.receiving.applyReading.mutate({ photoId, text, barcode, boxesSeen });
     },
   );

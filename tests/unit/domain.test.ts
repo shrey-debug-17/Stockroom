@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { focusMap, subjectArea } from "../../shared/focus";
 import { boxesSeen, onPhoto, countCodeMentions, countLabels, shapesHoldCodes, type Spot } from "../../shared/boxCount";
 import { findLabels } from "../../shared/labelFinder";
 import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { allocate, compareLine, balanceOf, compareCodes, groupLines, lineForLabel, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, compareLine, balanceOf, compareCodes, groupLines, invoiceSpelling, lineForLabel, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -258,6 +259,76 @@ describe("counting boxes from their labels", () => {
       }
     }
     expect(findLabels(px, w, h)).toHaveLength(8);
+  });
+  it("leaves out labels on cartons blurred behind the product in focus", () => {
+    const [w, h] = [506, 900];
+    const px = new Uint8ClampedArray(w * h * 4);
+    const paint = (x0: number, y0: number, x1: number, y1: number, rgb: number[]) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set([...rgb, 255], (y * w + x) * 4);
+    };
+    paint(0, 0, w, h, [168, 140, 104]);
+    // Cartons with labels in the background, then blurred the way a phone blurs them.
+    for (const [x, y] of [[20, 20], [200, 20], [380, 20], [20, 780], [200, 780], [380, 780]] as const) {
+      paint(x, y, x + 90, y + 70, [240, 240, 236]);
+      paint(x + 10, y + 12, x + 70, y + 20, [30, 30, 30]);
+      paint(x + 60, y + 40, x + 80, y + 60, [20, 20, 20]);
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const copy = px.slice();
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 3; c++) {
+            let sum = 0, n = 0;
+            for (let d = -5; d <= 5; d++) {
+              const xx = Math.min(w - 1, Math.max(0, x + d));
+              sum += copy[(y * w + xx) * 4 + c]!;
+              n++;
+            }
+            px[(y * w + x) * 4 + c] = sum / n;
+          }
+        }
+      }
+      const copy2 = px.slice();
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          for (let c = 0; c < 3; c++) {
+            let sum = 0, n = 0;
+            for (let d = -5; d <= 5; d++) {
+              const yy = Math.min(h - 1, Math.max(0, y + d));
+              sum += copy2[(yy * w + x) * 4 + c]!;
+              n++;
+            }
+            px[(y * w + x) * 4 + c] = sum / n;
+          }
+        }
+      }
+    }
+    // The product held up to the camera, sharp, with its label and print.
+    paint(140, 300, 370, 620, [200, 200, 205]);
+    paint(160, 340, 350, 500, [242, 242, 240]);
+    for (let line = 0; line < 6; line++) paint(172, 352 + line * 18, 300 + (line % 3) * 15, 358 + line * 18, [25, 25, 25]);
+    paint(300, 440, 340, 490, [15, 15, 15]);
+    const labels = findLabels(px, w, h);
+    expect(labels).toHaveLength(1);
+    expect(labels[0]!.y).toBeGreaterThan(0.3);
+    expect(labels[0]!.y).toBeLessThan(0.6);
+    const area = subjectArea(focusMap(px, w, h));
+    expect(area).not.toBeNull();
+    expect(area!.top).toBeGreaterThan(0.25);
+    expect(area!.bottom).toBeLessThan(0.75);
+  });
+  it("reads the whole photo when all of it is in focus", () => {
+    const [w, h] = [506, 900];
+    const px = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set((x + y) % 6 < 3 ? [30, 30, 30, 255] : [230, 230, 230, 255], (y * w + x) * 4);
+    expect(subjectArea(focusMap(px, w, h))).toBeNull();
+  });
+  it("takes the invoice's spelling of a code misread by look-alike characters", () => {
+    const line = { productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI" };
+    expect(invoiceSpelling(line, "E2B-SOBKNO4-WP-C1")).toBe("E2B-S08KN04-WP-C1");
+    expect(invoiceSpelling(line, "E2B-S08KN04-WP-C1")).toBeNull();
+    expect(invoiceSpelling(line, "E2B-S08KN05-WP-C1")).toBeNull();
+    expect(invoiceSpelling({ productCode: "NX-ID5442", description: "" }, "NX-1D5442")).toBe("NX-ID5442");
   });
   it("reads a stack of labels by majority, so one misread doesn't win", () => {
     const stack = "SSPC1-35-E\nEquipment Name POWER CONTROLLERS\nSPC1-35-E\narthame POW\nSPC1-35-E\nname POWER CONTROLLERS";

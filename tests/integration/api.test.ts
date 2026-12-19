@@ -295,6 +295,16 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await read()).toMatchObject({ productCode: "TYPED-1", state: "edited" });
   });
 
+  it("keeps the invoice's spelling of a code the phone misread by look-alike characters", async () => {
+    const p = await signUp();
+    const invoice = await confirmedInvoice(p, "SENS-1", [{ productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI", orderedQty: 30 }]);
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Sensors", invoiceId: invoice.id });
+    const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(png(7))).body.id });
+    await p.api.receiving.applyReading.mutate({ photoId, text: "TYPE E2B-SOBKNO4-WP-C1\nPROXIMITY SENSOR\nQTY. 1", barcode: "" });
+    const read = (await p.api.receiving.batch.query({ id: batchId })).items[0]!;
+    expect(read).toMatchObject({ productCode: "E2B-S08KN04-WP-C1", readAs: "E2B-SOBKNO4-WP-C1", suggestedLineId: invoice.lines[0]!.id });
+  });
+
   it("sets boxes from the labels counted in the photo, but never over a person's edit", async () => {
     const p = await signUp();
     const batchId = await p.api.receiving.createBatch.mutate({ name: "Stack", invoiceId: null });

@@ -1,6 +1,7 @@
 import { hasText, headingFromOcrLines } from "../../../shared/pdfText";
 import type { InvoiceText } from "../../../shared/invoiceParser";
 import { boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "../../../shared/boxCount";
+import { focusMap, subjectArea } from "../../../shared/focus";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
@@ -79,9 +80,14 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
 export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string; boxesSeen: Found | null }> {
   const image = await openImage(blob, quarterTurns);
   const small = crop(image, WHOLE, 900);
-  const shapes = findLabels(small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
-  const codes = await readCodes(image);
-  const prepared = clean(crop(image, WHOLE, 2200));
+  const pixels = small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data;
+  const shapes = findLabels(pixels, small.width, small.height);
+  // Only the product in focus is read. Cartons, papers and shelves blurred behind it are left out,
+  // and the product is read at a higher resolution for it.
+  const subject = subjectArea(focusMap(pixels, small.width, small.height));
+  const area = productArea(subject, shapes);
+  const codes = await readCodes(image, area);
+  const prepared = clean(crop(image, area, 2200));
   // On a stack, a few labels read up close are far clearer than all of them read at once.
   const closeUp = await readLabelsCloseUp(image, shapes);
   const first = (await recognise(prepared, MODE.auto)).text;
@@ -91,13 +97,29 @@ export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ tex
   const text = [closeUp, first, second].filter(Boolean).join("\n");
   // Each whole-photo pass reads every label once, so the passes are compared rather than added up.
   const code = parseLabel(text).productCode;
-  const mentions = Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
+  // On a close-up of one product, the code is printed on more than one sticker (the maker's label
+  // and the importer's), so the times it was read say nothing about how many there are.
+  const closeUpOfOne = subject !== null && shapes.length < 2;
+  const mentions = closeUpOfOne ? 0 : Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
   // On a close-up of one bag or box, the patches found are other things and the code is printed
   // on more than one sticker, so the codes read are the count.
   if (!shapesHoldCodes(shapes, codes.spots, image.width, image.height)) {
     return { text, barcode: codes.barcode, boxesSeen: boxesSeen([], countLabels(codes.spots), 0, quarterTurns) };
   }
   return { text, barcode: codes.barcode, boxesSeen: boxesSeen(shapes, countLabels(codes.spots), mentions, quarterTurns) };
+}
+
+/** The area in focus, widened to take in every label found, or the whole photo. */
+function productArea(subject: Region | null, shapes: LabelRect[]): Region {
+  if (!subject) return WHOLE;
+  const area = { ...subject };
+  for (const r of shapes) {
+    area.left = Math.min(area.left, r.x);
+    area.top = Math.min(area.top, r.y);
+    area.right = Math.max(area.right, r.x + r.w);
+    area.bottom = Math.max(area.bottom, r.y + r.h);
+  }
+  return area;
 }
 
 /**
@@ -136,7 +158,7 @@ async function readLabelsCloseUp(image: HTMLCanvasElement, shapes: LabelRect[]):
  * Reads every barcode and QR code in the photo. Small codes on a stack of boxes are easier to
  * find in closer, overlapping quarters, so those are read too and merged by position.
  */
-async function readCodes(image: HTMLCanvasElement): Promise<{ barcode: string; spots: Spot[] }> {
+async function readCodes(image: HTMLCanvasElement, area: Region): Promise<{ barcode: string; spots: Spot[] }> {
   try {
     const { prepareZXingModule, readBarcodes } = await import("zxing-wasm/reader");
     prepareZXingModule({ overrides: { locateFile: (file: string) => `/ocr/${file}` } });
@@ -153,15 +175,15 @@ async function readCodes(image: HTMLCanvasElement): Promise<{ barcode: string; s
       });
       for (const code of found) {
         if (!code.isValid) continue;
-        barcode ||= code.text.trim().slice(0, 200);
         const p = code.position;
         const corners = [p.topLeft, p.topRight, p.bottomRight, p.bottomLeft];
-        spots.push({
-          format: code.format,
-          x: region.left * image.width + corners.reduce((t, c) => t + c.x, 0) / 4 / scale,
-          y: region.top * image.height + corners.reduce((t, c) => t + c.y, 0) / 4 / scale,
-          size: Math.hypot(p.topLeft.x - p.bottomRight.x, p.topLeft.y - p.bottomRight.y) / 1.41 / scale,
-        });
+        const x = region.left * image.width + corners.reduce((t, c) => t + c.x, 0) / 4 / scale;
+        const y = region.top * image.height + corners.reduce((t, c) => t + c.y, 0) / 4 / scale;
+        // A code on something behind the product is not the product's.
+        const inArea = x >= area.left * image.width && x <= area.right * image.width && y >= area.top * image.height && y <= area.bottom * image.height;
+        if (!inArea) continue;
+        barcode ||= code.text.trim().slice(0, 200);
+        spots.push({ format: code.format, x, y, size: Math.hypot(p.topLeft.x - p.bottomRight.x, p.topLeft.y - p.bottomRight.y) / 1.41 / scale });
       }
     };
     const quarters: Region[] = [0, 0.4].flatMap((top) => [0, 0.4].map((left) => ({ left, top, right: left + 0.6, bottom: top + 0.6 })));

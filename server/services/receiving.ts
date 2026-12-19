@@ -3,7 +3,7 @@ import { ObjectId, type WithId } from "mongodb";
 import { parseLabel } from "../../shared/labelParser";
 import { quantityFromLabel, roundQty, UNIT } from "../../shared/quantity";
 import type { BoxesSeen } from "../../shared/boxCount";
-import { allocate, groupLines, lineForLabel, productKey } from "../../shared/reconcile";
+import { allocate, groupLines, invoiceSpelling, lineForLabel, productKey } from "../../shared/reconcile";
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type BatchDoc, type Collections, type InvoiceDoc, type LabelFields, type PhotoDoc, type ReceiptDoc } from "../db";
 import { findInvoice, lineViews, receivedByLine } from "./invoices";
@@ -178,6 +178,8 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
         ...labelFields(active ?? p),
         invoiceLineId: (active?.invoiceLineId ?? p.invoiceLineId)?.toHexString() ?? null,
         /** The invoice product this label belongs to, chosen for the receiver when only one fits. */
+        /** The code as the phone read it, when the invoice's spelling replaced it. */
+        readAs: p.state === "read" && p.readCode ? p.readCode : null,
         suggestedLineId: !active && !p.invoiceLineId && groups.length > 0 ? lineForLabel(groups, p.productCode, p.labelText) : null,
         receipt: active ? receiptView(active) : null,
         voided: own.filter((r) => r.status === "voided").map(receiptView),
@@ -275,11 +277,13 @@ export async function applyLabelReading(
 ): Promise<void> {
   const photo = await findPhoto(db, actor, id);
   const found = parseLabel(text);
+  const productCode = await spelledAsInvoiced(db, actor, photo.batchId, found.productCode, text);
   await db.photos.updateOne(
     { _id: photo._id, teamId: actor.teamId, state: { $in: ["unread", "read"] } },
     {
       $set: {
-        productCode: found.productCode,
+        productCode,
+        readCode: productCode === found.productCode ? "" : found.productCode,
         productName: found.productName,
         manufacturer: found.manufacturer,
         batchCode: found.batchCode,
@@ -292,6 +296,22 @@ export async function applyLabelReading(
       },
     },
   );
+}
+
+/**
+ * A phone often misreads look-alike characters on a label (O for 0, B for 8). When the label
+ * belongs to one product on the batch's invoice and its code matches that product's that way,
+ * the invoice's spelling is kept, since the invoice is typed.
+ */
+async function spelledAsInvoiced(db: Collections, actor: Actor, batchId: ObjectId, code: string, text: string): Promise<string> {
+  if (!code) return code;
+  const batch = await findBatch(db, actor, batchId);
+  if (!batch.invoiceId) return code;
+  const invoice = await findInvoice(db, actor, batch.invoiceId);
+  const lines = invoice.lines.map((l) => ({ id: l._id.toHexString(), productCode: l.productCode, description: l.description }));
+  const lineId = lineForLabel(lines, code, text);
+  const line = lines.find((l) => l.id === lineId);
+  return (line && invoiceSpelling(line, code)) ?? code;
 }
 
 export interface ItemInput extends Omit<LabelFields, "unit"> {

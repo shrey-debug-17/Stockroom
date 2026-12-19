@@ -174,6 +174,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   // Invoices often list one product on several lines; they are received as one choice.
   const groups = groupLines(lines);
   const exact = groups.filter((g) => compareLine(g, item.productCode) === "exact");
+  const firstLineId = item.invoiceLineId ?? (exact.length === 1 ? exact[0]!.id : item.suggestedLineId);
   const [text, setText] = useState({
     productCode: item.productCode,
     productName: item.productName,
@@ -186,7 +187,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
   const [boxes, setBoxes] = useState(String(item.boxes));
   // Null while the total simply follows the calculation.
   const [ownTotal, setOwnTotal] = useState<string | null>(item.total === suggestTotal(item.unitsPerBox, item.boxes) ? null : String(item.total));
-  const [lineId, setLineId] = useState(item.invoiceLineId ?? (exact.length === 1 ? exact[0]!.id : item.suggestedLineId));
+  const [lineId, setLineId] = useState(firstLineId);
   const [acceptDuplicate, setAcceptDuplicate] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState("");
@@ -279,7 +280,17 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
         </div>
       )}
 
-      <Field label="Product code" code value={text.productCode} onChange={set("productCode")} hint={check(item.productCode === text.productCode ? text.productCode : "")} />
+      <Field
+        label="Product code"
+        code
+        value={text.productCode}
+        onChange={set("productCode")}
+        hint={
+          item.readAs && text.productCode === item.productCode
+            ? { kind: "note", text: `Read as ${item.readAs}, matched to the invoice.` }
+            : check(item.productCode === text.productCode ? text.productCode : "")
+        }
+      />
       <Field label="Product name" value={text.productName} onChange={set("productName")} />
 
       <fieldset className="count">

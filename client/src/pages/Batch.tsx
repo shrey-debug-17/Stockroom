@@ -21,7 +21,7 @@ export function BatchPage({ id }: { id: string }) {
       try {
         const fileId = await uploadFile(await shrinkPhoto(file));
         const photoId = await api.receiving.addItem.mutate({ batchId: id, fileId });
-        startLabelReading(photoId, fileId);
+        startLabelReading(photoId, fileId, 0, /^image\//.test(file.type) ? file : undefined);
         await refreshAll();
       } catch (error) {
         toast(`${file.name}: ${messageOf(error)}`, "error");

@@ -88,6 +88,21 @@ export function compareLine(line: { productCode: string; description: string }, 
 }
 
 /**
+ * The invoice's spelling of a code the phone misread by characters that look alike (O for 0,
+ * B for 8, S for 5), or null when the code doesn't match the line that way. The invoice is typed,
+ * so its spelling is the right one.
+ */
+export function invoiceSpelling(line: { productCode: string; description: string }, code: string): string | null {
+  const strict = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (strict(code).length < 4) return null;
+  const model = line.description.split(/\s+/)[0] ?? "";
+  for (const candidate of [line.productCode, model]) {
+    if (strict(candidate).length >= 4 && compareCodes(candidate, code) === "similar") return candidate;
+  }
+  return null;
+}
+
+/**
  * Invoice lines for the same product are received as one. Lines match on product code, ignoring
  * case and punctuation, or on description when there is no code. A line with neither stands alone.
  */

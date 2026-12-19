@@ -124,6 +124,8 @@ export interface PhotoDoc extends LabelFields {
   sha256: string | null;
   state: "unread" | "read" | "edited" | "discarded";
   labelText: string;
+  /** The product code as the phone read it, when it was replaced by the invoice's spelling. */
+  readCode?: string;
   invoiceLineId: ObjectId | null;
   /** Labels counted in the photo, which set the suggested number of boxes. */
   boxesSeen?: BoxesSeen | null;

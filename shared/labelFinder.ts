@@ -4,8 +4,10 @@
  * a label is blurred, small or washed out by glare. One label is taken to mean one box.
  *
  * Takes RGBA pixels of a photo already scaled down to about 900 pixels on its long side. A label
- * on a tall stack can be as small as 1/2000 of the photo.
+ * on a tall stack can be as small as 1/2000 of the photo. Labels out of focus are left out.
  */
+
+import { focusMap, inFocus } from "./focus";
 
 export interface LabelRect {
   /** Fractions of the photo's width and height, 0 to 1. */
@@ -57,7 +59,9 @@ export function findLabels(rgba: Uint8ClampedArray, width: number, height: numbe
     (i) => white[i]! >= whitest * 0.55,
     (i) => white[i]! > cut,
   ];
-  const results = tries.map((isWhite) => shapes(width, height, isWhite, v));
+  // Labels on cartons blurred in the background are not what was photographed.
+  const focus = focusMap(rgba, width, height);
+  const results = tries.map((isWhite) => inFocus(shapes(width, height, isWhite, v), focus));
   // The way that finds the most labels is trusted for their size. Labels the others find in
   // places it missed (a patch of glare, a deeper shadow) are added when they are the same size.
   const best = results.reduce((a, b) => (b.length > a.length ? b : a));

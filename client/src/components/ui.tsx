@@ -7,7 +7,7 @@ export const show = (n: number) => n.toLocaleString("en-IN", { maximumFractionDi
 
 /** "1 unit", "2 units", "1 box". Units such as m and kg stay as they are. */
 export function amount(n: number, unit: string): string {
-  const one = unit === "boxes" ? "box" : /^(?:unit|set|pair|packet|roll|coil|bag)s$/.test(unit) ? unit.slice(0, -1) : unit;
+  const one = unit === "boxes" ? "box" : /^(?:unit|set|pair|packet|roll|coil)s$/.test(unit) ? unit.slice(0, -1) : unit;
   return `${show(n)} ${n === 1 ? one : unit}`;
 }
 
