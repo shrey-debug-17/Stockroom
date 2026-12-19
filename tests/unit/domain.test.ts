@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { boxesSeen, onPhoto, countCodeMentions, countLabels } from "../../shared/boxCount";
+import { boxesSeen, onPhoto, countCodeMentions, countLabels, shapesHoldCodes, type Spot } from "../../shared/boxCount";
 import { findLabels } from "../../shared/labelFinder";
 import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { allocate, compareLine, balanceOf, compareCodes, groupLines, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, compareLine, balanceOf, compareCodes, groupLines, lineForLabel, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -154,6 +154,31 @@ describe("counting boxes from their labels", () => {
     expect(boxesSeen(at(6), 6, 5, 1)).toEqual({ count: 6, by: "labels", spots: at(6), turns: 1 });
   });
 
+  it("trusts only the codes on a close-up, where the patches found are cartons behind it", () => {
+    // Positions from a real photo of one sensor bag held up in a warehouse (1800 x 3200).
+    const background = [
+      { x: 0.073, y: 0.098, w: 0.105, h: 0.048 },
+      { x: 0.903, y: 0.349, w: 0.061, h: 0.04 },
+      { x: 0, y: 0.401, w: 0.174, h: 0.044 },
+    ];
+    const onTheBag: Spot[] = [
+      { format: "QRCode", x: 0.438 * 1800, y: 0.685 * 3200, size: 103 },
+      { format: "EAN13", x: 0.33 * 1800, y: 0.684 * 3200, size: 191 },
+    ];
+    expect(shapesHoldCodes(background, onTheBag, 1800, 3200)).toBe(false);
+    expect(boxesSeen([], countLabels(onTheBag), 0)).toBeNull(); // one item: nothing to suggest
+    // Two boxes close up, each label holding its codes: the shapes are right.
+    const labels = [
+      { x: 0.283, y: 0.394, w: 0.625, h: 0.109 },
+      { x: 0.273, y: 0.512, w: 0.619, h: 0.12 },
+    ];
+    const codes: Spot[] = [
+      { format: "EAN13", x: 0.725 * 1125, y: 0.415 * 2000, size: 166 },
+      { format: "EAN13", x: 0.716 * 1125, y: 0.538 * 2000, size: 167 },
+    ];
+    expect(shapesHoldCodes(labels, codes, 1125, 2000)).toBe(true);
+    expect(shapesHoldCodes(labels, [], 1125, 2000)).toBe(true);
+  });
   it("moves outlines found on a turned photo back onto the photo as taken", () => {
     const r = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 };
     expect(onPhoto([r], 0)).toEqual([r]);
@@ -294,6 +319,19 @@ describe("suppliers", () => {
 });
 
 describe("matching a label to an invoice line", () => {
+  it("picks the line from any code on the label when the product code was misread", () => {
+    const lines = [
+      { id: "a", productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR" },
+      { id: "b", productCode: "NX-PF0630", description: "POWER SUPPLY UNIT FOR NX SERIES" },
+    ];
+    // As a phone read the bag: 4 read as J in the model number, the item code read right.
+    const text = "E2B 2076A\nTiption : E2B-S0BKNOJ-WP-C1 2M oMI\nthe product : PROXIMITY SENSOR";
+    expect(lineForLabel(lines, "E2B-S0BKNOJ-WP-C1", text)).toBe("a");
+    expect(lineForLabel(lines, "NX-PF0630", "")).toBe("b");
+    expect(lineForLabel(lines, "", "nothing useful 12")).toBeNull();
+    // Two lines printed on one label: the receiver chooses.
+    expect(lineForLabel(lines, "", "E2B 2076A NX-PF0630")).toBeNull();
+  });
   it("matches the maker's model number printed under the seller's item code", () => {
     const line = { productCode: "3G3M3231H", description: "3G3MX2-A4007-V2" };
     expect(compareLine(line, "3G3MX2-A4007-V2")).toBe("exact");

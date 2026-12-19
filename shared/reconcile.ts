@@ -126,6 +126,31 @@ export function groupLines<L extends { id: string; productCode: string; descript
 }
 
 /**
+ * The invoice product a read label belongs to, so the receiver only has to confirm. The label's
+ * product code is tried first. When it matches no line exactly (one character misread), every
+ * code printed anywhere on the label is tried: a seller's item code ("E2B 2076A") on an importer
+ * sticker, or the maker's model number. A line is only chosen when exactly one fits.
+ */
+export function lineForLabel<G extends { id: string; productCode: string; description: string }>(
+  groups: G[],
+  productCode: string,
+  labelText: string,
+): string | null {
+  const exact = groups.filter((g) => compareLine(g, productCode) === "exact");
+  if (exact.length === 1) return exact[0]!.id;
+  if (exact.length > 1) return null;
+  const onLabel = looseCode(labelText);
+  if (onLabel.length === 0) return null;
+  const printed = groups.filter((g) =>
+    [g.productCode, g.description.split(/\s+/)[0] ?? ""].some((code) => {
+      const key = looseCode(code);
+      return key.length >= 6 && onLabel.includes(key);
+    }),
+  );
+  return printed.length === 1 ? printed[0]!.id : null;
+}
+
+/**
  * Splits a received total over the lines of one product: each line is filled up to what it still
  * needs, in invoice order, and anything beyond that goes to the last line, where it shows as excess.
  */

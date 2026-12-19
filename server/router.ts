@@ -104,8 +104,6 @@ const itemInput = z.object({
   perBoxSource: z.enum(["printed", "assumed", "entered"]),
   boxes: quantity("Boxes").int("Boxes must be a whole number."),
   total: quantity("Total"),
-  /** Boxes are counted from the photo; bags are counted by the receiver. */
-  packing: z.enum(["boxes", "bags"]).default("boxes"),
   /** Boxes a person marked on the photo, when they corrected what was found. */
   marks: z.array(spot).max(500).nullable().default(null),
 });

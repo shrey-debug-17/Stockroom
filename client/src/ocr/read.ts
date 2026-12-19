@@ -1,6 +1,6 @@
 import { hasText, headingFromOcrLines } from "../../../shared/pdfText";
 import type { InvoiceText } from "../../../shared/invoiceParser";
-import { boxesSeen, countCodeMentions, countLabels, type Found, type Spot } from "../../../shared/boxCount";
+import { boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "../../../shared/boxCount";
 import { findLabels, type LabelRect } from "../../../shared/labelFinder";
 import { parseLabel } from "../../../shared/labelParser";
 import { MODE, recognise, type OcrLine } from "./engine";
@@ -92,6 +92,11 @@ export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ tex
   // Each whole-photo pass reads every label once, so the passes are compared rather than added up.
   const code = parseLabel(text).productCode;
   const mentions = Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
+  // On a close-up of one bag or box, the patches found are other things and the code is printed
+  // on more than one sticker, so the codes read are the count.
+  if (!shapesHoldCodes(shapes, codes.spots, image.width, image.height)) {
+    return { text, barcode: codes.barcode, boxesSeen: boxesSeen([], countLabels(codes.spots), 0, quarterTurns) };
+  }
   return { text, barcode: codes.barcode, boxesSeen: boxesSeen(shapes, countLabels(codes.spots), mentions, quarterTurns) };
 }
 

@@ -62,6 +62,20 @@ export function countLabels(spots: Spot[]): number {
 }
 
 /**
+ * Whether the labels found by shape belong to the item whose codes were read. A label holds its
+ * QR code or barcode. When codes were read and none sits inside a found patch, the patches are
+ * something else: cartons in the background of a close-up, or stickers and shine on a bag. Then
+ * only the codes are trusted. Spots are in pixels of a photo `width` by `height`.
+ */
+export function shapesHoldCodes(shapes: LabelRect[], spots: Spot[], width: number, height: number): boolean {
+  if (spots.length === 0 || shapes.length === 0) return true;
+  return spots.some((spot) => {
+    const [x, y] = [spot.x / width, spot.y / height];
+    return shapes.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+  });
+}
+
+/**
  * Lines of OCR text that contain the product code. A label printing it once counts once. One
  * character added, dropped or misread is allowed for longer codes, the commonest OCR slip.
  */

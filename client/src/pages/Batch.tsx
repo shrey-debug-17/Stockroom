@@ -81,7 +81,7 @@ export function BatchPage({ id }: { id: string }) {
       {batch.items.length === 0 && uploading === 0 && (
         <div className="empty">
           <h2>Photograph the first carton label</h2>
-          <p>Fill the frame with the label and keep it flat. You'll check what was read and enter the number of boxes or bags.</p>
+          <p>Fill the frame with the label and keep it flat. You'll check what was read and enter the number of boxes.</p>
         </div>
       )}
       <ul className="items">

@@ -1,6 +1,6 @@
 import { Binary, GridFSBucket, MongoClient, MongoServerError, ObjectId, type Collection, type Db } from "mongodb";
 import type { BoxesSeen } from "../shared/boxCount";
-import type { Packing, PerBoxSource } from "../shared/quantity";
+import type { PerBoxSource } from "../shared/quantity";
 
 export interface TeamDoc {
   _id: ObjectId;
@@ -112,8 +112,6 @@ export interface LabelFields {
   boxes: number;
   total: number;
   unit: string;
-  /** Missing on items from before bags were handled: boxes. */
-  packing?: Packing;
 }
 
 export interface PhotoDoc extends LabelFields {
@@ -162,16 +160,6 @@ export interface SupplierDoc {
   updated: Stamp;
 }
 
-/** A product the team receives in bags, remembered by each code it was received under. */
-export interface ProductDoc {
-  _id: ObjectId;
-  teamId: ObjectId;
-  /** looseCode() of a product code, so OCR look-alikes (0 and O, 8 and B) find the same product. */
-  key: string;
-  packing: "bags";
-  set: Stamp;
-}
-
 export interface Collections {
   teams: Collection<TeamDoc>;
   users: Collection<UserDoc>;
@@ -182,7 +170,6 @@ export interface Collections {
   photos: Collection<PhotoDoc>;
   receipts: Collection<ReceiptDoc>;
   suppliers: Collection<SupplierDoc>;
-  products: Collection<ProductDoc>;
 }
 
 function collectionsOf(db: Db): Collections {
@@ -196,7 +183,6 @@ function collectionsOf(db: Db): Collections {
     photos: db.collection("receivingPhotos"),
     receipts: db.collection("receipts"),
     suppliers: db.collection("suppliers"),
-    products: db.collection("products"),
   };
 }
 
@@ -217,7 +203,6 @@ async function createIndexes(c: Collections): Promise<void> {
     ),
     c.batches.createIndex({ teamId: 1, createdAt: -1 }),
     c.suppliers.createIndex({ teamId: 1, key: 1 }, { unique: true }),
-    c.products.createIndex({ teamId: 1, key: 1 }, { unique: true }),
     // The same email attachment, sent twice by the mailbox script, makes one invoice.
     c.invoices.createIndex({ teamId: 1, "source.mailKey": 1 }, { unique: true, partialFilterExpression: { "source.mailKey": { $exists: true } } }),
     c.teams.createIndex({ "intake.keyHash": 1 }, { unique: true, partialFilterExpression: { "intake.keyHash": { $exists: true } } }),

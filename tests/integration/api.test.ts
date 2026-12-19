@@ -328,47 +328,6 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect((await p.api.receiving.batch.query({ id: batchId })).items[0]!.boxesSeen).toMatchObject({ by: "marked", count: 3 });
   });
 
-  it("doesn't count a product that comes in bags from its photo, and remembers it for the team", async () => {
-    const p = await signUp();
-    const invoice = await confirmedInvoice(p, "BAG-1", [{ productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI", orderedQty: 30 }]);
-    const lineId = invoice.lines[0]!.id;
-    const batchId = await p.api.receiving.createBatch.mutate({ name: "Sensors", invoiceId: invoice.id });
-    const add = async (seed: number) => p.api.receiving.addItem.mutate({ batchId, fileId: (await p.upload(png(seed))).body.id });
-    const items = async () => Object.fromEntries((await p.api.receiving.batch.query({ id: batchId })).items.map((i) => [i.id, i]));
-    const stickers = "Code : E2B 2076A\nName of the product : PROXIMITY SENSOR\nQuantity : 1 Unit\nTYPE E2B-SOBKNO4-WP-C1";
-    const seen = { count: 3, by: "labels" as const, spots: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }], turns: 0 };
-
-    // Nothing is known about the product yet, so the photo's count is suggested as for boxes.
-    const first = await add(21);
-    await p.api.receiving.applyReading.mutate({ photoId: first, text: stickers, barcode: "", boxesSeen: seen });
-    expect((await items())[first]).toMatchObject({ packing: "boxes", boxes: 3 });
-    // The receiver switches it to bags and counts 20.
-    const bags = { productCode: "E2B-SOBKNO4-WP-C1", unitsPerBox: 1, boxes: 20, total: 20, packing: "bags" as const };
-    await p.api.receiving.confirm.mutate({ ...item(first, lineId, bags), acceptDuplicate: false });
-    expect((await items())[first]).toMatchObject({ packing: "bags", boxes: 20, receipt: { total: 20 } });
-
-    // The next bag is read with 0 and 8 right this time. It isn't counted from the photo.
-    const second = await add(22);
-    await p.api.receiving.applyReading.mutate({ photoId: second, text: stickers.replace("SOBKNO4", "S08KN04"), barcode: "", boxesSeen: seen });
-    expect((await items())[second]).toMatchObject({ packing: "bags", boxes: 1, boxesSeen: null });
-    // Marks don't apply to bags.
-    await p.api.receiving.saveItem.mutate({ ...item(second, lineId, { ...bags, boxes: 10, total: 10 }), marks: [{ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }] });
-    expect((await items())[second]).toMatchObject({ boxes: 10, boxesSeen: null });
-
-    // Another team doesn't share it.
-    const other = await signUp();
-    const otherBatch = await other.api.receiving.createBatch.mutate({ name: "Theirs", invoiceId: null });
-    const theirs = await other.api.receiving.addItem.mutate({ batchId: otherBatch, fileId: (await other.upload(png(23))).body.id });
-    await other.api.receiving.applyReading.mutate({ photoId: theirs, text: stickers, barcode: "", boxesSeen: seen });
-    expect((await other.api.receiving.batch.query({ id: otherBatch })).items[0]).toMatchObject({ packing: "boxes", boxes: 3 });
-
-    // Saving it in boxes forgets the bags.
-    await p.api.receiving.saveItem.mutate(item(second, lineId, { ...bags, boxes: 2, total: 2, packing: "boxes" }));
-    const third = await add(24);
-    await p.api.receiving.applyReading.mutate({ photoId: third, text: stickers, barcode: "", boxesSeen: seen });
-    expect((await items())[third]).toMatchObject({ packing: "boxes", boxes: 3 });
-  });
-
   it("flags an identical photo and only counts it again when told to", async () => {
     const p = await signUp();
     const invoice = await confirmedInvoice(p, "R-6");

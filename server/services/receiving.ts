@@ -1,9 +1,9 @@
 import type { LabelRect } from "../../shared/labelFinder";
 import { ObjectId, type WithId } from "mongodb";
 import { parseLabel } from "../../shared/labelParser";
-import { quantityFromLabel, roundQty, UNIT, type Packing } from "../../shared/quantity";
+import { quantityFromLabel, roundQty, UNIT } from "../../shared/quantity";
 import type { BoxesSeen } from "../../shared/boxCount";
-import { allocate, looseCode, productKey } from "../../shared/reconcile";
+import { allocate, groupLines, lineForLabel, productKey } from "../../shared/reconcile";
 import { conflict, invalid, notFound, stamp, stampView, type Actor } from "../common";
 import { isDuplicateKey, type BatchDoc, type Collections, type InvoiceDoc, type LabelFields, type PhotoDoc, type ReceiptDoc } from "../db";
 import { findInvoice, lineViews, receivedByLine } from "./invoices";
@@ -125,7 +125,7 @@ export async function linkBatch(db: Collections, actor: Actor, batchId: ObjectId
   await db.batches.updateOne({ _id: batchId, teamId: actor.teamId }, { $set: { invoiceId } });
 }
 
-const labelFields = (d: LabelFields): LabelFields & { packing: Packing } => ({
+const labelFields = (d: LabelFields): LabelFields => ({
   productCode: d.productCode,
   productName: d.productName,
   manufacturer: d.manufacturer,
@@ -136,7 +136,6 @@ const labelFields = (d: LabelFields): LabelFields & { packing: Packing } => ({
   boxes: d.boxes,
   total: d.total,
   unit: d.unit,
-  packing: d.packing ?? "boxes",
 });
 
 export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
@@ -154,13 +153,15 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
       f._id.toHexString(),
     ),
   );
+  const lines = invoice ? lineViews(invoice, received) : [];
+  const groups = groupLines(lines);
   return {
     id: batch._id.toHexString(),
     name: batch.name,
     sample: batch.sample,
     createdAt: batch.createdAt.toISOString(),
     createdBy: batch.created?.name ?? null,
-    invoice: invoice && { ...invoiceRef(invoice), lines: lineViews(invoice, received) },
+    invoice: invoice && { ...invoiceRef(invoice), lines },
     items: photos.map((p) => {
       const own = receipts.filter((r) => r.photoId.equals(p._id));
       const active = own.find((r) => r.status === "confirmed");
@@ -176,6 +177,8 @@ export async function getBatch(db: Collections, actor: Actor, id: ObjectId) {
         // A confirmed item shows exactly what was confirmed.
         ...labelFields(active ?? p),
         invoiceLineId: (active?.invoiceLineId ?? p.invoiceLineId)?.toHexString() ?? null,
+        /** The invoice product this label belongs to, chosen for the receiver when only one fits. */
+        suggestedLineId: !active && !p.invoiceLineId && groups.length > 0 ? lineForLabel(groups, p.productCode, p.labelText) : null,
         receipt: active ? receiptView(active) : null,
         voided: own.filter((r) => r.status === "voided").map(receiptView),
       };
@@ -261,45 +264,6 @@ export async function addPhoto(db: Collections, actor: Actor, batchId: ObjectId,
   return _id.toHexString();
 }
 
-/* ---------------------------------------------------------------- packing */
-
-/**
- * The keys a product is remembered by: the code on its label, and the code and model number
- * on its invoice line, which are often different (a seller's item code and the maker's model).
- */
-function packingKeys(codes: string[]): string[] {
-  const keys = codes.map(looseCode).filter((k) => k.length >= 4);
-  return [...new Set(keys)];
-}
-
-const lineCodes = (line: { productCode: string; description: string } | null) =>
-  line ? [line.productCode, line.description.split(/\s+/)[0] ?? ""] : [];
-
-async function isBagged(db: Collections, teamId: ObjectId, codes: string[]): Promise<boolean> {
-  const keys = packingKeys(codes);
-  return keys.length > 0 && (await db.products.countDocuments({ teamId, key: { $in: keys } }, { limit: 1 })) > 0;
-}
-
-/** Saving an item in bags remembers the product as bagged; saving it in boxes forgets that. */
-async function rememberPacking(db: Collections, actor: Actor, packing: Packing, codes: string[]): Promise<void> {
-  const keys = packingKeys(codes);
-  if (keys.length === 0) return;
-  if (packing === "boxes") {
-    await db.products.deleteMany({ teamId: actor.teamId, key: { $in: keys } });
-    return;
-  }
-  const set = stamp(actor);
-  await db.products.bulkWrite(
-    keys.map((key) => ({
-      updateOne: {
-        filter: { teamId: actor.teamId, key },
-        update: { $set: { packing: "bags" as const, set }, $setOnInsert: { _id: new ObjectId(), teamId: actor.teamId, key } },
-        upsert: true,
-      },
-    })),
-  );
-}
-
 /** Stores an OCR and barcode reading. It never overwrites something a person edited. */
 export async function applyLabelReading(
   db: Collections,
@@ -311,9 +275,6 @@ export async function applyLabelReading(
 ): Promise<void> {
   const photo = await findPhoto(db, actor, id);
   const found = parseLabel(text);
-  // A product the team receives in bags isn't counted from the photo: what was found there is
-  // other stickers on the bag and cartons in the background.
-  const bags = await isBagged(db, actor.teamId, [found.productCode]);
   await db.photos.updateOne(
     { _id: photo._id, teamId: actor.teamId, state: { $in: ["unread", "read"] } },
     {
@@ -323,10 +284,9 @@ export async function applyLabelReading(
         manufacturer: found.manufacturer,
         batchCode: found.batchCode,
         barcode,
-        ...quantityFromLabel(found.printed, bags ? 1 : (seen?.count ?? photo.boxes)),
+        ...quantityFromLabel(found.printed, seen?.count ?? photo.boxes),
         unit: UNIT,
-        packing: bags ? "bags" : "boxes",
-        boxesSeen: bags ? null : seen,
+        boxesSeen: seen,
         labelText: text.slice(0, 5000),
         state: "read",
       },
@@ -334,8 +294,7 @@ export async function applyLabelReading(
   );
 }
 
-export interface ItemInput extends Omit<LabelFields, "unit" | "packing"> {
-  packing: Packing;
+export interface ItemInput extends Omit<LabelFields, "unit"> {
   photoId: ObjectId;
   invoiceLineId: ObjectId | null;
   marks?: LabelRect[] | null;
@@ -343,7 +302,7 @@ export interface ItemInput extends Omit<LabelFields, "unit" | "packing"> {
 
 /** A person's marks replace what was found, drawn on the photo as it was taken. */
 const marked = (input: ItemInput, photo: PhotoDoc) => {
-  if (!input.marks || input.packing === "bags") return {};
+  if (!input.marks) return {};
   return {
     boxesSeen: { count: input.marks.length, by: "marked" as const, spots: input.marks.map(({ x, y, w, h }) => ({ x, y, w, h })), turns: 0 },
     // The first correction keeps what the app had found, so the app and a trained model can be compared.
@@ -354,7 +313,6 @@ const marked = (input: ItemInput, photo: PhotoDoc) => {
 function cleanFields(input: ItemInput): LabelFields {
   return {
     ...labelFields({ ...input, unit: UNIT }),
-    packing: input.packing,
     unitsPerBox: roundQty(input.unitsPerBox),
     total: roundQty(input.total),
   };
@@ -364,12 +322,11 @@ function cleanFields(input: ItemInput): LabelFields {
 export async function saveItem(db: Collections, actor: Actor, input: ItemInput): Promise<void> {
   const photo = await findPhoto(db, actor, input.photoId);
   if (await activeReceipt(db, actor, photo._id)) throw conflict("This item is already confirmed. Undo the receipt before changing it.");
-  const found = input.invoiceLineId ? await findLine(db, actor, photo, input.invoiceLineId) : null;
+  if (input.invoiceLineId) await findLine(db, actor, photo, input.invoiceLineId);
   await db.photos.updateOne(
     { _id: photo._id, teamId: actor.teamId },
     { $set: { ...cleanFields(input), ...marked(input, photo), invoiceLineId: input.invoiceLineId, state: "edited" } },
   );
-  await rememberPacking(db, actor, input.packing, [input.productCode, ...lineCodes(found?.line ?? null)]);
 }
 
 async function findLine(db: Collections, actor: Actor, photo: PhotoDoc, lineId: ObjectId) {
@@ -442,7 +399,6 @@ export async function confirmReceipt(db: Collections, actor: Actor, input: ItemI
     return { alreadyConfirmed: true, receipt: receiptView(winner) };
   }
   await db.photos.updateOne({ _id: photo._id, teamId: actor.teamId }, { $set: { ...fields, ...marked(input, photo), invoiceLineId: line._id, state: "edited" } });
-  await rememberPacking(db, actor, input.packing, [input.productCode, ...lineCodes(line)]);
   return { alreadyConfirmed: false, receipt: receiptView(receipt) };
 }
 
