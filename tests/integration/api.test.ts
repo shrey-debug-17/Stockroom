@@ -189,6 +189,25 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await p.api.stock.check.query()).toMatchObject({ ok: true, problems: [], receipts: 1 });
   });
 
+  it("merges a misread code into the invoice's product, and rebuilds stock to the same result", async () => {
+    const p = await signUp();
+    const invoice = await confirmedInvoice(p, "MERGE-1", [{ productCode: "B2PB-B1D", description: "B2PB-B1D PUSH BUTTON", orderedQty: 20 }]);
+    const batchId = await p.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
+    for (const [code, name, total] of [["B2PB-B1D", "PUSH BUTTON", 10], ["B2PB-B1DD", "NOT FOR RETAIL SALE", 6]] as const) {
+      const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
+      await p.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id, { productCode: code, productName: name, boxes: total, total }), acceptDuplicate: false });
+    }
+    const before = await p.api.stock.list.query();
+    expect(before.products.map((x) => [x.code, x.name, x.onHand])).toEqual([["B2PB-B1D", "PUSH BUTTON", 16]]);
+
+    const { rebuildStock } = await import("../../server/services/upgrade");
+    const { teamId } = (await raw.collection("receipts").findOne({ batchId: new ObjectId(batchId) }))!;
+    await rebuildStock(await database.ready(), teamId);
+    expect((await p.api.stock.list.query()).products.map((x) => [x.code, x.name, x.onHand])).toEqual([["B2PB-B1D", "PUSH BUTTON", 16]]);
+    expect(await p.api.stock.check.query()).toMatchObject({ ok: true });
+    expect((await raw.collection("teams").findOne({ _id: teamId }))!.stockVersion).toBe(2);
+  });
+
   it("refuses to undo a receipt whose units are no longer free, and changes nothing", async () => {
     const p = await signUp();
     const invoice = await confirmedInvoice(p, "STK-3");
@@ -237,92 +256,6 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await raw.collection("products").updateOne({ teamId }, { $inc: { onHand: 1 } });
     expect((await owner.api.stock.check.query()).problems).toEqual(["B2PB-B1D shows 21 units, but its history adds up to 20."]);
     await raw.collection("products").updateOne({ teamId }, { $inc: { onHand: -1 } });
-  });
-
-  it("keeps the 3D rack layout as an Excel file the owner downloads, edits and uploads", async () => {
-    const owner = await signUp();
-    const invoice = await confirmedInvoice(owner, "LAY-1", [
-      { productCode: "B2PB-B1D", description: "", orderedQty: 20 },
-      { productCode: "TCN4S-24R", description: "", orderedQty: 20 },
-    ]);
-    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Layout", invoiceId: invoice.id });
-    for (const [line, code] of [[invoice.lines[0]!, "B2PB-B1D"], [invoice.lines[1]!, "TCN4S-24R"]] as const) {
-      const photoId = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
-      await owner.api.receiving.confirm.mutate({ ...item(photoId, line.id, { productCode: code }), acceptDuplicate: false });
-    }
-    // The app places every product by itself.
-    expect(await owner.api.stock.layout.query()).toMatchObject({ size: { aisles: 3, racksPerAisle: 4, shelvesPerRack: 5, binsPerShelf: 4 }, bins: 240, used: 2, uploaded: null });
-
-    const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
-    expect((await member.request(`${base}/api/warehouse/layout.xlsx`)).status).toBe(403);
-    await expect(member.api.stock.layout.query()).rejects.toThrow(/Only the team owner/);
-
-    const download = async () => {
-      const response = await owner.request(`${base}/api/warehouse/layout.xlsx`);
-      expect(response.status).toBe(200);
-      const book = new ExcelJS.Workbook();
-      await book.xlsx.load(await response.arrayBuffer());
-      return book;
-    };
-    const send = async (book: ExcelJS.Workbook) => {
-      const response = await owner.request(`${base}/api/warehouse/layout.xlsx`, { method: "POST", body: Buffer.from(await book.xlsx.writeBuffer()) as BodyInit, headers: { "x-file-name": "layout.xlsx" } });
-      return { status: response.status, body: (await response.json()) as Record<string, unknown> & { message?: string } };
-    };
-    const rowsOf = (book: ExcelJS.Workbook) => {
-      const sheet = book.getWorksheet("Products")!;
-      const rows: Record<string, unknown>[] = [];
-      sheet.eachRow((row, n) => n > 1 && rows.push({ n, code: row.getCell(1).value, rack: row.getCell(5).value, shelf: row.getCell(6).value, bin: row.getCell(7).value }));
-      return rows;
-    };
-
-    let book = await download();
-    expect(rowsOf(book)).toEqual([
-      { n: 2, code: "B2PB-B1D", rack: "A01", shelf: 1, bin: 1 },
-      { n: 3, code: "TCN4S-24R", rack: "A01", shelf: 1, bin: 2 },
-    ]);
-
-    // Two aisles, and one product moved; the other left for Stockroom to place.
-    book.getWorksheet("Layout")!.getCell("B2").value = 2;
-    const products = book.getWorksheet("Products")!;
-    products.getRow(3).getCell(5).value = "B02";
-    products.getRow(3).getCell(6).value = 3;
-    products.getRow(3).getCell(7).value = 4;
-    products.getRow(2).getCell(5).value = null;
-    products.getRow(2).getCell(6).value = null;
-    products.getRow(2).getCell(7).value = null;
-    expect(await send(book)).toMatchObject({ status: 200, body: { placedByYou: 1, placedByApp: 1, grown: false } });
-    expect(await owner.api.stock.layout.query()).toMatchObject({ size: { aisles: 2 }, bins: 160, used: 2, uploaded: { fileName: "layout.xlsx" } });
-    book = await download();
-    // The product left empty goes next to its supplier's other product.
-    expect(rowsOf(book).map((r) => [r.code, r.rack, r.shelf, r.bin])).toEqual([
-      ["TCN4S-24R", "B02", 3, 4],
-      ["B2PB-B1D", "B02", 4, 1],
-    ]);
-
-    // Anything that doesn't fit changes nothing and is listed by row.
-    const again = book.getWorksheet("Products")!;
-    again.getRow(2).getCell(5).value = "B02";
-    again.getRow(2).getCell(6).value = 3;
-    again.getRow(2).getCell(7).value = 4;
-    again.getRow(3).getCell(5).value = "B02";
-    again.getRow(3).getCell(6).value = 3;
-    again.getRow(3).getCell(7).value = 4;
-    again.getRow(4).getCell(1).value = "NOT-A-PRODUCT";
-    again.getRow(5).getCell(1).value = "TCN4S-24R";
-    again.getRow(5).getCell(5).value = "Z09";
-    again.getRow(5).getCell(6).value = 1;
-    again.getRow(5).getCell(7).value = 1;
-    const refused = await send(book);
-    expect(refused.status).toBe(400);
-    expect(refused.body.message).toMatch(/^Nothing was changed/);
-    expect(refused.body.message).toContain("Rows 2 and 3 both use bin B02-3-4.");
-    expect(refused.body.message).toContain("Row 4: no product with code NOT-A-PRODUCT is in stock.");
-    expect(refused.body.message).toContain("Row 5 (TCN4S-24R): rack Z09 isn't in the layout, which has racks A01 to B04.");
-    expect((await owner.api.stock.layout.query()).size.aisles).toBe(2);
-
-    const notExcel = await owner.request(`${base}/api/warehouse/layout.xlsx`, { method: "POST", body: png(3) as BodyInit });
-    expect(notExcel.status).toBe(400);
-    expect(((await notExcel.json()) as { message: string }).message).toMatch(/couldn't be read as an Excel workbook/);
   });
 
   it("takes challan register rows out of stock once, and follows changes to the register", async () => {
@@ -389,6 +322,21 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     ws.mergeCells("C2:C3");
     expect(await upload(owner, Buffer.from(await book.xlsx.writeBuffer()), "register.xlsx")).toMatchObject({ status: 200, body: { added: 1 } });
     expect(await onHand()).toBe(8);
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    // Out for trial: still counted, shown as on trial, until the register says it was billed.
+    const trial = [...register, `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,FOR TRAIL (WILL GET BACK),ASHA`];
+    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { added: 1 } });
+    expect(await onHand()).toBe(8);
+    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 8, onTrial: 2 });
+    const onTrial = await owner.api.stock.product.query({ key });
+    expect(onTrial.trials).toMatchObject([{ number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
+    const ch3 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-3")!;
+    expect(ch3).toMatchObject({ statusKind: "trial", onTrial: 2, out: 0 });
+    trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
+    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
+    expect(await onHand()).toBe(6);
+    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 6, onTrial: 0 });
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
     const old = await upload(owner, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), "register.xls");

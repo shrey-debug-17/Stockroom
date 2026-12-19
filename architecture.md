@@ -41,7 +41,6 @@ It was built new from the project brief, because the earlier repository wasn't a
 | `stock` | Units of a product in one place (no place yet until bins exist) | unique team + product + place |
 | `challans` | Delivery challans from finance's Excel register, each line with what it did to stock | unique team + challan number and date |
 | `challanImports` | Each upload of the register, with the file as sent | team + time |
-| `warehouses` | The rack layout for the 3D view: its size and which product is drawn in which bin, plus the last Excel file the owner uploaded | unique team |
 
 Quantities are numbers with a `unit` field that is always `units`. Lines saved by the first version can hold
 another unit: they can't be received against until someone reopens the invoice and enters the quantity in units. Invoice dates are `YYYY-MM-DD` text, since they are
@@ -70,16 +69,12 @@ member, .xlsx or CSV) adds each challan once, matched by number and date, and ta
 of stock. Uploading it again applies only what changed: each line's stock entries are brought to
 what the sheet now says, so a corrected quantity moves only the difference. A line takes units out
 only if the product was received through Stockroom on or before the challan's date, because goods
-sent earlier came from stock Stockroom never counted. A quantity written once for two different
+sent earlier came from stock Stockroom never counted. A challan whose status says the goods went
+for trial or will come back ("for trial", "will get back", on loan; not "returnable", which means returnable if faulty) takes nothing out:
+those units stay counted and show as on trial, until the register shows the challan billed. A quantity written once for two different
 models, with no lot counts to split it, is left unclear and takes nothing out until the sheet is
 fixed. Merged cells in the .xlsx count once. Stock can go below zero, which is shown as a likely
 missing receipt rather than hidden.
-
-**The rack layout only draws the warehouse.** Aisles, racks, shelves and bins exist for the 3D view.
-The app gives every product a bin by itself, keeping a supplier's products together, and a product
-keeps its bin. The owner edits the layout as an Excel file (download, change, upload on the Team
-page). An upload is saved only if every row fits, otherwise nothing changes and the rows to fix are
-listed. The team doesn't see the layout, and stock never depends on it.
 
 **Confirming is idempotent in the database.** A unique index allows one active receipt per photo, so
 double taps, retries and two people confirming at once still produce one receipt.

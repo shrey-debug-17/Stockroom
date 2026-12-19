@@ -1,6 +1,5 @@
 import { Binary, GridFSBucket, MongoClient, MongoServerError, ObjectId, type ClientSession, type Collection, type Db } from "mongodb";
 import type { BoxesSeen } from "../shared/boxCount";
-import type { LayoutSize, Placement } from "../shared/layout";
 import type { PerBoxSource } from "../shared/quantity";
 
 export interface TeamDoc {
@@ -8,6 +7,8 @@ export interface TeamDoc {
   name: string;
   inviteCode: string;
   createdAt: Date;
+  /** Which version of the stock rules this team's stock was built with (services/upgrade.ts). */
+  stockVersion?: number;
   /** The key a mailbox script uses to send invoices in. Only its hash is kept. */
   intake?: {
     keyHash: string;
@@ -242,8 +243,9 @@ export const isReceiptSource = (s: ReceiptSource | ChallanSource): s is ReceiptS
 
 /**
  * One product line on a challan. `stock` says what it did to stock: "out" took its units out;
- * the others didn't, because the product was never received through Stockroom, it went out
- * before Stockroom recorded the product, or the sheet doesn't give its quantity clearly.
+ * "on-trial" left them counted, because the goods went out for trial and will come back; the
+ * others didn't, because the product was never received through Stockroom, it went out before
+ * Stockroom recorded the product, or the sheet doesn't give its quantity clearly.
  */
 export interface ChallanLineDoc {
   key: string;
@@ -253,7 +255,7 @@ export interface ChallanLineDoc {
   rows: number[];
   note: string;
   productKey: string | null;
-  stock: "out" | "not-received" | "before-stock" | "unclear";
+  stock: "out" | "on-trial" | "not-received" | "before-stock" | "unclear";
 }
 
 /** A delivery challan, from the register finance keeps in Excel. Goods have left when it is recorded. */
@@ -267,7 +269,7 @@ export interface ChallanDoc {
   identity: string;
   company: string;
   status: string;
-  statusKind: "billed" | "returned" | "used" | "other" | "none";
+  statusKind: "billed" | "trial" | "returned" | "used" | "other" | "none";
   salesPerson: string;
   lines: ChallanLineDoc[];
   importId: ObjectId;
@@ -288,23 +290,6 @@ export interface ChallanImportDoc {
   workbook: Binary;
 }
 
-/**
- * The rack layout for the 3D view, one per team: its size and which product is drawn in which
- * bin. The owner edits it as an Excel file. It places products in the picture only.
- */
-export interface WarehouseDoc {
-  _id: ObjectId;
-  teamId: ObjectId;
-  size: LayoutSize;
-  placements: Placement[];
-  version: number;
-  /** Who last uploaded a layout, or null while the app has set it alone. */
-  uploaded: (Stamp & { fileName: string }) | null;
-  /** The last workbook the owner uploaded, kept as it was sent. */
-  workbook: Binary | null;
-  updatedAt: Date;
-}
-
 export interface Collections {
   teams: Collection<TeamDoc>;
   users: Collection<UserDoc>;
@@ -318,7 +303,6 @@ export interface Collections {
   products: Collection<ProductDoc>;
   stock: Collection<StockDoc>;
   stockMoves: Collection<StockMoveDoc>;
-  warehouses: Collection<WarehouseDoc>;
   challans: Collection<ChallanDoc>;
   challanImports: Collection<ChallanImportDoc>;
   /**
@@ -347,7 +331,6 @@ function collectionsOf(client: MongoClient, db: Db): Collections {
     products: db.collection("products"),
     stock: db.collection("stock"),
     stockMoves: db.collection("stockMoves"),
-    warehouses: db.collection("warehouses"),
     challans: db.collection("challans"),
     challanImports: db.collection("challanImports"),
   };
@@ -393,7 +376,6 @@ async function createIndexes(c: Collections): Promise<void> {
     // The guarantee behind "stock never counts the same event twice".
     c.stockMoves.createIndex({ teamId: 1, sourceKey: 1 }, { unique: true, name: "one_entry_per_event" }),
     c.stockMoves.createIndex({ teamId: 1, productKey: 1, "at.at": -1 }),
-    c.warehouses.createIndex({ teamId: 1 }, { unique: true }),
     // Uploading the register again updates each challan instead of adding it twice.
     c.challans.createIndex({ teamId: 1, identity: 1 }, { unique: true }),
     c.challans.createIndex({ teamId: 1, date: -1 }),

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { ObjectId, type ClientSession } from "mongodb";
 import { roundQty } from "../../shared/quantity";
-import { codesOf, stockKey } from "../../shared/reconcile";
+import { codesOf, stockIdentity, stockKey } from "../../shared/reconcile";
 import { supplierKey } from "../../shared/supplier";
 import { conflict, notFound, stampView, type Actor } from "../common";
 import { isReceiptSource, type Collections, type InvoiceDoc, type ReceiptDoc, type Stamp, type StockMoveDoc } from "../db";
@@ -22,8 +22,7 @@ type Invoice = Pick<InvoiceDoc, "_id" | "supplier" | "lines">;
 
 function productOf(receipt: ReceiptDoc, invoice: Invoice) {
   const line = invoice.lines.find((l) => l._id.equals(receipt.invoiceLineId));
-  const code = receipt.productCode || line?.productCode || "";
-  const name = receipt.productName || line?.description || "";
+  const { code, name } = stockIdentity({ code: receipt.productCode, name: receipt.productName }, line ?? null);
   return {
     key: stockKey(code, name) || receivedKey(receipt),
     code,
@@ -177,14 +176,30 @@ export async function addEarlierReceipts(db: Collections, teamId?: ObjectId): Pr
 
 /* ------------------------------------------------------------------ views */
 
+/** Units out for trial, by product: counted in stock, but at a customer for now. */
+async function onTrialByProduct(db: Collections, teamId: ObjectId, productKey?: string) {
+  const rows = await db.challans
+    .aggregate<{ _id: string; qty: number }>([
+      { $match: { teamId, "lines.stock": "on-trial" } },
+      { $unwind: "$lines" },
+      { $match: { "lines.stock": "on-trial", ...(productKey ? { "lines.productKey": productKey } : {}) } },
+      { $group: { _id: "$lines.productKey", qty: { $sum: "$lines.qty" } } },
+    ])
+    .toArray();
+  return new Map(rows.map((r) => [r._id, roundQty(r.qty)]));
+}
+
+/** Logo addresses for supplier names, by supplier key; suppliers without a logo are left out. */
+export async function logosFor(db: Collections, teamId: ObjectId, names: string[]): Promise<Map<string, string>> {
+  const keys = [...new Set(names.filter(Boolean).map(supplierKey))];
+  if (keys.length === 0) return new Map();
+  const found = await db.suppliers.find({ teamId, key: { $in: keys }, logo: { $ne: null } }, { projection: { key: 1, "logo.at": 1 } }).toArray();
+  return new Map(found.map((s) => [s.key, `/api/suppliers/${encodeURIComponent(s.key)}/logo?v=${s.logo!.at.getTime()}`]));
+}
+
 export async function listStock(db: Collections, actor: Actor) {
-  const products = await db.products.find({ teamId: actor.teamId }).toArray();
-  const keys = [...new Set(products.map((p) => supplierKey(p.supplier)))];
-  const logos = new Map(
-    (await db.suppliers.find({ teamId: actor.teamId, key: { $in: keys }, logo: { $ne: null } }, { projection: { key: 1, "logo.at": 1 } }).toArray()).map(
-      (s) => [s.key, `/api/suppliers/${encodeURIComponent(s.key)}/logo?v=${s.logo!.at.getTime()}`],
-    ),
-  );
+  const [products, trial] = await Promise.all([db.products.find({ teamId: actor.teamId }).toArray(), onTrialByProduct(db, actor.teamId)]);
+  const logos = await logosFor(db, actor.teamId, products.map((p) => p.supplier));
   const rows = products.map((p) => {
     const key = supplierKey(p.supplier);
     return {
@@ -194,6 +209,7 @@ export async function listStock(db: Collections, actor: Actor) {
       onHand: roundQty(p.onHand),
       reserved: roundQty(p.reserved),
       available: roundQty(p.onHand - p.reserved),
+      onTrial: trial.get(p.key) ?? 0,
       supplier: p.supplier,
       supplierKey: key,
       otherSuppliers: Math.max(0, p.supplierKeys.length - 1),
@@ -202,16 +218,19 @@ export async function listStock(db: Collections, actor: Actor) {
       lastReceivedAt: p.lastReceivedAt.toISOString(),
     };
   });
-  // Below zero first (something to look into), then in stock by code; products with none left go last.
+  // Below zero first (something to look into), then by supplier and code; none left go last.
   const rank = (n: number) => (n < 0 ? 0 : n > 0 ? 1 : 2);
-  rows.sort((a, b) => rank(a.onHand) - rank(b.onHand) || (a.code || a.name).localeCompare(b.code || b.name));
+  rows.sort((a, b) => rank(a.onHand) - rank(b.onHand) || a.supplier.localeCompare(b.supplier) || (a.code || a.name).localeCompare(b.code || b.name));
   return { products: rows, units: roundQty(rows.reduce((t, r) => t + r.onHand, 0)) };
 }
 
 export async function productStock(db: Collections, actor: Actor, key: string) {
   const product = await db.products.findOne({ teamId: actor.teamId, key });
   if (!product) throw notFound("This product isn't in stock. It may have been received under another code.");
-  const moves = await db.stockMoves.find({ teamId: actor.teamId, productKey: key }).sort({ "at.at": -1, _id: -1 }).limit(300).toArray();
+  const [moves, trials] = await Promise.all([
+    db.stockMoves.find({ teamId: actor.teamId, productKey: key }).sort({ "at.at": -1, _id: -1 }).limit(300).toArray(),
+    db.challans.find({ teamId: actor.teamId, lines: { $elemMatch: { productKey: key, stock: "on-trial" } } }).sort({ date: -1 }).limit(100).toArray(),
+  ]);
   const ids = (pick: (m: StockMoveDoc) => ObjectId | undefined) => [...new Set(moves.map(pick).filter(Boolean).map((id) => id!.toHexString()))].map((id) => new ObjectId(id));
   const receipt = (m: StockMoveDoc) => (isReceiptSource(m.source) ? m.source : null);
   const challan = (m: StockMoveDoc) => (isReceiptSource(m.source) ? null : m.source);
@@ -233,8 +252,19 @@ export async function productStock(db: Collections, actor: Actor, key: string) {
     available: roundQty(product.onHand - product.reserved),
     unitsPerBox: product.unitsPerBox,
     supplier: product.supplier,
+    supplierKey: supplierKey(product.supplier),
+    logo: (await logosFor(db, actor.teamId, [product.supplier])).get(supplierKey(product.supplier)) ?? null,
     suppliers: product.supplierKeys.length,
     firstReceivedAt: product.firstReceivedAt.toISOString(),
+    /** Out for trial: counted in stock above, but at these customers for now. */
+    trials: trials.map((c) => ({
+      id: c._id.toHexString(),
+      number: c.number,
+      date: c.date,
+      company: c.company,
+      status: c.status,
+      qty: roundQty(c.lines.filter((l) => l.productKey === key && l.stock === "on-trial").reduce((t, l) => t + (l.qty ?? 0), 0)),
+    })),
     moves: moves.map((m) => {
       const r = receipt(m);
       const c = challan(m);

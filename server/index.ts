@@ -6,6 +6,7 @@ import { loadEnv } from "./env";
 import { scheduleCleanup } from "./services/cleanup";
 import { localFileStore, mongoFileStore } from "./services/files";
 import { addEarlierReceipts } from "./services/stock";
+import { upgradeStock } from "./services/upgrade";
 
 async function main() {
   const env = loadEnv();
@@ -38,11 +39,16 @@ async function main() {
     (db) => {
       console.log(`Connected to MongoDB, database "${env.mongoDb}"`);
       scheduleCleanup(() => database.ready(), files);
-      // Receipts confirmed before stock was kept, or while it couldn't be updated, are added once.
-      addEarlierReceipts(db).then(
-        ({ added, removed }) => (added || removed) && console.log(`Stock: added ${added} earlier receipts, took out ${removed} undone ones.`),
-        (error: Error) => console.error(`Stock couldn't be brought up to date with receipts: ${error.message}`),
-      );
+      // Stock built with older rules is rebuilt once; then receipts not yet in stock are added.
+      upgradeStock(db)
+        .then((rebuilt) => {
+          for (const r of rebuilt) console.log(`Stock rebuilt from ${r}.`);
+          return addEarlierReceipts(db);
+        })
+        .then(
+          ({ added, removed }) => (added || removed) && console.log(`Stock: added ${added} earlier receipts, took out ${removed} undone ones.`),
+          (error: Error) => console.error(`Stock couldn't be brought up to date: ${error.message}`),
+        );
     },
     () => console.error("Can't reach MongoDB yet. Check MONGODB_URI and, on Atlas, that your IP address is allowed."),
   );

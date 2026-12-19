@@ -3,7 +3,9 @@ import { Binary, ObjectId, type AnyBulkWriteOperation, type ClientSession } from
 import { parseCsv, parseRegister, type Cell, type ParsedChallan } from "../../shared/challanSheet";
 import { roundQty } from "../../shared/quantity";
 import { invalid, notFound, stamp, stampView, type Actor } from "../common";
+import { supplierKey } from "../../shared/supplier";
 import type { ChallanDoc, ChallanLineDoc, Collections, ProductDoc, Stamp } from "../db";
+import { logosFor } from "./stock";
 
 /**
  * Delivery challans, from the register finance keeps in Excel. The goods have already left with
@@ -12,7 +14,8 @@ import type { ChallanDoc, ChallanLineDoc, Collections, ProductDoc, Stamp } from 
  * number and date and only what changed is applied, so nothing is taken out twice.
  *
  * A line only takes units out of stock when the product was received through Stockroom on or
- * before the challan's date. Goods sent before Stockroom recorded them came from stock it never
+ * before the challan's date, and the challan isn't for trial: goods out for trial ("for trial",
+ * "will get back") come back, so they stay counted until finance changes the status. Goods sent before Stockroom recorded them came from stock it never
  * counted, so taking them out would make the count wrong.
  */
 
@@ -92,6 +95,8 @@ function effectOf(challan: ParsedChallan, line: ParsedChallan["lines"][number], 
   if (!product) return { productKey: null, stock: "not-received" };
   if (line.qty === null) return { productKey: product.key, stock: "unclear" };
   if (challan.date < indianDay(product.firstReceivedAt)) return { productKey: product.key, stock: "before-stock" };
+  // Out for trial: still ours, still counted, until the register says it was billed.
+  if (challan.statusKind === "trial") return { productKey: product.key, stock: "on-trial" };
   return { productKey: product.key, stock: "out" };
 }
 
@@ -116,7 +121,7 @@ const same = (a: ChallanDoc, header: ReturnType<typeof headerOf>, lines: Challan
  * Saves one challan and moves stock by the difference between what its lines should have taken
  * out and what the ledger says they took. Runs inside a transaction.
  */
-async function applyChallan(db: Collections, session: ClientSession, actor: Actor, at: Stamp, parsed: ParsedChallan, importId: ObjectId) {
+export async function applyChallan(db: Collections, session: ClientSession, actor: Actor, at: Stamp, parsed: ParsedChallan, importId: ObjectId) {
   const teamId = actor.teamId;
   const identity = identityOf(parsed);
   const existing = await db.challans.findOne({ teamId, identity }, { session });
@@ -259,6 +264,7 @@ export async function listChallans(db: Collections, actor: Actor) {
       lines: c.lines.length,
       units: unitsOf(c.lines),
       out: unitsOf(c.lines, "out"),
+      onTrial: unitsOf(c.lines, "on-trial"),
       unclear: c.lines.filter((l) => l.stock === "unclear").length,
       models: c.lines.map((l) => l.model).join(" "),
     })),
@@ -269,6 +275,10 @@ export async function listChallans(db: Collections, actor: Actor) {
 export async function getChallan(db: Collections, actor: Actor, id: ObjectId) {
   const c = await db.challans.findOne({ _id: id, teamId: actor.teamId });
   if (!c) throw notFound("This challan isn't in Stockroom.");
+  // Each product's supplier, for lines that are products in stock.
+  const keys = c.lines.flatMap((l) => (l.productKey ? [l.productKey] : []));
+  const products = new Map((await db.products.find({ teamId: actor.teamId, key: { $in: keys } }, { projection: { key: 1, supplier: 1, name: 1 } }).toArray()).map((p) => [p.key, p]));
+  const logos = await logosFor(db, actor.teamId, [...products.values()].map((p) => p.supplier));
   return {
     id: c._id.toHexString(),
     number: c.number,
@@ -278,6 +288,23 @@ export async function getChallan(db: Collections, actor: Actor, id: ObjectId) {
     statusKind: c.statusKind,
     salesPerson: c.salesPerson,
     updated: stampView(c.updated),
-    lines: c.lines.map((l) => ({ key: l.key, model: l.model, qty: l.qty, serials: l.serials, rows: l.rows, note: l.note, productKey: l.productKey, stock: l.stock })),
+    lines: c.lines.map((l) => {
+      const product = l.productKey ? products.get(l.productKey) : undefined;
+      const key = product ? supplierKey(product.supplier) : "";
+      return {
+        key: l.key,
+        model: l.model,
+        qty: l.qty,
+        serials: l.serials,
+        rows: l.rows,
+        note: l.note,
+        productKey: l.productKey,
+        stock: l.stock,
+        name: product?.name ?? "",
+        supplier: product?.supplier ?? "",
+        supplierKey: key,
+        logo: logos.get(key) ?? null,
+      };
+    }),
   };
 }

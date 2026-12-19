@@ -227,9 +227,43 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .stock-check { margin-bottom: 0.75rem; }
 .stock-total { margin-bottom: 0.75rem; font-size: 1.0625rem; }
 .problems { margin-top: 0.3rem; padding-left: 1.2rem; list-style: disc; }
-.stock-row { grid-template-columns: auto minmax(0, 1fr) auto; }
-.stock-row .plate { width: 2.75rem; height: 2.75rem; padding: 0.3rem; }
-.stock-row.is-empty { opacity: 0.6; }
+/* Lists laid out as aligned columns on wide screens, and as cards on phones. */
+.table-list { background: var(--plate); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.table-list li + li { border-top: 1px solid var(--line); }
+.list-head { display: none; }
+.list-line { position: relative; display: grid; gap: 0.35rem 1rem; align-items: center; padding: 0.85rem 1rem; color: inherit; text-decoration: none; transition: background 0.15s; }
+.list-line::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--signal); transform: scaleY(0); transition: transform 0.2s var(--ease); }
+.list-line:hover { background: var(--signal-wash); }
+.list-line:hover::before { transform: scaleY(1); }
+.list-line:focus-visible { outline-offset: -3px; }
+.list-line > span { min-width: 0; }
+.list-line strong { font-size: 1.0625rem; }
+.supplier-cell { display: flex; align-items: center; gap: 0.6rem; min-width: 0; color: var(--ink-soft); font-weight: 600; }
+.supplier-cell .plate { width: 2.25rem; height: 2.25rem; padding: 0.2rem; border-radius: 6px; }
+.supplier-cell .plate-initials { font-size: 0.875rem; letter-spacing: 0; }
+.supplier-cell > span:last-child { overflow-wrap: anywhere; }
+.product-cell, .challan-no, .challan-to, .challan-what { display: grid; }
+.product-cell > span, .challan-no > span, .challan-to > span, .challan-what > span { color: var(--ink-soft); }
+.stock-cols { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "supplier qty" "product qty"; }
+.stock-cols .supplier-cell { grid-area: supplier; }
+.stock-cols .product-cell { grid-area: product; }
+.stock-cols .stock-qty { grid-area: qty; }
+.list-line.is-empty { opacity: 0.6; }
+.list-line.is-short .stock-qty strong { color: var(--stop); }
+.challan-cols { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "no status" "to to" "what what"; }
+.challan-no { grid-area: no; }
+.challan-to { grid-area: to; }
+.challan-what { grid-area: what; }
+.challan-status { grid-area: status; justify-self: end; }
+.status-note { display: block; max-width: 14rem; color: var(--ink-soft); font-size: 0.9375rem; text-align: right; }
+.challan-line .supplier-cell { margin-bottom: 0.25rem; }
+.stock-facts .supplier-cell { color: var(--ink); }
+@media (min-width: 48rem) {
+  .list-head { display: grid; gap: 1rem; padding: 0.55rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 0.875rem; font-weight: 700; }
+  .list-head .end { text-align: right; }
+  .stock-cols { grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr) 7rem; grid-template-areas: "supplier product qty"; }
+  .challan-cols { grid-template-columns: 8.5rem minmax(0, 1.3fr) minmax(0, 1fr) 10rem; grid-template-areas: "no to what status"; }
+}
 .stock-qty { display: grid; justify-items: end; line-height: 1.15; }
 .stock-qty strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
 .stock-qty span { color: var(--ink-soft); font-size: 0.875rem; }
@@ -252,6 +286,7 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .tabs a[aria-current] { background: var(--plate); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .stock-row.is-short .stock-qty strong, .stock-facts .is-short dd { color: var(--stop); }
 .short-note { color: var(--stop) !important; font-weight: 600; }
+.trial-note { color: var(--amber-ink) !important; font-weight: 600; }
 .register { margin-top: 0; margin-bottom: 1.25rem; }
 .register > p { max-width: 60ch; margin-bottom: 0.6rem; }
 .register details summary { cursor: pointer; font-weight: 650; min-height: 2.75rem; display: flex; align-items: center; }

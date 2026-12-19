@@ -53,7 +53,7 @@ export function StockPage() {
         <h1>Stock</h1>
       </div>
       <StockTabs current="stock" />
-      <p className="quiet stock-note">What's confirmed in receiving, less what went out on challans uploaded under Challans.</p>
+      <p className="quiet stock-note">What's confirmed in receiving, less what went out on challans uploaded under Challans. Goods out for trial still count.</p>
       {me.data?.role === "owner" && <StockCheck />}
       {list.isPending && <Loading what="stock" />}
       {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
@@ -68,28 +68,40 @@ export function StockPage() {
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Product code, name or supplier" aria-label="Find a product" />
           </label>
           {shown.length === 0 && <p className="quiet">No product matches “{term}”.</p>}
-          <ul className="rows">
-            {shown.map((p) => (
-              <li key={p.key}>
-                <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`row stock-row ${p.onHand < 0 ? "is-short" : p.onHand > 0 ? "" : "is-empty"}`}>
-                  <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
-                  <span className="row-main">
-                    <strong className="code">{p.code || p.name}</strong>
-                    {p.code && p.name && <span>{p.name}</span>}
-                    <span>
-                      {p.supplier}
-                      {p.otherSuppliers > 0 && ` and ${p.otherSuppliers} more`}
-                    </span>
-                    {p.onHand < 0 && <span className="short-note">More sent out than received. A receipt may be missing.</span>}
-                  </span>
-                  <span className="stock-qty">
-                    <strong>{show(p.onHand)}</strong>
-                    <span>{p.onHand === 1 ? "unit" : "units"}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {shown.length > 0 && (
+            <div className="table-list">
+              <div className="list-head stock-cols" aria-hidden="true">
+                <span>Supplier</span>
+                <span>Product</span>
+                <span className="end">In stock</span>
+              </div>
+              <ul>
+                {shown.map((p) => (
+                  <li key={p.key}>
+                    <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`list-line stock-cols ${p.onHand < 0 ? "is-short" : p.onHand > 0 ? "" : "is-empty"}`}>
+                      <span className="supplier-cell">
+                        <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
+                        <span>
+                          {p.supplier}
+                          {p.otherSuppliers > 0 && <span className="quiet"> and {p.otherSuppliers} more</span>}
+                        </span>
+                      </span>
+                      <span className="product-cell">
+                        <strong className="code">{p.code || p.name}</strong>
+                        {p.code && p.name && <span>{p.name}</span>}
+                        {p.onHand < 0 && <span className="short-note">More sent out than received. A receipt may be missing.</span>}
+                        {p.onTrial > 0 && <span className="trial-note">{show(p.onTrial)} of these out on trial</span>}
+                      </span>
+                      <span className="stock-qty">
+                        <strong>{show(p.onHand)}</strong>
+                        <span>{Math.abs(p.onHand) === 1 ? "unit" : "units"}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </>
       )}
     </>
@@ -174,12 +186,41 @@ function ProductDetail({ p }: { p: ProductStock }) {
         </div>
         <div className="is-wide">
           <dt>{p.suppliers > 1 ? "Last supplier" : "Supplier"}</dt>
-          <dd>
-            {p.supplier}
-            {p.suppliers > 1 && ` (${p.suppliers} suppliers)`}
+          <dd className="supplier-cell">
+            <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
+            <span>
+              {p.supplier}
+              {p.suppliers > 1 && <span className="quiet"> ({p.suppliers} suppliers)</span>}
+            </span>
           </dd>
         </div>
       </dl>
+
+      {p.trials.length > 0 && (
+        <section className="block">
+          <h2>Out on trial</h2>
+          <p>Counted in stock above. Taken out when the register shows it billed.</p>
+          <ul className="rows">
+            {p.trials.map((t) => (
+              <li key={t.id}>
+                <Link href={`/stock/challans/${t.id}`} className="row">
+                  <span className="row-main">
+                    <strong>{t.company || "Company not written"}</strong>
+                    <span>
+                      Challan <span className="code">{t.number}</span>, {formatDay(t.date)}
+                    </span>
+                    {t.status && <span>{t.status}</span>}
+                  </span>
+                  <span className="stock-qty">
+                    <strong>{show(t.qty)}</strong>
+                    <span>{t.qty === 1 ? "unit" : "units"}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="block">
         <h2>History</h2>

@@ -1,7 +1,7 @@
-import { Copy, Download, Mail, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { Copy, Download, Mail } from "lucide-react";
+import { useState } from "react";
 import gmailScript from "../../../scripts/gmail-to-stockroom.gs?raw";
-import { messageOf, queryClient, refreshAll, trpc } from "../api";
+import { queryClient, trpc } from "../api";
 import { toast } from "../components/toast";
 import { ConfirmButton, Loading, LoadError, when } from "../components/ui";
 
@@ -42,7 +42,6 @@ export function AccountPage() {
         </section>
       )}
       {account.data.role === "owner" && <EmailInvoices intake={account.data.emailIntake} refresh={() => void account.refetch()} />}
-      {account.data.role === "owner" && <WarehouseLayout />}
       {account.data.role === "owner" && <TrainingData />}
       <section className="block">
         <h2>Your account</h2>
@@ -178,69 +177,6 @@ function TrainingData() {
           <Download aria-hidden /> Download training data (zip)
         </a>
       )}
-    </section>
-  );
-}
-
-/** The rack layout for the 3D view, edited as an Excel file. Only the owner sees it. */
-function WarehouseLayout() {
-  const layout = trpc.stock.layout.useQuery();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const picker = useRef<HTMLInputElement>(null);
-  if (!layout.data) return null;
-  const l = layout.data;
-  const upload = async (file: File) => {
-    setBusy(true);
-    setProblem("");
-    try {
-      const response = await fetch("/api/warehouse/layout.xlsx", { method: "POST", body: file, headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) } });
-      const body = (await response.json()) as { message?: string; placedByApp?: number; grown?: boolean };
-      if (!response.ok) throw new Error(body.message ?? "The layout wasn't saved. Try again.");
-      toast(body.grown ? "Layout saved. It was too small for every product, so an aisle was added." : "Layout saved");
-      await refreshAll();
-    } catch (error) {
-      setProblem(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const { aisles, racksPerAisle, shelvesPerRack, binsPerShelf } = l.size;
-  return (
-    <section className="block">
-      <h2>Warehouse layout for the 3D view</h2>
-      <p>
-        Used only to draw the warehouse. Stock doesn't depend on it, and the team doesn't see it. Every product in stock gets a bin by itself.
-      </p>
-      <p>
-        {aisles} {aisles === 1 ? "aisle" : "aisles"} × {racksPerAisle} {racksPerAisle === 1 ? "rack" : "racks"} × {shelvesPerRack}{" "}
-        {shelvesPerRack === 1 ? "shelf" : "shelves"} × {binsPerShelf} {binsPerShelf === 1 ? "bin" : "bins"}: {l.used} of {l.bins} bins used.{" "}
-        {l.uploaded ? `Last uploaded by ${l.uploaded.name}, ${when(l.uploaded.at)}.` : "Set by Stockroom."}
-      </p>
-      {problem && (
-        <div className="notice notice-bad" role="alert">
-          <p>{problem}</p>
-        </div>
-      )}
-      <div className="actions">
-        <a className="button" href="/api/warehouse/layout.xlsx" download>
-          <Download aria-hidden /> Download layout (Excel)
-        </a>
-        <button type="button" className="button" disabled={busy} onClick={() => picker.current?.click()}>
-          <Upload aria-hidden /> {busy ? "Uploading…" : "Upload changed layout"}
-        </button>
-        <input
-          ref={picker}
-          type="file"
-          hidden
-          accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void upload(file);
-          }}
-        />
-      </div>
     </section>
   );
 }

@@ -12,7 +12,6 @@ import { receiveInvoice, teamForKey } from "./services/intake";
 import { invoiceReport } from "./services/reports";
 import { googleFavicon, logoBytes, type LogoFetcher } from "./services/suppliers";
 import { trainingZip } from "./services/training";
-import { importLayout, layoutWorkbook } from "./services/warehouse";
 import { importRegister } from "./services/challans";
 
 export interface AppOptions {
@@ -199,39 +198,6 @@ export function createApp(options: AppOptions) {
     res.setHeader("Content-Type", "image/png");
     res.send(png);
   });
-  // The 3D view's rack layout, as an Excel file the owner downloads, edits and uploads again.
-  app.get("/api/warehouse/layout.xlsx", async (req, res) => {
-    const who = await signedIn(req, res);
-    if (!who) return;
-    if (who.actor.role !== "owner") return void res.status(403).json({ message: "Only the team owner can download the warehouse layout." });
-    download(res, await layoutWorkbook(who.db, who.actor), XLSX, `Stockroom warehouse layout ${new Date().toISOString().slice(0, 10)}.xlsx`);
-  });
-  app.post(
-    "/api/warehouse/layout.xlsx",
-    async (req, res, next) => {
-      const who = await signedIn(req, res);
-      if (!who) return;
-      if (who.actor.role !== "owner") return void res.status(403).json({ message: "Only the team owner can change the warehouse layout." });
-      res.locals.who = who;
-      next();
-    },
-    express.raw({ type: () => true, limit: "2mb" }),
-    async (req, res) => {
-      const { db, actor } = res.locals.who;
-      let name = "layout.xlsx";
-      try {
-        name = decodeURIComponent(req.get("x-file-name") ?? name);
-      } catch {
-        // Keep the default name.
-      }
-      try {
-        res.json(await importLayout(db, actor, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), name));
-      } catch (error) {
-        if (error instanceof TRPCError && error.code !== "INTERNAL_SERVER_ERROR") return void res.status(error.code === "FORBIDDEN" ? 403 : 400).json({ message: error.message });
-        throw error;
-      }
-    },
-  );
   // The challan register finance keeps in Excel. Uploading it takes sent-out goods out of stock.
   app.post(
     "/api/challans/register",
@@ -301,11 +267,7 @@ export function handleErrors(error: unknown, req: Request, res: Response, next: 
   if (error instanceof TRPCError && error.code === "BAD_REQUEST") return void res.status(400).json({ message: error.message });
   if (error instanceof TRPCError && error.code === "NOT_FOUND") return void res.status(404).json({ message: error.message });
   if (status === 413) {
-    const limit = req.path.startsWith("/api/warehouse/")
-      ? "2 MB. A layout file is much smaller; check you chose the right one"
-      : req.path.startsWith("/api/challans/")
-        ? "10 MB. Save the register without pictures, or upload one year at a time"
-        : "25 MB. Use a smaller one";
+    const limit = req.path.startsWith("/api/challans/") ? "10 MB. Save the register without pictures, or upload one year at a time" : "25 MB. Use a smaller one";
     return void res.status(413).json({ message: `That file is larger than ${limit}.` });
   }
   if (status && status >= 400 && status < 500) return void res.status(status).json({ message: "That request couldn't be read." });

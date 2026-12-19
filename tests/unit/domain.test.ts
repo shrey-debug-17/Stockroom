@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lotsOf, modelKey, parseCsv, parseRegister, sheetDate } from "../../shared/challanSheet";
-import { placeAll, suggestSize } from "../../shared/layout";
+import { lotsOf, modelKey, parseCsv, parseRegister, sheetDate, statusKind } from "../../shared/challanSheet";
 import { focusMap, subjectArea } from "../../shared/focus";
 import { boxesSeen, onPhoto, countCodeMentions, countLabels, shapesHoldCodes, type Spot } from "../../shared/boxCount";
 import { findLabels } from "../../shared/labelFinder";
@@ -8,7 +7,7 @@ import { monogram, supplierKey, websiteDomain } from "../../shared/supplier";
 import { findDates, formatDay, isIsoDate } from "../../shared/dates";
 import { parseLabel } from "../../shared/labelParser";
 import { normaliseUnit, quantityFromLabel, suggestTotal } from "../../shared/quantity";
-import { allocate, compareLine, balanceOf, compareCodes, codesOf, groupLines, invoiceSpelling, lineForLabel, stockKey, progressOf, reconcile } from "../../shared/reconcile";
+import { allocate, compareLine, balanceOf, compareCodes, codesOf, groupLines, invoiceSpelling, lineForLabel, stockIdentity, stockKey, progressOf, reconcile } from "../../shared/reconcile";
 
 describe("dates", () => {
   it.each([
@@ -356,35 +355,29 @@ describe("counting boxes from their labels", () => {
     // One quantity for two models with nothing to split it by: left for a person.
     expect(challans[2]!.lines.map((l) => l.qty)).toEqual([null, null]);
     expect(challans[2]!.lines[0]!.note).toBe("One quantity (1) is written for XY-1, XY-2. Write each model's quantity in the sheet.");
+    expect(["FOR TRIAL", "for trail", "WILL GET BACK", "given on loan", "DEMO UNIT", "for testing"].map(statusKind)).toEqual(Array(6).fill("trial"));
+    // Returnable if faulty is a sale, not a trial.
+    expect(statusKind("RETURNABLE IF DEFECTIVE")).toBe("other");
+    expect(statusKind("FOR TRIAL, BILL DONE (5-6-26)")).toBe("billed");
+    expect(statusKind("MATERIAL RETURN (RTS)")).toBe("returned");
     expect(sheetDate(46114)).toBe("2026-04-02");
     expect(sheetDate("2/4/26")).toBe("2026-04-02");
     expect(lotsOf("24725HI:1 / 23725HI:2/22725HI:1")).toEqual([{ lot: "24725HI", qty: 1 }, { lot: "23725HI", qty: 2 }, { lot: "22725HI", qty: 1 }]);
     expect(parseRegister([{ n: 1, cells: ["Name", "Amount"] }]).problems[0]).toMatch(/No heading row/);
   });
-  it("places products in the 3D layout, keeping bins and grouping each supplier's goods", () => {
-    const size = { aisles: 1, racksPerAisle: 1, shelvesPerRack: 1, binsPerShelf: 3 };
-    const products = [
-      { key: "a", supplierKey: "omron", code: "A" },
-      { key: "b", supplierKey: "autonics", code: "B" },
-      { key: "c", supplierKey: "omron", code: "C" },
-    ];
-    const first = placeAll(size, products, [{ productKey: "c", rack: "A01", shelf: 1, bin: 1 }]);
-    // C keeps its bin; A joins its supplier right after it; B takes what's left.
-    expect(first.placements).toEqual([
-      { productKey: "c", rack: "A01", shelf: 1, bin: 1 },
-      { productKey: "a", rack: "A01", shelf: 1, bin: 2 },
-      { productKey: "b", rack: "A01", shelf: 1, bin: 3 },
-    ]);
-    expect(first.grown).toBe(false);
-    const more = placeAll(size, [...products, { key: "d", supplierKey: "omron", code: "D" }], first.placements);
-    expect(more.grown).toBe(true);
-    expect(more.size.aisles).toBe(2);
-    expect(more.placements.at(-1)).toEqual({ productKey: "d", rack: "B01", shelf: 1, bin: 1 });
-    // A placement outside the layout, or a product no longer in stock, is dropped and redone.
-    const moved = placeAll(size, products.slice(0, 1), [{ productKey: "a", rack: "Q01", shelf: 1, bin: 1 }, { productKey: "gone", rack: "A01", shelf: 1, bin: 2 }]);
-    expect(moved.placements).toEqual([{ productKey: "a", rack: "A01", shelf: 1, bin: 1 }]);
-    expect(suggestSize(10)).toEqual({ aisles: 3, racksPerAisle: 4, shelvesPerRack: 5, binsPerShelf: 4 });
-    expect(suggestSize(200).aisles).toBe(4);
+  it("keeps stock under the invoice line's code and name, not the phone's misreading", () => {
+    const line = { productCode: "3G3MX2-A4015-V2", description: "3G3MX2-A4015-V2 INVERTER 1.5KW" };
+    // A misread label code that isn't the line's product: the invoice's code wins.
+    expect(stockIdentity({ code: "3G3MX2-A4015-VV2", name: "NOT FOR RETAIL SALE" }, line)).toEqual({ code: "3G3MX2-A4015-V2", name: "INVERTER 1.5KW" });
+    // Look-alike characters: spelled as on the invoice.
+    expect(stockIdentity({ code: "3G3MX2-A4O15-V2", name: "" }, line).code).toBe("3G3MX2-A4015-V2");
+    // A seller's own item code on the invoice, the maker's model on the label: the label's model is kept.
+    const seller = { productCode: "E2B 2076A", description: "E2B-S08KN04-WP-C1 2M OMI" };
+    expect(stockIdentity({ code: "E2B-S08KN04-WP-C1", name: "PROXIMITY SENSOR" }, seller)).toEqual({ code: "E2B-S08KN04-WP-C1", name: "PROXIMITY SENSOR" });
+    expect(stockIdentity({ code: "E2B-S08KN04-WP-C1", name: "" }, seller).name).toBe("2M OMI");
+    // No description: the label's name, unless it's sticker text.
+    expect(stockIdentity({ code: "X-100", name: "CIRCUIT BREAKER" }, { productCode: "X-100", description: "" }).name).toBe("CIRCUIT BREAKER");
+    expect(stockIdentity({ code: "X-100", name: "Not for retail sale" }, { productCode: "X-100", description: "" }).name).toBe("");
   });
   it("keeps one stock item per product code, however its characters were read", () => {
     expect(stockKey("E2B-SOBKNO4-WP-C1", "")).toBe(stockKey("E2B-S08KN04-WP-C1", "PROXIMITY SENSOR"));

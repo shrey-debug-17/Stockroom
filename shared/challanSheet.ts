@@ -40,7 +40,12 @@ export interface ParsedChallan {
   lines: ChallanLine[];
 }
 
-export type StatusKind = "billed" | "returned" | "used" | "other" | "none";
+/**
+ * "trial": the goods went out for a customer to try, on loan or to come back ("for trial",
+ * "will get back"), so they still count in stock until the register says otherwise. "Returnable"
+ * is not one: it means a sale that can come back if faulty.
+ */
+export type StatusKind = "billed" | "trial" | "returned" | "used" | "other" | "none";
 
 export interface ParsedRegister {
   challans: ParsedChallan[];
@@ -107,10 +112,15 @@ export function lotsOf(text: string): { lot: string; qty: number | null }[] {
 /** The model folded for matching stock, leaving out a part number in brackets after it. */
 export const modelKey = (model: string) => looseCode(model.replace(/\([^)]*\)/g, " "));
 
+const TRIAL =
+  /\btri[ae]l\b|\btrail\b|will\s+get\s+(it\s+)?back|get\s+(it\s+)?back|come\s+back|\bdemo\b|\btesting\b|\bfor\s+test\b|\bon\s+loan\b|\bloan\b|will\s+return|to\s+be\s+returned|\bsample\b/i;
+
 export function statusKind(status: string): StatusKind {
   if (!status) return "none";
+  // Billed wins: a trial that was later billed has gone for good.
   if (/bill\s*(done|ed)|billed|invoice/i.test(status)) return "billed";
-  if (/return|rts\b/i.test(status)) return "returned";
+  if (TRIAL.test(status)) return "trial";
+  if (/return(?!able)|\brts\b/i.test(status)) return "returned";
   if (/\bbom\b|panel/i.test(status)) return "used";
   return "other";
 }

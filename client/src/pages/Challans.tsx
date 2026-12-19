@@ -5,11 +5,13 @@ import { formatDay } from "../../../shared/dates";
 import { looseCode } from "../../../shared/reconcile";
 import { messageOf, refreshAll, trpc, type ChallanImport } from "../api";
 import { toast } from "../components/toast";
+import { Nameplate } from "../components/Nameplate";
 import { LoadError, Loading, show, when } from "../components/ui";
 import { StockTabs } from "./Stock";
 
 const STATUS: Record<string, { label: string; tone: string } | undefined> = {
   billed: { label: "Billed", tone: "tag-good" },
+  trial: { label: "On trial", tone: "tag-check" },
   returned: { label: "Returned", tone: "tag-wait" },
   used: { label: "Used in panel", tone: "" },
 };
@@ -44,28 +46,51 @@ export function ChallansPage() {
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Challan, company or model" aria-label="Find a challan" />
           </label>
           {shown.length === 0 && <p className="quiet">No challan matches “{term}”.</p>}
-          <ul className="rows">
-            {shown.slice(0, 300).map((c) => {
-              const status = STATUS[c.statusKind];
-              return (
-                <li key={c.id}>
-                  <Link href={`/stock/challans/${c.id}`} className="row">
-                    <span className="row-main">
-                      <strong>
-                        <span className="code">{c.number}</span> {c.company}
-                      </strong>
-                      <span>
-                        {formatDay(c.date)}, {c.lines} {c.lines === 1 ? "product" : "products"}, {show(c.units)} {c.units === 1 ? "unit" : "units"}
-                        {c.out > 0 && `, ${show(c.out)} taken from stock`}
-                      </span>
-                      {c.status && !status && <span>{c.status}</span>}
-                    </span>
-                    {c.unclear > 0 ? <span className="tag tag-check">Check quantity</span> : status ? <span className={`tag ${status.tone}`}>{status.label}</span> : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          {shown.length > 0 && (
+            <div className="table-list">
+              <div className="list-head challan-cols" aria-hidden="true">
+                <span>Challan</span>
+                <span>Sent to</span>
+                <span>Products</span>
+                <span className="end">Status</span>
+              </div>
+              <ul>
+                {shown.slice(0, 300).map((c) => {
+                  const status = STATUS[c.statusKind];
+                  return (
+                    <li key={c.id}>
+                      <Link href={`/stock/challans/${c.id}`} className="list-line challan-cols">
+                        <span className="challan-no">
+                          <strong className="code">{c.number}</strong>
+                          <span>{formatDay(c.date)}</span>
+                        </span>
+                        <span className="challan-to">
+                          <strong>{c.company || "Company not written"}</strong>
+                          {c.salesPerson && <span>{c.salesPerson}</span>}
+                        </span>
+                        <span className="challan-what">
+                          <span>
+                            {c.lines} {c.lines === 1 ? "product" : "products"}, {show(c.units)} {c.units === 1 ? "unit" : "units"}
+                          </span>
+                          {c.out > 0 && <span>{show(c.out)} taken from stock</span>}
+                          {c.onTrial > 0 && <span className="trial-note">{show(c.onTrial)} on trial</span>}
+                        </span>
+                        <span className="challan-status">
+                          {c.unclear > 0 ? (
+                            <span className="tag tag-check">Check quantity</span>
+                          ) : status ? (
+                            <span className={`tag ${status.tone}`}>{status.label}</span>
+                          ) : c.status ? (
+                            <span className="status-note">{c.status}</span>
+                          ) : null}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {shown.length > 300 && <p className="quiet">Showing the latest 300. Search to find older ones.</p>}
         </>
       )}
@@ -141,6 +166,7 @@ function UploadRegister({ lastImport }: { lastImport: ChallanImport | null }) {
 
 const EFFECT = {
   out: "Taken out of stock",
+  "on-trial": "On trial: still counted in stock until it's billed",
   "not-received": "Not in stock: never received through Stockroom",
   "before-stock": "Not taken out: it went before Stockroom recorded this product",
   unclear: "Not taken out until the quantity is clear",
@@ -192,7 +218,14 @@ export function ChallanPage({ id }: { id: string }) {
               {challan.data.lines.map((l) => (
                 <li key={l.key} className={`row challan-line ${l.stock === "unclear" ? "is-unclear" : ""}`}>
                   <span className="row-main">
+                    {l.supplier && (
+                      <span className="supplier-cell">
+                        <Nameplate name={l.supplier} logo={l.logo} supplierKey={l.supplierKey} />
+                        <span>{l.supplier}</span>
+                      </span>
+                    )}
                     <strong className="code">{l.model}</strong>
+                    {l.name && <span>{l.name}</span>}
                     {l.serials.length > 0 && <span>Lot or serial: {l.serials.join(", ")}</span>}
                     <span>
                       {l.stock === "out" && l.productKey ? <Link href={`/stock/${encodeURIComponent(l.productKey)}`}>{EFFECT.out}</Link> : EFFECT[l.stock]}

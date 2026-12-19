@@ -73,6 +73,35 @@ export function stockKey(code: string, name: string): string {
   return named ? `name:${named}` : "";
 }
 
+/** Sticker text a phone may read as a product name, but never is one. */
+const NOT_A_NAME = /not\s+for\s+(retail\s+)?sale|made\s+in\b|\blot\s*no|\bqty\b|\bmrp\b|\bbarcode\b|^[\W\d]*$/i;
+
+/**
+ * The code and name a received product is kept under in stock. The invoice line was typed by the
+ * supplier, so it wins over the phone's reading of the box label: the label's code is kept only
+ * when it is the line's product (the same code, the model in its description, or the same with
+ * look-alike characters, then spelled as on the invoice). The name is the line's description
+ * without its codes, unless that has no real word in it, then the label's name.
+ */
+export function stockIdentity(label: { code: string; name: string }, line: { productCode: string; description: string } | null): { code: string; name: string } {
+  const labelName = NOT_A_NAME.test(label.name.trim()) ? "" : label.name.trim();
+  if (!line) return { code: label.code, name: labelName };
+  const matches = label.code !== "" && ["exact", "similar"].includes(compareLine(line, label.code));
+  const first = line.description.trim().split(/\s+/)[0] ?? "";
+  const model = /\d/.test(first) && /[A-Z]/i.test(first) && first.length >= 4 ? first : "";
+  const code = matches ? (invoiceSpelling(line, label.code) ?? label.code) : line.productCode || model || label.code;
+  const codes = new Set([code, line.productCode, model, label.code].map(looseCode).filter(Boolean));
+  const described = line.description
+    .split(/\s+/)
+    .filter((word) => !codes.has(looseCode(word)))
+    .join(" ")
+    .trim();
+  // The invoice's words win when they say what it is ("INVERTER 1.5KW"); a bare spec like "2M OMI"
+  // loses to a readable name from the label.
+  const says = /[a-z]{4}/i.test(described);
+  return { code, name: says ? described : labelName || described };
+}
+
 /** The codes a received item is known by: the label's, the invoice line's, and the model that leads the line's description. */
 export function codesOf(labelCode: string, lineCode: string, lineDescription: string): string[] {
   const model = lineDescription.trim().split(/\s+/)[0] ?? "";

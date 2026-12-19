@@ -9,7 +9,6 @@ import * as invoices from "./services/invoices";
 import * as receiving from "./services/receiving";
 import * as reports from "./services/reports";
 import * as stock from "./services/stock";
-import * as warehouse from "./services/warehouse";
 import * as challans from "./services/challans";
 import * as intake from "./services/intake";
 import * as suppliers from "./services/suppliers";
@@ -189,7 +188,6 @@ export const appRouter = t.router({
     product: signedIn.input(z.object({ key: z.string().min(1).max(400) })).query(({ ctx, input }) => stock.productStock(ctx.db, ctx.actor, input.key)),
     check: signedIn.query(({ ctx }) => stock.checkStock(ctx.db, ctx.actor)),
     fix: signedIn.mutation(({ ctx }) => stock.fixStock(ctx.db, ctx.actor)),
-    layout: signedIn.query(({ ctx }) => warehouse.layoutSummary(ctx.db, ctx.actor)),
   }),
 
   challans: t.router({
