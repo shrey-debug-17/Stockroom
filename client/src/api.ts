@@ -1,24 +1,20 @@
-import { createTRPCClient, httpBatchLink } from "@trpc/client";
-import { createTRPCReact } from "@trpc/react-query";
-import type { inferRouterOutputs } from "@trpc/server";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
-import type { AppRouter } from "../../server/router";
+import type { Procedures } from "./api-contract";
 import { toast } from "./components/toast";
+import { createClient, createRpc } from "./rpc";
 
-type Outputs = inferRouterOutputs<AppRouter>;
-export type Invoice = Outputs["invoices"]["get"];
+type Out<N extends keyof Procedures> = Procedures[N]["output"];
+export type Invoice = Out<"invoices.get">;
 export type InvoiceLine = Invoice["lines"][number];
-export type Batch = Outputs["receiving"]["batch"];
+export type Batch = Out<"receiving.batch">;
 export type Item = Batch["items"][number];
-export type ProductStock = Outputs["stock"]["product"];
-export type ChallanImport = NonNullable<Outputs["challans"]["list"]["lastImport"]>;
+export type ProductStock = Out<"stock.product">;
+export type ChallanImport = NonNullable<Out<"challans.list">["lastImport"]>;
 
-export const trpc = createTRPCReact<AppRouter>();
-
-const links = [httpBatchLink({ url: "/api/trpc" })];
-export const trpcClient = trpc.createClient({ links });
+/** The API, with React Query hooks: trpc.invoices.get.useQuery({ id }). The name stayed from the TypeScript server. */
+export const trpc = createRpc();
 /** For work that outlives a screen, such as reading photos in the background. */
-export const api = createTRPCClient<AppRouter>({ links });
+export const api = createClient();
 
 export function messageOf(error: unknown): string {
   const message = error instanceof Error ? error.message : "";

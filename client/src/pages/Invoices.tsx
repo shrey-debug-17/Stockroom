@@ -3,7 +3,7 @@ import { FileUp, Search } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "wouter";
-import { formatDay } from "../../../shared/dates";
+import { formatDay } from "../rules/dates";
 import { api, messageOf, refreshAll, trpc, uploadFile } from "../api";
 import { CameraButton } from "../components/CameraButton";
 import { Nameplate } from "../components/Nameplate";

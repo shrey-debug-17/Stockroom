@@ -1,11 +1,11 @@
 import { ArrowLeft, Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import { Link } from "wouter";
-import { looseCode } from "../../../shared/reconcile";
+import { looseCode } from "../rules/lines";
 import { refreshAll, trpc, type ProductStock } from "../api";
 import { Nameplate } from "../components/Nameplate";
 import { toast } from "../components/toast";
-import { formatDay } from "../../../shared/dates";
+import { formatDay } from "../rules/dates";
 import { LoadError, Loading, show, when } from "../components/ui";
 
 const units = (n: number) => `${show(n)} ${Math.abs(n) === 1 ? "unit" : "units"}`;

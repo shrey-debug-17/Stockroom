@@ -1,0 +1,648 @@
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B 2076A"],"result":"exact"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},""],"result":"unknown"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3M3231H"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3M3235M"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"B2PB-B1D"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B 2076A"],"result":"exact"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B 7032G"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},""],"result":"unknown"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3M3231H"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"id":"a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI PROXIMITY SENSOR"},"E2B-SOBKNO4-WP-C1"],"result":"similar"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"NX-PF0630"],"result":"exact"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"POWER"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},""],"result":"unknown"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3M3231H"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3M3235M"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"B2PB-B1D"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"E2B 2076A"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"E2B 7032G"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},""],"result":"unknown"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3M3231H"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"id":"b","productCode":"NX-PF0630","description":"POWER SUPPLY UNIT FOR NX SERIES"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B 2076A"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B 2076A"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"},"E2B-SOBKNO4-WP-C1"],"result":"similar"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3M3231H"],"result":"exact"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3MX2-A4007-V2"],"result":"exact"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3M3231H"],"result":"exact"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3M3231H"],"result":"exact"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"3G3MX2-A4007-V2"],"result":"exact"}
+{"args":[{"productCode":"3G3M3231H","description":"3G3MX2-A4007-V2"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3M3235M"],"result":"exact"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3MX2-A4040-V2"],"result":"exact"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3M3235M"],"result":"exact"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"3G3M3235M","description":"3G3MX2-A4040-V2"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"Proximity"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"Proximity sensor"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"CSTC-E80LN"],"result":"exact"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"Counter"],"result":"exact"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},""],"result":"unknown"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"CSTC-E80LN"],"result":"exact"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},""],"result":"unknown"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"CSTC-E80LN","description":"Counter"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"LOT-5A"],"result":"exact"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"Lamp"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},""],"result":"unknown"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},""],"result":"unknown"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"LOT-5A","description":"Lamp holder"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"PUSH"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"PUSH BUTTON"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"PR12-4DN"],"result":"exact"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"Proximity"],"result":"exact"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":"Proximity Sensor"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"TCN4S-24R"],"result":"exact"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"Temperature"],"result":"exact"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"Temperature Controller"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"PR12-4DN"],"result":"exact"}
+{"args":[{"productCode":"PR12-4DN","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"PR12-4DN","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"PR12-4DN","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"X8-100"],"result":"exact"}
+{"args":[{"productCode":"X8-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X8-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X8-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X8-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"X8-100","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"XB-100"],"result":"exact"}
+{"args":[{"productCode":"XB-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"XB-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"XB-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"XB-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"XB-100","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"PSQ-C1C-RC1/8"],"result":"exact"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"12-24VDC(STS303)"],"result":"exact"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},""],"result":"unknown"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},""],"result":"unknown"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"PSQ-C1C-RC1/8","description":"12-24VDC(STS303)"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"TCN4S-24R"],"result":"exact"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"100-240VAC"],"result":"exact"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":"100-240VAC"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"24VDC"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"24VDC CAP NO PRINTING"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B 7032G"],"result":"exact"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B-S08KN02-MC-B1"],"result":"exact"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B 7032G"],"result":"exact"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 7032G","description":"E2B-S08KN02-MC-B1"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B 2076A"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B 2076A"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B-S08KN04-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},""],"result":"unknown"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M"},"E2B-SOBKNO4-WP-C1"],"result":"similar"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"E2E-X5ME1"],"result":"exact"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"Proximity"],"result":"exact"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},""],"result":"unknown"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"E2E-X5ME1","description":"Proximity Sensor"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"NB10W-TW01B-V1"],"result":"exact"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"Omron"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},""],"result":"unknown"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},""],"result":"unknown"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"NB10W-TW01B-V1","description":"Omron"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"S8VK-G48024"],"result":"exact"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"Power"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},""],"result":"unknown"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},""],"result":"unknown"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"S8VK-G48024","description":"Power Supply, 480W, 24VDC, 20A"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"NX010140D"],"result":"exact"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"NX102-1200"],"result":"exact"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},""],"result":"unknown"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},""],"result":"unknown"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"NX010140D","description":"NX102-1200"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"R8D10009D"],"result":"exact"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"R88D-1SN15H-ECT"],"result":"exact"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},""],"result":"unknown"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},""],"result":"unknown"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"R8D10009D","description":"R88D-1SN15H-ECT"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"MKSN8494C"],"result":"exact"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"MKS2PIN"],"result":"exact"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},""],"result":"unknown"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},""],"result":"unknown"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"S8VK3001B"],"result":"exact"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"S8VK-T24024"],"result":"exact"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},""],"result":"unknown"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},""],"result":"unknown"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"S8VK3001B","description":"S8VK-T24024"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"NX020182D"],"result":"exact"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"NX-ID5442"],"result":"exact"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},""],"result":"unknown"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},""],"result":"unknown"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"NX020182D","description":"NX-ID5442"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"MKSN8494C"],"result":"exact"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"MKS2PIN"],"result":"exact"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},""],"result":"unknown"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},""],"result":"unknown"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"MKSN8494C","description":"MKS2PIN AC230 BY OMZ"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"TCN4S-24R"],"result":"exact"}
+{"args":[{"productCode":"TCN4S-24R","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"TCN4S-24R","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3MX2-A4015-V2"],"result":"exact"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3MX2-A4015-V2"],"result":"exact"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3MX2-A4O15-V2"],"result":"similar"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},""],"result":"unknown"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"X-100"],"result":"exact"}
+{"args":[{"productCode":"X-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"X-100","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"X-100","description":""},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"E2B-SOBKNO4-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"E2B-S08KN04-WP-C1"],"result":"similar"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},""],"result":"unknown"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"E2B-SOBKNO4-WP-C1","description":""},"E2B-SOBKNO4-WP-C1"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"B2PB-B1D"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"B2PB-B1D PUSH BUTTON"],"result":"exact"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},""],"result":"unknown"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"SA-TB2"],"result":"exact"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"TRIANGLE"],"result":"exact"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},""],"result":"unknown"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},""],"result":"unknown"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE"},"E2B-SOBKNO4-WP-C1"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"SA-TB2"],"result":"exact"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"TRIANGLE"],"result":"exact"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},""],"result":"unknown"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3M3235M"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3MX2-A4015-VV2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3MX2-A4O15-V2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"B2PB-B1D"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"B2PB-B1D PUSH BUTTON"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"B2PB-B1DD"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"CSTC-E80LN"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"E2B 2076A"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"E2B 7032G"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"E2B-S08KN04-WP-C1"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},""],"result":"unknown"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3M3231H"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"3G3MX2-A4007-V2"],"result":"different"}
+{"args":[{"productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”"},"E2B-SOBKNO4-WP-C1"],"result":"different"}

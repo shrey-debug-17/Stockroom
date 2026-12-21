@@ -5,7 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Boxes, ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useRoute } from "wouter";
-import { queryClient, trpc, trpcClient } from "./api";
+import { queryClient, trpc } from "./api";
 import { Toasts } from "./components/toast";
 import { Loading, LoadError } from "./components/ui";
 import { AccountPage } from "./pages/Account";
@@ -81,7 +81,7 @@ function NavLink({ to, also, icon, label }: { to: string; also?: string; icon: R
 }
 
 createRoot(document.getElementById("root")!).render(
-  <trpc.Provider client={trpcClient} queryClient={queryClient}>
+  <trpc.Provider queryClient={queryClient}>
     <QueryClientProvider client={queryClient}>
       <App />
       <Toasts />

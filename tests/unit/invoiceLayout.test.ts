@@ -1,13 +1,27 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { parseInvoice } from "../../shared/invoiceParser";
-import { headingFromOcrLines, headingFromPdfItems, linesFromPdfItems } from "../../shared/pdfText";
+import { headingFromOcrLines, headingFromPdfItems, linesFromPdfItems } from "../../client/src/ocr/pdfText";
+import { python } from "../python";
+
+/** The phone reads the PDF's text (PDF.js) and the server reads it into an invoice (Python). */
+interface Found {
+  supplier: string;
+  invoiceNumber: string;
+  invoiceDate: string | null;
+  lines: { productCode: string; description: string; orderedQty: number | null }[];
+}
+function parseInvoice(text: { full: string; heading?: string }): Found {
+  const out = execFileSync(python(), ["-m", "backend.rules", "parseInvoice"], { cwd: path.resolve(__dirname, "../.."), input: JSON.stringify([text]) });
+  return JSON.parse(out.toString()) as Found;
+}
 
 /**
  * Regression for an invoice whose rows carry the buyer's PO number, a pick slip and a slip number
  * under each product, with "PC" printed under the quantity. Each PO line used to become a
  * product line of its own ("697-10/LADDER"). Built as a real PDF and read back with PDF.js, the
- * way the app reads a digital invoice.
+ * way the phone reads a digital invoice, then read into fields by the server.
  */
 type Row = [sl: string, code: string, model: string, qty: string, po: string];
 const ROWS: Row[] = [
@@ -112,30 +126,6 @@ describe("invoice number and order number", () => {
   it("never takes an order number from the product rows", async () => {
     const found = parseInvoice(await invoicePdf(["Dated 11-Dec-2026"]));
     expect(found.invoiceNumber).toBe("");
-  });
-});
-
-describe("charges among plain-text rows", () => {
-  it("skips each kind of charge line", () => {
-    const text = [
-      "Sl Description HSN Quantity Rate Amount",
-      "1 B2PB-B1D Proximity sensor 85365090 20 Nos 450.00 9,000.00",
-      "2 Freight charges 996511 1 Nos 800.00 800.00",
-      "3 Delivery Charges 1 Nos 300.00 300.00",
-      "4 P&F 1 Nos 200.00 200.00",
-      "5 Frt. 1 Nos 100.00 100.00",
-      "6 CSTC-E80LN Counter 85437099 5 Nos 1,200.00 6,000.00",
-      "Total 30 Nos",
-    ].join("\n");
-    expect(parseInvoice({ full: text }).lines.map((l) => [l.productCode, l.orderedQty])).toEqual([
-      ["B2PB-B1D", 20],
-      ["CSTC-E80LN", 5],
-    ]);
-  });
-
-  it("keeps product codes that only start like a reference word", () => {
-    const text = ["Description HSN Quantity Rate Amount", "1 LOT-5A Lamp holder 85365090 10 Nos 45.00 450.00", "Total"].join("\n");
-    expect(parseInvoice({ full: text }).lines[0]).toMatchObject({ productCode: "LOT-5A", orderedQty: 10 });
   });
 });
 

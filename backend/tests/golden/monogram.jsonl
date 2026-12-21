@@ -1,0 +1,20 @@
+{"args":[""],"result":"?"}
+{"args":["Acme Switchgear LLP"],"result":"AS"}
+{"args":["Acme Switchgear Private Limited"],"result":"AS"}
+{"args":["Acme Switchgear Pvt. Ltd."],"result":"AS"}
+{"args":["Autonics Automation India Pvt. Ltd."],"result":"AA"}
+{"args":["Avinya Engineers Pvt. Ltd."],"result":"AE"}
+{"args":["Digital Instruments & Control Systems"],"result":"DI"}
+{"args":["Glorious Electronics"],"result":"GE"}
+{"args":["India Pvt. Ltd."],"result":"IN"}
+{"args":["Omron Automation Pvt. Ltd."],"result":"OA"}
+{"args":["SAMPLE AUTOMATION SOLUTIONS Pvt. Ltd."],"result":"SA"}
+{"args":["SAMPLE CONTROLS Pvt. Ltd."],"result":"SC"}
+{"args":["Shah Hardware Stores"],"result":"SH"}
+{"args":["Shree Ganesh Traders"],"result":"SG"}
+{"args":[""],"result":"?"}
+{"args":["The Autonics Pvt Ltd"],"result":"AU"}
+{"args":["a & b"],"result":"AB"}
+{"args":["X"],"result":"X"}
+{"args":["Shah Hardware Stores"],"result":"SH"}
+{"args":["123 Traders"],"result":"1T"}

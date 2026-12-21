@@ -25,7 +25,9 @@ git push -u origin main
 
 ## 3. App: Render
 
-1. Choose New, then Blueprint, and pick the repository. Render reads `render.yaml`.
+1. Choose New, then Blueprint, and pick the repository. Render reads `render.yaml`. It sets up a
+   Python service whose build also builds the screens with Node, which Render's Python runtime
+   includes.
 2. Fill in the two values it asks for:
    - `MONGODB_URI`: the connection string from step 1.
    - `SIGNUP_CODE`: a phrase you make up, at least 8 characters. Only someone who knows it can start a new team.
@@ -48,4 +50,5 @@ string or the Network Access setting is wrong.
 
 ## Update later
 
-Commit and push. Render rebuilds by itself, and records and photos stay in Atlas.
+Commit and push. Render rebuilds by itself, and records and photos stay in Atlas. A change to
+`render.yaml` is applied by the Blueprint on the same push.

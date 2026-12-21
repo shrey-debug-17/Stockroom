@@ -1,4 +1,4 @@
-import { headingFromPdfItems, linesFromPdfItems } from "../../../shared/pdfText";
+import { headingFromPdfItems, linesFromPdfItems } from "./pdfText";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 

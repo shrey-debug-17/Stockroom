@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { LabelRect } from "../../../shared/labelFinder";
+import type { LabelRect } from "../ocr/labelFinder";
 import { fetchFile, messageOf } from "../api";
 import { openPdf, renderPage } from "../ocr/pdf";
 

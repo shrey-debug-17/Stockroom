@@ -1,8 +1,8 @@
 import { ArrowLeft, FileUp, Search } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
 import { Link } from "wouter";
-import { formatDay } from "../../../shared/dates";
-import { looseCode } from "../../../shared/reconcile";
+import { formatDay } from "../rules/dates";
+import { looseCode } from "../rules/lines";
 import { messageOf, refreshAll, trpc, type ChallanImport } from "../api";
 import { toast } from "../components/toast";
 import { Nameplate } from "../components/Nameplate";

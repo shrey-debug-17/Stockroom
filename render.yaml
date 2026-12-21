@@ -1,15 +1,21 @@
 # Render reads this file to set up the service. The two values marked `sync: false` are asked
 # for during setup and are never stored in this file.
+#
+# The server is Python (backend/). The build also needs Node, which Render's Python runtime
+# includes, to build the screens (client/) into dist/client, which the Python server serves.
+# Python's version is in .python-version.
 services:
   - type: web
     name: stockroom
-    runtime: node
+    runtime: python
     plan: free
     region: singapore
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    buildCommand: pip install -r requirements.txt && npm ci --include=dev && npm run build
+    startCommand: python -m backend.main
     healthCheckPath: /api/health
     envVars:
+      - key: APP_ENV
+        value: production
       - key: NODE_VERSION
         value: "22"
       - key: FILE_STORE

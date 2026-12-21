@@ -1,21 +1,35 @@
 # Architecture
 
-One Node.js process serves the React app and the API.
+One Python process (FastAPI on uvicorn) serves the API and the built screens. The screens run in
+the browser, so they stay TypeScript and React; they read photos and PDFs on the phone and send
+the text to the server, which reads it into fields with the Python rules.
 
 ```
-Browser                              Server                          Storage
-React, Vite                          Express, tRPC
-Tesseract.js, PDF.js, ZXing  ----->  router.ts   checks input
-                                     services/   rules and queries -> MongoDB (official driver)
-                                     services/files.ts ------------> private folder or MongoDB
+Browser (TypeScript)                 Server (Python)                 Storage
+React, Vite, React Query             FastAPI
+Tesseract.js, PDF.js, ZXing  ----->  api/procedures.py  checks input
+rpc.ts  /api/rpc/<name>              services/   rules and queries -> MongoDB (PyMongo)
+                                     services/files.py ------------> private folder or MongoDB (GridFS)
 ```
 
 | Folder | Contents |
 | --- | --- |
-| `shared/` | Pure functions: invoice and label reading, quantities, dates, balances |
-| `server/` | API, sign-in, rules, MongoDB access, file storage |
-| `client/` | Screens and the in-browser OCR |
-| `tests/` | `unit` for `shared/`, `integration` for the API on a real MongoDB |
+| `backend/rules/` | Pure functions: invoice and label reading, supplier rules, quantities, dates, balances, challan registers |
+| `backend/services/` | Sign-in, invoices, receiving, stock, challans, reports, files, clean-up |
+| `backend/api/` | Every API call (`procedures.py`), input checks (`check.py`), output shapes (`contract.py`) |
+| `client/` | Screens, the API client, and the in-browser OCR |
+| `tests/` | `backend/tests` (pytest) for the server; `tests/unit` for the phone's photo reading; `tests/integration` for the API on a real MongoDB |
+
+**The API.** A read is `GET /api/rpc/<name>?input=<json>`, a change is `POST /api/rpc/<name>` with a
+JSON body. The answer is `{"data": …}`, or `{"error": {"message", "code", "httpStatus"}}`.
+`python -m backend.api.typescript` writes `client/src/api-contract.ts` from `contract.py` and the
+input checks, so the screens are type-checked against what Python really returns; `npm run check`
+fails if it is out of date.
+
+**One set of rules.** The server decides with the Python rules. The phone keeps TypeScript copies of
+only what it shows while the receiver types (whether a code matches a line, totals, grouping) and the
+label reader it uses to decide whether to read a photo again. `backend/tests/golden` holds recorded
+answers that both languages must give (`test_golden.py` and `tests/unit/sameAsServer.test.ts`).
 
 ## Where this version came from
 
@@ -52,7 +66,7 @@ calendar days. Events are stored as UTC times.
 transactions. Each line keeps a permanent ID that receipts point to. A line with receipts can't be
 removed.
 
-**Each regular supplier has its own reading rule** (`shared/supplierRules.ts`): Autonics, Omron,
+**Each regular supplier has its own reading rule** (`backend/rules/supplier_rules.py`): Autonics, Omron,
 Avinya, Glorious and DICS. A rule is picked by the supplier's name or invoice-number pattern printed
 first on the page, and reads that layout's number, date and rows; any field it can't find falls back
 to the general reader. Tables carry on across pages: a page's repeated header (supplier, buyer, column
@@ -104,14 +118,14 @@ teammates join with their invite code.
 punctuation), or on description when there is no code. A confirmed receipt stores `allocations`, the units it
 put on each line. Receipts saved before this existed have none, and count fully on their one line.
 
-**Reports are built on request** in `server/services/documents.ts`: PDF with pdf-lib (an uploaded invoice PDF's
-own pages are copied in), Excel with exceljs, and photos shrunk with sharp. They are served only to the
+**Reports are built on request** in `backend/services/documents.py`: PDF with ReportLab and pypdf (an
+uploaded invoice PDF's own pages are copied in), Excel with openpyxl, and photos shrunk with Pillow. They are served only to the
 signed-in team and never cached.
 
 **Labels are measured at their own angle**, so tilted or skewed labels are still found. On a stack, the three
 largest labels are also read up close, straightened and turned until their text reads best.
 
-**Boxes are counted by their labels.** `shared/labelFinder.ts` keeps only white, colourless spots in a
+**Boxes are counted by their labels.** `client/src/ocr/labelFinder.ts` keeps only white, colourless spots in a
 900-pixel copy of the photo and counts those shaped and sized like labels, with plain image processing and no
 model. "White" is judged five ways: bright against the whole photo, bright against the nearby area, and three
 cuts on whiteness (brightness minus colour), which finds labels in shade where they are barely brighter than

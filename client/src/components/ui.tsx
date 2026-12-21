@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { Balance } from "../../../shared/reconcile";
+import type { Balance } from "../rules/lines";
 import { messageOf } from "../api";
 import type { Reading } from "../readings";
 

@@ -1,4 +1,4 @@
-import type { Balance } from "../../../shared/reconcile";
+import type { Balance } from "../rules/lines";
 import { show } from "./ui";
 
 interface Row {

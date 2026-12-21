@@ -1,0 +1,13 @@
+# The server. Pinned so every deploy runs exactly what was tested.
+fastapi==0.168.3
+starlette==1.7.0
+uvicorn==0.54.0
+pymongo==4.20.3
+regex==2026.12.19
+pypdfium2==5.14.0
+pypdf==6.17.0
+reportlab==5.0.1
+openpyxl==3.1.5
+pillow==13.0.0
+httpx==0.29.0
+python-dotenv==1.2.3

@@ -1,4 +1,4 @@
-import { monogram } from "../../../shared/supplier";
+import { monogram } from "../rules/supplier";
 
 /**
  * A company's logo on a white plate, or its initials when there is no logo yet. The plate

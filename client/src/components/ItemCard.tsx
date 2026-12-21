@@ -1,9 +1,9 @@
 import { Check, ImageOff, Minus, Plus, RotateCw, SquareDashedMousePointer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { onPhoto } from "../../../shared/boxCount";
-import type { LabelRect } from "../../../shared/labelFinder";
-import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../../../shared/quantity";
-import { compareLine, groupLines } from "../../../shared/reconcile";
+import { onPhoto } from "../ocr/boxCount";
+import type { LabelRect } from "../ocr/labelFinder";
+import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../rules/quantity";
+import { compareLine, groupLines } from "../rules/lines";
 import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api";
 import { skipReading, startLabelReading, useReading } from "../readings";
 import { FileView } from "./FileView";

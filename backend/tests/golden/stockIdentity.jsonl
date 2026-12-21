@@ -1,0 +1,35 @@
+{"args":[{"code":"3G3MX2-A4015-VV2","name":"NOT FOR RETAIL SALE"},{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"}],"result":{"code":"3G3MX2-A4015-V2","name":"INVERTER 1.5KW"}}
+{"args":[{"code":"3G3MX2-A4O15-V2","name":""},{"productCode":"3G3MX2-A4015-V2","description":"3G3MX2-A4015-V2 INVERTER 1.5KW"}],"result":{"code":"3G3MX2-A4015-V2","name":"INVERTER 1.5KW"}}
+{"args":[{"code":"E2B-S08KN04-WP-C1","name":"PROXIMITY SENSOR"},{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"}],"result":{"code":"E2B-S08KN04-WP-C1","name":"PROXIMITY SENSOR"}}
+{"args":[{"code":"E2B-S08KN04-WP-C1","name":""},{"productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI"}],"result":{"code":"E2B-S08KN04-WP-C1","name":"2M OMI"}}
+{"args":[{"code":"X-100","name":"CIRCUIT BREAKER"},{"productCode":"X-100","description":""}],"result":{"code":"X-100","name":"CIRCUIT BREAKER"}}
+{"args":[{"code":"X-100","name":"Not for retail sale"},{"productCode":"X-100","description":""}],"result":{"code":"X-100","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab77526e42bad0729167","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"E2B-S08KN04-WP-C1","name":"PROXIMITY SENSOR"},{"_id":"6b28ab77526e42bad072917a","productCode":"E2B 2076A","description":"E2B-S08KN04-WP-C1 2M OMI","orderedQty":30,"unit":"units"}],"result":{"code":"E2B-S08KN04-WP-C1","name":"PROXIMITY SENSOR"}}
+{"args":[{"code":"E2B-SOBKNO4-WP-C1","name":"PROXIMITY SENSOR"},{"_id":"6b28ab77526e42bad0729187","productCode":"E2B-SOBKNO4-WP-C1","description":"","orderedQty":5,"unit":"units"}],"result":{"code":"E2B-SOBKNO4-WP-C1","name":"PROXIMITY SENSOR"}}
+{"args":[{"code":"B2PB-B1D","name":"PUSH BUTTON"},{"_id":"6b28ab78526e42bad0729193","productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":"PUSH BUTTON"}}
+{"args":[{"code":"B2PB-B1DD","name":"NOT FOR RETAIL SALE"},{"_id":"6b28ab78526e42bad0729193","productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":"PUSH BUTTON"}}
+{"args":[{"code":"B2PB-B1D","name":"PUSH BUTTON"},{"_id":"6b28ab78526e42bad0729193","productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":"PUSH BUTTON"}}
+{"args":[{"code":"B2PB-B1DD","name":"NOT FOR RETAIL SALE"},{"_id":"6b28ab78526e42bad0729193","productCode":"B2PB-B1D","description":"B2PB-B1D PUSH BUTTON","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":"PUSH BUTTON"}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab78526e42bad07291a9","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab78526e42bad07291b4","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"TCN4S-24R","name":""},{"_id":"6b28ab78526e42bad07291b5","productCode":"TCN4S-24R","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"TCN4S-24R","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab78526e42bad07291b4","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab78526e42bad07291cb","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"SA-TB2","name":""},{"_id":"6b28ab79526e42bad07291f2","productCode":"SA-TB2","description":"TRIANGLE 2HOLE","orderedQty":8,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE"}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad07291f1","productCode":"SA-TB2","description":"TRIANGLE 2HOLE","orderedQty":10,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE"}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad07291f1","productCode":"SA-TB2","description":"TRIANGLE 2HOLE","orderedQty":10,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE"}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad0729209","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad0729214","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad0729214","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab79526e42bad072922d","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7a526e42bad072923e","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7a526e42bad0729263","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7a526e42bad0729263","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7e526e42bad07292d7","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7e526e42bad07292d7","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7e526e42bad07292d7","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"B2PB-B1D","name":""},{"_id":"6b28ab7e526e42bad07292d7","productCode":"B2PB-B1D","description":"","orderedQty":20,"unit":"units"}],"result":{"code":"B2PB-B1D","name":""}}
+{"args":[{"code":"SA-TB2","name":""},{"_id":"6b28ab80526e42bad0729321","productCode":"SA-TB2","description":"TRIANGLE 2HOLE","orderedQty":10,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE"}}
+{"args":[{"code":"SA-TB2","name":""},{"_id":"6b28ab80526e42bad0729333","productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”","orderedQty":20,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE ₹ “quoted”"}}
+{"args":[{"code":"SA-TB2","name":""},{"_id":"6b28ab80526e42bad0729333","productCode":"SA-TB2","description":"TRIANGLE 2HOLE ₹ “quoted”","orderedQty":20,"unit":"units"}],"result":{"code":"SA-TB2","name":"TRIANGLE 2HOLE ₹ “quoted”"}}

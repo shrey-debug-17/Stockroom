@@ -1,0 +1,11 @@
+{"args":["FOR TRIAL",0,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["for trail",1,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["WILL GET BACK",2,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["given on loan",3,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["DEMO UNIT",4,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["for testing",5,["FOR TRIAL","for trail","WILL GET BACK","given on loan","DEMO UNIT","for testing"]],"result":"trial"}
+{"args":["1 is in kalin Technology and 1 is in Tulasi Laser"],"result":"trial"}
+{"args":["2 nos lying at customer site"],"result":"trial"}
+{"args":["RETURNABLE IF DEFECTIVE"],"result":"other"}
+{"args":["FOR TRIAL, BILL DONE (5-6-26)"],"result":"billed"}
+{"args":["MATERIAL RETURN (RTS)"],"result":"returned"}

@@ -1,54 +1,44 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createTRPCClient, httpLink } from "@trpc/client";
 import ExcelJS from "exceljs";
 import { MongoClient, ObjectId, type Db } from "mongodb";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { createApp, handleErrors } from "../../server/app";
-import { createDatabase, type Database } from "../../server/db";
-import type { AppRouter } from "../../server/router";
-import { KEEP_CORRECTED_PHOTOS, removeOldPhotos } from "../../server/services/cleanup";
-import { localFileStore, mongoFileStore } from "../../server/services/files";
+import { createClient } from "../../client/src/rpc";
+import { startPython, type PythonServer } from "../python";
 
 const mongo = inject("mongo");
 let base = "";
-let server: Server;
-let database: Database;
+let server: PythonServer;
 let storage: string;
+let KEEP_CORRECTED_PHOTOS = true;
 let raw: Db;
 let rawClient: MongoClient;
 
 beforeAll(async () => {
   if (!mongo) return;
   storage = await mkdtemp(path.join(tmpdir(), "stockroom-"));
-  database = createDatabase(mongo.uri, mongo.db);
-  // Stands in for Google's favicon service: a real logo for one site, the tiny globe for others.
-  const fetchLogo = async (domain: string) =>
-    domain === "autonics.com"
-      ? sharp({ create: { width: 128, height: 128, channels: 4, background: { r: 230, g: 60, b: 30, alpha: 1 } } }).png().toBuffer()
-      : sharp({ create: { width: 16, height: 16, channels: 4, background: { r: 120, g: 120, b: 120, alpha: 1 } } }).png().toBuffer();
-  const app = createApp({ database, files: localFileStore(storage), production: true, cookieSecure: false, trustProxy: 1, fetchLogo });
-  app.use(handleErrors);
-  server = await new Promise((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // The Python server, on its own port, with Google's favicon service replaced by fake logos.
+  server = await startPython({ mongo: mongo.uri, db: mongo.db, storage, trustProxy: 1 });
+  base = server.url;
+  KEEP_CORRECTED_PHOTOS = ((await (await fetch(`${base}/__test/settings`)).json()) as { keepCorrectedPhotos: boolean }).keepCorrectedPhotos;
   rawClient = await MongoClient.connect(mongo.uri);
   raw = rawClient.db(mongo.db);
-});
+}, 60_000);
 
 afterAll(async () => {
   if (!mongo) return;
-  server.close();
-  await database.close();
+  await server.stop();
   await rawClient.close();
   await rm(storage, { recursive: true, force: true });
 });
+
+/** Test-only calls into the Python server (backend/testing.py). */
+const removeOldPhotos = async () => ((await (await fetch(`${base}/__test/remove-old-photos`, { method: "POST" })).json()) as { removed: number }).removed;
+const rebuildStock = async (teamId: ObjectId) => fetch(`${base}/__test/rebuild-stock`, { method: "POST", body: JSON.stringify({ teamId: teamId.toHexString() }) });
+const stored = async (key: string) => (await fetch(`${base}/__test/stored`, { method: "POST", body: JSON.stringify({ key }) })).status === 200;
 
 /** A browser stand-in: keeps its own cookie and talks to the API over HTTP. */
 let nextAddress = 1;
@@ -61,9 +51,7 @@ function person(address = `198.51.100.${nextAddress++ % 250}`) {
     if (set) cookie = set.split(";")[0]!;
     return response;
   };
-  const api = createTRPCClient<AppRouter>({
-    links: [httpLink({ url: `${base}/api/trpc`, fetch: (url, init) => request(String(url), init as RequestInit) })],
-  });
+  const api = createClient(base, (url, init) => request(url, init));
   return {
     api,
     request,
@@ -200,9 +188,8 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const before = await p.api.stock.list.query();
     expect(before.products.map((x) => [x.code, x.name, x.onHand])).toEqual([["B2PB-B1D", "PUSH BUTTON", 16]]);
 
-    const { rebuildStock } = await import("../../server/services/upgrade");
     const { teamId } = (await raw.collection("receipts").findOne({ batchId: new ObjectId(batchId) }))!;
-    await rebuildStock(await database.ready(), teamId);
+    await rebuildStock(teamId);
     expect((await p.api.stock.list.query()).products.map((x) => [x.code, x.name, x.onHand])).toEqual([["B2PB-B1D", "PUSH BUTTON", 16]]);
     expect(await p.api.stock.check.query()).toMatchObject({ ok: true });
     expect((await raw.collection("teams").findOne({ _id: teamId }))!.stockVersion).toBe(2);
@@ -628,7 +615,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const p = await signUp();
     expect((await p.upload(new TextEncoder().encode("<svg onload=alert(1)>"), "x.png")).status).toBe(400);
     expect((await p.upload(new Uint8Array(26 * 1024 * 1024))).status).toBe(413);
-    const crossSite = await p.request(`${base}/api/trpc/auth.logout`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" });
+    const crossSite = await p.request(`${base}/api/rpc/auth.logout`, { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" });
     expect(crossSite.status).toBe(403);
     const { email } = await p.api.auth.account.query();
     for (let i = 0; i < 10; i++) await expect(person("203.0.113.8").api.auth.login.mutate({ email, password: "wrong" })).rejects.toThrow(/don't match/);
@@ -642,20 +629,16 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const { email } = await p.api.auth.account.query();
     expect((await raw.collection("users").findOne({ email }))!.passwordHash).toMatch(/^scrypt\$/);
     await p.api.auth.logout.mutate();
-    const replay = await fetch(`${base}/api/trpc/invoices.list?input=${encodeURIComponent('{"search":""}')}`, { headers: { cookie: `stockroom_session=${token}` } });
+    const replay = await fetch(`${base}/api/rpc/invoices.list?input=${encodeURIComponent('{"search":""}')}`, { headers: { cookie: `stockroom_session=${token}` } });
     expect(replay.status).toBe(401);
   });
 });
 
 describe.skipIf(!mongo)("set up for a public address", () => {
   it("needs the setup code for a new team but not for a teammate, and keeps files in MongoDB", async () => {
-    const app = createApp({ database, files: mongoFileStore(database.fileBucket), production: true, cookieSecure: false, signupCode: "open sesame 42", trustProxy: 1 });
-    app.use(handleErrors);
-    const hosted = await new Promise<Server>((resolve) => {
-      const s = app.listen(0, "127.0.0.1", () => resolve(s));
-    });
+    const hosted = await startPython({ mongo: mongo!.uri, db: mongo!.db, fileStore: "mongodb", signupCode: "open sesame 42", trustProxy: 1 });
     const local = base;
-    base = `http://127.0.0.1:${(hosted.address() as AddressInfo).port}`;
+    base = hosted.url;
     try {
       const form = { name: "Owner", email: "hosted-owner@example.test", password: "a long password", teamName: "", inviteCode: "" };
       const owner = person();
@@ -682,7 +665,7 @@ describe.skipIf(!mongo)("set up for a public address", () => {
       await person().api.auth.register.mutate({ ...form, email: "other@example.test", signupCode: "open sesame 42" });
     } finally {
       base = local;
-      hosted.close();
+      await hosted.stop();
     }
   });
 });
@@ -881,10 +864,8 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
     await raw.collection("files").updateMany({ _id: { $in: old } }, { $set: { "uploaded.at": fourDaysAgo } });
     const keys = Object.fromEntries((await raw.collection("files").find({ _id: { $in: old } }).toArray()).map((f) => [f._id.toHexString(), f.storageKey as string]));
 
-    const store = localFileStore(storage);
-    const c = await database.ready();
-    expect(await removeOldPhotos(c, store)).toBeGreaterThanOrEqual(3);
-    expect(await removeOldPhotos(c, store)).toBe(0); // nothing left to do
+    expect(await removeOldPhotos()).toBeGreaterThanOrEqual(3);
+    expect(await removeOldPhotos()).toBe(0); // nothing left to do
 
     const exists = async (id: string) => (await p.request(`${base}/api/files/${id}`)).status === 200;
     expect(await exists(counted.fileId)).toBe(false);
@@ -896,7 +877,7 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
     // A photo whose box count was corrected by hand is training data, kept while that is switched on.
     expect(await exists(corrected.fileId)).toBe(KEEP_CORRECTED_PHOTOS);
     // The contents are really gone, not just hidden.
-    await expect(store.get(keys[counted.fileId]!)).rejects.toThrow();
+    expect(await stored(keys[counted.fileId]!)).toBe(false);
 
     const items = Object.fromEntries((await p.api.receiving.batch.query({ id: batchId })).items.map((i) => [i.id, i]));
     expect(items[counted.photoId]).toMatchObject({ photoRemoved: true, total: 2 });
@@ -909,7 +890,7 @@ describe.skipIf(!mongo)("deleting old box photos", () => {
 
     // Once an unfinished item is confirmed, its old photo goes on the next run.
     await p.api.receiving.confirm.mutate({ ...item(unfinished.photoId, lineId, { boxes: 1, total: 1 }), acceptDuplicate: false });
-    await removeOldPhotos(c, store);
+    await removeOldPhotos();
     expect(await exists(unfinished.fileId)).toBe(false);
 
     // Reports still build and say what happened.
@@ -1074,18 +1055,12 @@ describe.skipIf(!mongo)("reports", () => {
 
 describe("with the database down", () => {
   it("answers clearly and gives away no connection details", async () => {
-    const down = createDatabase("mongodb://user:hunter2@127.0.0.1:1/?serverSelectionTimeoutMS=200", "x");
-    const app = createApp({ database: down, files: localFileStore(tmpdir()), production: true, cookieSecure: false });
-    app.use(handleErrors);
-    const s = await new Promise<Server>((resolve) => {
-      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
-    const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    const down = await startPython({ mongo: "mongodb://user:hunter2@127.0.0.1:1/?serverSelectionTimeoutMS=200", db: "x" });
+    const url = down.url;
     expect((await fetch(`${url}/api/health`)).status).toBe(503);
-    const body = await (await fetch(`${url}/api/trpc/auth.me`)).text();
+    const body = await (await fetch(`${url}/api/rpc/auth.me`)).text();
     expect(body).toContain("Can't reach the database");
     expect(body).not.toMatch(/hunter2|127\.0\.0\.1|stack/);
-    s.close();
-    await down.close();
+    await down.stop();
   });
 });

@@ -1,6 +1,6 @@
 import { Mail } from "lucide-react";
 import { Link } from "wouter";
-import { formatDay } from "../../../shared/dates";
+import { formatDay } from "../rules/dates";
 import { show } from "./ui";
 
 /**

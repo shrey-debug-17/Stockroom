@@ -22,17 +22,26 @@ key. Stockroom never holds the Gmail password. PDFs with digital text are filled
 scanned ones are read on the phone when opened. The same attachment, the same PDF or the same
 supplier and invoice number arriving again makes no second invoice.
 
-Needs Node.js 22.13 or newer.
+The server is Python (FastAPI, in `backend/`). The screens are TypeScript and React (in
+`client/`), because phone browsers only run JavaScript; they also read photos on the phone
+before anything is uploaded. Both share one MongoDB.
+
+Needs Python 3.13 and Node.js 22.13 or newer (Node builds the screens).
 
 ## Try it on your computer
 
 ```
+python -m venv .venv
+.venv\Scripts\activate          (Mac or Linux: source .venv/bin/activate)
+pip install -r requirements-dev.txt
 npm install
 npm run dev:local
 ```
 
 Open http://localhost:3000 and create an account. This runs its own MongoDB, which the first
-start downloads. Data stays in `.data/` and files in `storage/`.
+start downloads. Data stays in `.data/` and files in `storage/`. The Python server runs on port
+3001 and reloads when a file in `backend/` changes; port 3000 serves the screens and passes `/api`
+to it. The npm commands use `.venv`'s Python when that folder exists.
 
 ## Use your own MongoDB
 
@@ -53,15 +62,18 @@ camera window on a computer needs `http://localhost` or HTTPS, which is a browse
 ## Update from an earlier copy
 
 Stop the app, then copy your `.env`, `.data/` and `storage/` into the new folder before starting it.
-They hold your settings, records and photos. Then run `npm install` again.
+They hold your settings, records and photos. Then run `pip install -r requirements-dev.txt` and
+`npm install` again.
 
 ## Put it online
 
 Follow `DEPLOY.md` for Render and MongoDB Atlas. To run it on a server of your own:
 
 ```
+pip install -r requirements.txt
+npm ci --include=dev
 npm run build
-npm start
+APP_ENV=production python -m backend.main
 ```
 
 Serve it over HTTPS, because sign-in cookies are HTTPS-only in production. Set `SIGNUP_CODE`, or
@@ -74,13 +86,27 @@ anyone who finds the address can start a team. If the server's disk doesn't surv
 | --- | --- |
 | `npm run dev:local` | Development, with its own local MongoDB |
 | `npm run dev` | Development, using `MONGODB_URI` |
-| `npm run check` | Type-check |
-| `npm test` | All tests |
-| `npm run test:unit` | Reading and quantity tests only, no database |
-| `npm run build`, `npm start` | Production build and server |
+| `npm run check` | Type-check the screens, and check `client/src/api-contract.ts` is up to date |
+| `npm run contract` | Rewrite `client/src/api-contract.ts` after changing what the API takes or returns |
+| `npm test` | All tests: Python, then TypeScript |
+| `npm run test:python` | The server's tests (`pytest backend/tests`), no database needed |
+| `npm run test:client` | The phone's photo reading, and the API tests against the Python server |
+| `npm run build` | Build the screens into `dist/client`, which the Python server serves |
 | `npm run db:init` | Check the connection and create indexes |
+| `python -m backend.rules parseInvoice` | Run one reading rule on JSON from standard input |
 
-The API tests need a real MongoDB. They use `TEST_MONGODB_URI` if it is set, otherwise they start
+## Where things are
+
+| Folder | What it holds |
+| --- | --- |
+| `backend/rules/` | Reading invoices, labels and challan registers; one rule per supplier in `supplier_rules.py` |
+| `backend/services/` | Invoices, receiving, stock, challans, reports, sign-in |
+| `backend/api/` | The API: `procedures.py` lists every call, `check.py` checks what comes in, `contract.py` says what goes out |
+| `client/src/` | The screens. `rpc.ts` calls the API, typed from `api-contract.ts`, which is made from `contract.py` |
+| `client/src/ocr/` | Reading photos and PDFs on the phone |
+| `client/src/rules/` | The few rules the phone shows while typing. `tests/unit/sameAsServer.test.ts` keeps them the same as Python's |
+
+The API tests (`tests/integration`) start the Python server and need a real MongoDB. They use `TEST_MONGODB_URI` if it is set, otherwise they start
 a temporary server. They never use `MONGODB_URI`, and they delete the database they create. If
 no server can start, they are skipped with a warning, so check for "skipped" in the summary.
 Stock changes run as transactions, so `TEST_MONGODB_URI` must be a replica set. Atlas always is.

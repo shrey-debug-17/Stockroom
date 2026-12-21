@@ -1,0 +1,79 @@
+"""
+Box photos are only needed while an item is being counted, so their contents are deleted to keep
+the free database under its size limit. A photo goes 72 hours after upload, or once its item is
+confirmed or removed, whichever is later. Invoice files are kept: they are the record of what was
+billed. Uploads nothing refers to (such as an uploaded logo's original) go after 72 hours too.
+
+Only the contents are deleted. The file record stays, so the duplicate-photo check and the history
+still work, and the app shows that the photo was deleted rather than a broken image.
+"""
+
+import logging
+import threading
+from datetime import datetime, timedelta
+
+from ..core import now as current_time
+from .files import FileStore
+
+log = logging.getLogger("stockroom")
+
+KEEP_PHOTOS_FOR = timedelta(hours=72)
+
+KEEP_CORRECTED_PHOTOS = True
+"""
+While True, photos whose box count a person corrected by hand are never deleted: they are the
+training data for a box-detection model (Team page, Box-count training data). Set it to False to
+delete them after 72 hours like every other counted photo.
+"""
+
+
+def remove_old_photos(db, store: FileStore, now: datetime | None = None) -> int:
+    now = now or current_time()
+    cutoff = now - KEEP_PHOTOS_FOR
+    old = list(db.files.find({"removedAt": {"$exists": False}, "uploaded.at": {"$lte": cutoff}}, {"_id": 1, "storageKey": 1}).limit(500))
+    if not old:
+        return 0
+    ids = [f["_id"] for f in old]
+    invoices = list(db.invoices.find({"fileId": {"$in": ids}}, {"fileId": 1}))
+    photos = list(db.photos.find({"fileId": {"$in": ids}}, {"_id": 1, "fileId": 1, "state": 1, "seedKey": 1, "boxesSeen.by": 1}))
+    confirmed = {str(r["photoId"]) for r in db.receipts.find({"photoId": {"$in": [p["_id"] for p in photos]}, "status": "confirmed"}, {"photoId": 1})}
+    keep = {str(i["fileId"]) for i in invoices if i.get("fileId")}
+    for p in photos:
+        done = p["state"] == "discarded" or str(p["_id"]) in confirmed
+        corrected = KEEP_CORRECTED_PHOTOS and ((p.get("boxesSeen") or {}).get("by") == "marked") and p["state"] != "discarded"
+        if not done or "seedKey" in p or corrected:
+            keep.add(str(p["fileId"]))
+
+    removed = 0
+    for file in old:
+        if str(file["_id"]) in keep:
+            continue
+        # Marked first: if the delete fails, nothing points at missing contents, and a later run
+        # can't half-delete it again. The contents are then removed.
+        marked = db.files.update_one({"_id": file["_id"], "removedAt": {"$exists": False}}, {"$set": {"removedAt": now}})
+        if marked.modified_count == 0:
+            continue
+        try:
+            store.remove(file["storageKey"])
+        except Exception as error:  # noqa: BLE001
+            log.error("Couldn't delete a photo's contents: %s", error)
+        removed += 1
+    return removed
+
+
+def schedule_cleanup(ready, store: FileStore) -> threading.Event:
+    """Runs the clean-up now and then every hour while the server is up. Set the event to stop it."""
+    stop = threading.Event()
+
+    def run() -> None:
+        while not stop.is_set():
+            try:
+                n = remove_old_photos(ready(), store)
+                if n > 0:
+                    log.info("Deleted %d box %s older than 72 hours to save space.", n, "photo" if n == 1 else "photos")
+            except Exception as error:  # noqa: BLE001
+                log.error("Photo clean-up failed: %s", error)
+            stop.wait(60 * 60)
+
+    threading.Thread(target=run, name="photo-cleanup", daemon=True).start()
+    return stop

@@ -1,9 +1,12 @@
-import { hasText, headingFromOcrLines } from "../../../shared/pdfText";
-import type { InvoiceText } from "../../../shared/invoiceParser";
-import { boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "../../../shared/boxCount";
-import { focusMap, subjectArea } from "../../../shared/focus";
-import { findLabels, type LabelRect } from "../../../shared/labelFinder";
-import { parseLabel } from "../../../shared/labelParser";
+import { hasText, headingFromOcrLines } from "./pdfText";
+import type { Procedures } from "../api-contract";
+import { boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "./boxCount";
+import { focusMap, subjectArea } from "./focus";
+import { findLabels, type LabelRect } from "./labelFinder";
+import { parseLabel } from "../rules/labels";
+
+/** What the phone read from an invoice, sent to the server to be read into fields. */
+export type InvoiceText = Procedures["invoices.applyReading"]["input"]["text"];
 import { MODE, recognise, type OcrLine } from "./engine";
 import { clean, crop, openImage, straighten, turn, unrule, type Region } from "./image";
 import { openPdf, pageText, renderPage } from "./pdf";

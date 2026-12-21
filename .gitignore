@@ -16,3 +16,8 @@ training/crossval/
 training/models/
 *.pt
 *.onnx
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

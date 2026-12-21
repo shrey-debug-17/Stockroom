@@ -1,8 +1,8 @@
 import { Mail, PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { formatDay } from "../../../shared/dates";
-import { UNIT } from "../../../shared/quantity";
+import { formatDay } from "../rules/dates";
+import { UNIT } from "../rules/quantity";
 import { api, messageOf, refreshAll, trpc, type Invoice } from "../api";
 import { FileView } from "../components/FileView";
 import { toast } from "../components/toast";

@@ -1,0 +1,660 @@
+"""
+Turns OCR or PDF text into editable invoice suggestions. Nothing here is trusted: every value goes
+to a review screen, and a field that can't be read stays empty instead of being guessed.
+"""
+
+import math
+from typing import TypedDict
+
+from .dates import find_dates
+from .js import re
+from .quantity import COUNT_UNIT_PATTERN, normalise_unit, round_qty
+from .reconcile import loose_code
+from .supplier_rules import PAGE_BREAK, SupplierRule, rule_for
+
+
+class InvoiceText(TypedDict, total=False):
+    """Text from each OCR pass. A digital PDF only has `full` and `heading`."""
+
+    full: str
+    header: str
+    items: str
+    codes: str
+    heading: str
+    """Lines printed in the largest type near the top of the first page, largest first."""
+
+
+class SuggestedLine(TypedDict):
+    productCode: str
+    description: str
+    orderedQty: float | None
+    unit: str
+
+
+GSTIN = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]{3}\b", re.I)
+CIN = re.compile(r"\b[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}\b", re.I)
+PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.I)
+TAX_LABEL = re.compile(r"\b(?:gst(?:in|1n|ln)?|uin|cin|c1n|pan|tan|irn|ack|udyam|iec|arn)\b", re.I)
+
+TITLE = re.compile(
+    r"^(?:(?:tax|proforma|commercial|retail|gst)\s+)?invoice\b|original\s+for|duplicate\s+for|triplicate|e-?\s?invoice|delivery\s+challan|^page\b|bill\s+of\s+supply",
+    re.I,
+)
+BUYER_LABEL = re.compile(r"\b(?:buyer|bill(?:ed)?\s*to|ship(?:ped)?\s*to|consignee|customer|deliver(?:y|ed)?\s*(?:to|at)|sold\s*to)\b", re.I)
+ADDRESS = re.compile(
+    r"\b(?:plot|floor|road|rd|street|nagar|sector|phase|industrial\s+(?:area|estate)|building|bldg|tower|near|opp|dist|taluka|village|pin(?:code)?|state\s*(?:name)?|midc|gidc|survey|gala|unit\s+no|shop|block|lane|marg|chowk)\b|\b\d{6}\b",
+    re.I,
+)
+CONTACT = re.compile(r"@|www\.|\b(?:e-?mail|phone|tel|mob(?:ile)?|fax|contact|website)\b", re.I)
+
+# ------------------------------------------------------------------- lines
+
+
+def to_lines(text: str) -> list[str]:
+    text = text.replace("\r", "")
+    text = re.sub(r"[‐‑‒–—]", "-", text)
+    text = re.sub(r"[“”]", '"', text)
+    text = re.sub(r"[‘’]", "'", text)
+    lines = (re.sub(r"\s+", " ", l).strip() for l in text.split("\n"))
+    # Table borders and specks come back as lines with almost no letters or digits.
+    return [l for l in lines if len(re.sub(r"[^A-Za-z0-9]", "", l)) >= 2]
+
+
+# ---------------------------------------------------------------- supplier
+
+SUFFIX = re.compile(
+    r"\b(?:(?:pvt|private|p)\b[\s.,)]*(?:ltd|limited|l[it]d)\b|ltd\b|limited\b|llp\b|inc\b|gmbh\b|corp(?:oration)?\b|co\b\.?\s*,?\s*ltd\b)[.,]?",
+    re.I,
+)
+
+GENERIC = set(
+    "india indian private pvt automation industries industrial technologies technology solutions enterprises systems international trading engineering electricals electronics products services controls group the and & co of".split()
+)
+"""If only these words precede "Pvt. Ltd.", the real name started on the line above."""
+
+
+def _name_like(line: str) -> bool:
+    return (
+        re.search(r"[A-Za-z]{3}", line) is not None
+        and not re.search(r"\d", line)
+        and ":" not in line
+        and len(line) <= 60
+        and not has_invoice_label(line)
+        and not any(p.search(line) for p in (TITLE, BUYER_LABEL, ADDRESS, CONTACT, TAX_LABEL, OTHER_REF_LABEL))
+        and not re.search(r"\b(?:dated?|invoice|payment|description|amount|total)\b", line, re.I)
+    )
+
+
+def _clean_start(text: str) -> str:
+    text = re.sub(r"^[^A-Za-z0-9]+", "", text, count=1)
+    text = re.sub(r"^(?:supplier|seller|vendor|sender|from|sold\s+by|name)\s*(?:name)?\s*[:\-]\s*", "", text, count=1, flags=re.I)
+    text = re.sub(r"^(?:m/s\.?|for)\s+", "", text, count=1, flags=re.I)
+    text = re.sub(r"^[^A-Za-z0-9]+", "", text, count=1)
+    return text.strip()
+
+
+def _tidy_supplier(name: str) -> str:
+    name = re.sub(r"\s+", " ", name)
+    name = re.sub(r"\bpvt\b[.,\s]*", "Pvt. ", name, count=1, flags=re.I)
+    name = re.sub(r"\b(?:ltd|l[it]d)\b[.,]*\s*$", "Ltd.", name, count=1, flags=re.I)
+    name = re.sub(r"[,;:\s]+$", "", name, count=1)
+    return name.strip()
+
+
+def _search_index(pattern: "re.Pattern[str]", text: str) -> int:
+    m = pattern.search(text)
+    return m.start() if m else -1
+
+
+def _supplier_candidates(lines: list[str]) -> list[dict]:
+    out: list[dict] = []
+    buyer_at = -100
+    for i, line in enumerate(lines):
+        if BUYER_LABEL.search(line):
+            buyer_at = i
+        suffix = SUFFIX.search(line)
+        if not suffix:
+            continue
+        name = _clean_start(line[: suffix.end()])
+        signature = re.search(r"(?:^|\s)for\s+", line[: suffix.start()], re.I) is not None
+        if signature:
+            name = _clean_start(re.sub(r"^.*\bfor\s+", "", name, count=1, flags=re.I))
+        before_suffix = name[: max(_search_index(SUFFIX, name), 0)].strip()
+        words = before_suffix.split()
+        above = _clean_start(lines[i - 1]) if i > 0 else ""
+        if above and _name_like(above) and not SUFFIX.search(above):
+            if re.match(r"^[a-z]", name) and not re.match(r"^(?:pvt|private|ltd|limited|llp)\b", name):
+                name = above + name  # "Autonics Aut" + "omation India": split inside a word
+            elif all(re.sub(r"[.,]", "", w.lower()) in GENERIC for w in words):
+                name = f"{above} {name}"
+        name = _tidy_supplier(name)
+        if TAX_LABEL.search(name) or GSTIN.search(name) or CIN.search(name) or PAN.search(name) or CONTACT.search(name):
+            continue
+        if len(re.sub(r"[^A-Za-z]", "", SUFFIX.sub("", name, count=1))) < 2:
+            continue
+        score = 10 - min(i, 8)
+        if i - buyer_at <= 3:
+            score -= 20
+        if signature:
+            score += 9  # "for <supplier>" above the authorised signatory
+        if re.match(r"^[a-z]", name):
+            score -= 8  # the tail of a split name whose start was lost
+        if re.search(r"\d{2,}", name):
+            score -= 6
+        if re.search(r"\b(?:bank|declaration|jurisdiction|insurance)\b", name, re.I):
+            score -= 12
+        out.append({"name": name, "score": score})
+    return out
+
+
+def _heading_name(line: str) -> bool:
+    return (
+        len(re.sub(r"[^A-Za-z]", "", line)) >= 3
+        and len(line) <= 80
+        and not TITLE.search(line)
+        and not has_invoice_label(line)
+        and not any(p.search(line) for p in (BUYER_LABEL, CONTACT, TAX_LABEL, GSTIN, CIN))
+        and not re.search(r"\b(?:original|duplicate|triplicate|copy|page)\b", line, re.I)
+        and len(re.findall(r"\d", line)) <= 2
+    )
+
+
+def _supplier_from_heading(heading: str) -> str:
+    """
+    The supplier's name is the heading printed in the largest type. "TAX INVOICE" and similar
+    titles are often as large, so the largest line that reads as a name wins.
+    """
+    lines = to_lines(heading)
+    for i, line in enumerate(lines):
+        name = _clean_start(line)
+        if not _heading_name(name):
+            continue
+        # A name set on two lines of the same size: "Autonics Automation" / "India Pvt. Ltd."
+        following = _clean_start(lines[i + 1]) if i + 1 < len(lines) else ""
+        if not SUFFIX.search(name) and following and SUFFIX.search(following) and _heading_name(following):
+            return _tidy_supplier(f"{name} {following}")
+        return _tidy_supplier(name)
+    return ""
+
+
+def find_supplier(passes: list[list[str]], heading: str = "") -> str:
+    from_heading = _supplier_from_heading(heading)
+    if from_heading:
+        return from_heading
+    for lines in passes:
+        for l in lines:
+            labelled = re.match(r"^\W*(?:supplier|seller|vendor|sender|sold\s+by)\s*(?:name)?\s*[:\-]\s*(.{3,})$", l, re.I)
+            if labelled:
+                if not SUFFIX.search(labelled[1]):
+                    return _tidy_supplier(labelled[1])
+                break
+    totals: dict[str, dict] = {}
+    for lines in passes:
+        for candidate in _supplier_candidates(lines):
+            key = re.sub(r"[^a-z0-9]", "", candidate["name"].lower())
+            if key in totals:
+                totals[key]["score"] += max(candidate["score"], 1)
+            else:
+                totals[key] = dict(candidate)
+    ranked = sorted(totals.values(), key=lambda c: -c["score"])
+    if ranked and ranked[0]["score"] > -8:
+        return ranked[0]["name"]
+    # No legal suffix anywhere: the first name-like line above the buyer is the best lead.
+    for lines in passes:
+        for line in lines[:8]:
+            if BUYER_LABEL.search(line):
+                break
+            name = _clean_start(line)
+            if _name_like(name) and len(re.sub(r"[^A-Za-z]", "", name)) >= 5:
+                return _tidy_supplier(name)
+    return ""
+
+
+# ---------------------------------------------------------- invoice number
+
+INVOICE_LABEL = re.compile(
+    r"(?<!way\s)(?<!proforma\s)\b(?:[il1|]nv(?:[o0][il1|]ce)?|bill)\s*\.?\s*(?:n[o0]\b|n[o0](?=[.:])|num(?:ber)?\b|#|№)\s*\.?", re.I
+)
+OTHER_REF_LABEL = re.compile(
+    r"\b(?:e-?\s?way\s*bill|ack|order|p\.?o\.?|reference|ref|delivery\s*note|challan|dispatch(?:ed)?|despatch(?:ed)?|lr|rr|vehicle|a/?c|account|ifsc|hsn|sac|irn|gstin|cin|pan|phone|mobile|quotation|contract|serial)\b[^A-Za-z0-9]*(?:doc\w*\s*)?(?:n[o0]s?|num(?:ber)?|#)?\b",
+    re.I,
+)
+
+
+def looks_like_tax_id(token: str) -> bool:
+    t = re.sub(r"[^A-Z0-9]", "", token.upper())
+    if re.match(r"^[0-9OISBZ]{2}[A-Z0-9]{13}$", t) and "/" not in token:
+        return True  # GSTIN, OCR slips included
+    if re.match(r"^[LU1][0-9OISB]{5}[A-Z0-9]{15}$", t):
+        return True  # CIN
+    if re.match(r"^[A-Z]{5}[0-9OISB]{4}[A-Z]$", t) and not re.search(r"[/-]", token):
+        return True  # PAN
+    return len(t) > 22  # IRN fragments and other hashes
+
+
+_NUMBER_TOKEN = re.compile(r"[A-Z0-9][A-Z0-9/\-_.#]*[A-Z0-9]|\d", re.I)
+
+
+def _number_tokens(line: str) -> list[tuple[str, int]]:
+    return [(m[0], m.start()) for m in _NUMBER_TOKEN.finditer(line)]
+
+
+def _number_shape(token: str) -> float:
+    if not re.search(r"\d", token):
+        return -math.inf
+    if looks_like_tax_id(token):
+        return -math.inf
+    if any(d.length >= len(token) - 1 for d in find_dates(token)):
+        return -math.inf
+    if re.match(r"^\d{1,3}(?:[.,]\d+)?$", token) and len(token) < 3:
+        return -4
+    if re.match(r"^\d+\.\d{2}$", token) or re.match(r"^\d+%$", token):
+        return -math.inf
+    score = 0
+    if re.search(r"[A-Z]", token, re.I):
+        score += 3
+    if "/" in token:
+        score += 3
+    elif "-" in token:
+        score += 1
+    if re.search(r"(?:^|\D)(?:20)?\d{2}-\d{2}(?:\D|$)", token):
+        score += 3  # financial year, 26-27
+    if re.match(r"^\d{6}$", token):
+        score -= 2  # pincode shaped
+    if re.match(r"^\d{10,}$", token):
+        score -= 4  # phone, e-way bill or acknowledgement
+    return score
+
+
+_TABLE_HEADER = re.compile(r"\b(?:description|particulars|hsn|sac|qty|quantity|rate|amount|per|disc)\b", re.I)
+
+
+def is_table_header(line: str) -> bool:
+    return len({w.lower() for w in _TABLE_HEADER.findall(line)}) >= 2
+
+
+ORDER_LABEL = re.compile(
+    r"\b(?:(?:buyer'?s?|customer'?s?|purchase|sales|your|our|client'?s?)\s+)?(?:order|p\.?\s?o\.?|s\.?o\.?)\s*\.?\s*(?:n[o0]\b|n[o0](?=[.:/\-])|num(?:ber)?\b|#|ref(?:erence)?\b)\s*\.?",
+    re.I,
+)
+"""The buyer's order number. Used as the invoice number only when the invoice has none."""
+NOT_ORDER_LABEL = re.compile(
+    r"\b(?:e-?\s?way\s*bill|ack|reference|ref|delivery\s*note|challan|dispatch(?:ed)?|despatch(?:ed)?|lr|rr|vehicle|a/?c|account|ifsc|hsn|sac|irn|gstin|cin|pan|phone|mobile|quotation|contract|serial|invoice|inv)\b[^A-Za-z0-9]*(?:doc\w*\s*)?(?:n[o0]s?|num(?:ber)?|#)?\b",
+    re.I,
+)
+
+
+def _join_slashes(line: str) -> str:
+    return re.sub(r"\s*/\s*", "/", line)
+
+
+def find_invoice_number(passes: list[list[str]]) -> str:
+    invoice = _labelled_number(passes, INVOICE_LABEL, OTHER_REF_LABEL)
+    if invoice:
+        return invoice
+    # The label itself was unreadable: accept only a token with a full financial-year pattern.
+    for raw in passes:
+        for line in map(_join_slashes, raw):
+            if is_table_header(line):
+                break
+            if OTHER_REF_LABEL.search(line) or TAX_LABEL.search(line):
+                continue
+            hit = next((token for token, _ in _number_tokens(line) if _number_shape(token) >= 9), None)
+            if hit:
+                return hit
+    # No invoice number at all: the order number stands in for it. Only the header counts, since
+    # rows often repeat the buyer's order number for each product.
+    headers = []
+    for lines in passes:
+        table = next((i for i, l in enumerate(lines) if is_table_header(l)), -1)
+        headers.append(lines if table < 0 else lines[:table])
+    return _labelled_number(headers, ORDER_LABEL, NOT_ORDER_LABEL)
+
+
+def _labelled_number(passes: list[list[str]], label_pattern: "re.Pattern[str]", other_label: "re.Pattern[str]") -> str:
+    scores: dict[str, dict] = {}
+
+    def offer(token: str, score: float) -> None:
+        key = token.upper()
+        # A value found after several labels, or in several passes, is more likely the right one.
+        if key in scores:
+            scores[key]["score"] = max(scores[key]["score"], score) + 1
+        else:
+            scores[key] = {"token": token, "score": score}
+
+    for raw in passes:
+        lines = [_join_slashes(l) for l in raw]
+        for at, line in enumerate(lines):
+            for label in label_pattern.finditer(line):
+                after = label.end()
+                for i in range(at, min(at + 13, len(lines))):
+                    text = lines[i]
+                    if i > at and is_table_header(text):
+                        break
+                    row_penalty = (4 if ADDRESS.search(text) else 0) + (6 if CONTACT.search(text) else 0)
+                    previous = lines[i - 1] if i > at else ""
+                    under_other_label = i - 1 > at and other_label.search(previous) is not None and not label_pattern.search(previous)
+                    for token, index in _number_tokens(text):
+                        if i == at and index < after:
+                            continue
+                        shape = _number_shape(token)
+                        if shape == -math.inf:
+                            continue
+                        lead = text[(after if i == at else 0) : index]
+                        score = shape + 6 - (i - at) * 0.6 - row_penalty
+                        if i == at and not re.search(r"[A-Za-z0-9]", lead):
+                            score += 6  # printed right beside the label
+                        if other_label.search(lead) or TAX_LABEL.search(lead):
+                            score -= 9
+                        if under_other_label:
+                            score -= 4
+                        if shape <= 0 and i > at + 1:
+                            score -= 4  # a bare number needs to sit close to the label
+                        offer(token, score)
+    ranked = sorted(scores.values(), key=lambda s: -s["score"])
+    return re.sub(r"[.\-_]+$", "", ranked[0]["token"], count=1) if ranked and ranked[0]["score"] >= 4 else ""
+
+
+def has_invoice_label(line: str) -> bool:
+    return INVOICE_LABEL.search(line) is not None
+
+
+# -------------------------------------------------------------------- date
+
+
+def find_invoice_date(passes: list[list[str]], invoice_number: str) -> str | None:
+    scores: dict[str, float] = {}
+    for lines in passes:
+        first_label = next((i for i, l in enumerate(lines) if has_invoice_label(l)), -1)
+        for i, line in enumerate(lines):
+            for date in find_dates(line):
+                lead = line[: date.index]
+                above = [lines[i - 1] if i >= 1 else "", lines[i - 2] if i >= 2 else ""]
+                score = 5 - min(i, 20) * 0.15
+                if re.search(r"\b(?:[il1|]nv[o0][il1|]ce|bill)\s*(?:date|dt)\b", lead, re.I):
+                    score += 10
+                elif re.search(r"\bdated?\b", lead, re.I):
+                    score += 5
+                elif any(re.search(r"\b(?:invoice\s*date|dated?)\b", l, re.I) for l in above):
+                    score += 4
+                if invoice_number and invoice_number.upper() in line.upper():
+                    score += 6
+                if first_label >= 0 and i >= first_label and i - first_label <= 6:
+                    score += 2
+                if re.search(r"\b(?:ack|due|order|delivery|challan|lr|po|valid|expiry|mfg|print(?:ed)?)\b[^0-9]*$", lead, re.I):
+                    score -= 9
+                elif above[0] and re.search(r"\b(?:order|delivery|ack|due|challan)\b", above[0], re.I) and not has_invoice_label(above[0]):
+                    score -= 4
+                scores[date.iso] = max(scores.get(date.iso, -math.inf), score)
+    ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+    return ranked[0][0] if ranked and ranked[0][1] > 0 else None
+
+
+# ------------------------------------------------------------- order lines
+
+REFERENCE = re.compile(
+    r"(?:^|\s)(?:(?:buyer'?s?|customer'?s?|your|our|cust\.?)\s+)?(?:p\.?\s?o\.?|purchase\s+order|sales\s+order|s\.?o\.?|order|pick\s*slip|packing\s*slip|slip|d\.?c\.?|delivery\s*(?:note|challan)|challan|dispatch|despatch|indent|grn|ref(?:erence)?|batch|lot|serial|s/?n|mfg|exp(?:iry)?|warranty|imei)\s*\.?\s*(?:(?:n[o0]s?\b|num(?:ber)?\b|#|date\b|dt\b)\.?\s*(?:[/&]\s*(?:date|dt)\b\.?)?\s*[:\-=]?|[:=]|-(?=\s))",
+    re.I,
+)
+"""
+Lines inside a product row that only refer to other documents: "PO No./Date.: 697-10/LADDER",
+"Pick Slip No.- 81310270", "Batch: B23". Their numbers look like product codes but aren't.
+"""
+
+CHARGE = re.compile(
+    r"(?<![\w-])(?:freight|frei?ght|frieght|fright|frt|ferd|fwd|frwd|forwarding|cartage|carriage|courier|postage|octroi|p\s*&\s*f|p\s*and\s*f)(?![\w-])|(?<![\w-])(?:delivery|del|transport(?:ation)?|shipping|packing|packaging|handling|loading|unloading|insurance|service|installation|labou?r|misc(?:ellaneous)?|other|extra)\s+(?:charges?|chgs?|chrgs?|exp(?:enses)?|cost)(?![\w-])|(?<![\w-])(?:discount|tcs|round(?:ing|ed)?\s*off)(?![\w-])",
+    re.I,
+)
+"""Charges listed among the products (freight, forwarding, packing) are never products."""
+
+ROWS_END = re.compile(
+    r"^\W*(?:sub\s*)?total\b|\b(?:[cs]gst|igst|taxable\s+value|amount\s+chargeable|round(?:ed)?\s*off|bank\s+details|declaration|grand\s+total|authori[sz]ed)\b",
+    re.I,
+)
+QTY_WITH_UNIT = re.compile(rf"(?<![\w.,/-])(\d{{1,3}}(?:,\d{{2,3}})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*({COUNT_UNIT_PATTERN})\b\.?", re.I)
+THREE_DECIMALS = re.compile(r"(?<![\w.,/-])(\d{1,3}(?:,\d{3})*|\d+)\.\d{3}(?![\d.,])")
+"""A Tally-style quantity, printed with three decimals ("7.000") when its unit is on another line."""
+
+_NOT_CODE_RATING = re.compile(
+    r"^\d+(?:\.\d+)?(?:v|vdc|vac|a|ma|w|kw|hz|mm|cm|mtrs?|m|kgs?|g|ml|l|nos|n0s|pcs|units?|ea|sets?|box|rolls?|%|x\d+\w*)$", re.I
+)
+_NOT_CODE_LABEL = re.compile(r"^(?:hsn|sac|gst|igst|cgst|sgst|no|sl|sr|rs|inr)\W?\d*$", re.I)
+
+
+def is_product_code(token: str) -> bool:
+    """A model number: letters and digits together, and not a quantity, rating, date or tax ID."""
+    if len(token) < 4 or len(token) > 32:
+        return False
+    if not re.search(r"[A-Z]", token, re.I) or not re.search(r"\d", token):
+        return False
+    if looks_like_tax_id(token) or find_dates(token):
+        return False
+    if _NOT_CODE_RATING.match(token) or _NOT_CODE_LABEL.match(token):
+        return False
+    return True
+
+
+_CODE_TOKEN = re.compile(r"[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]", re.I)
+
+
+def code_tokens(line: str) -> list[str]:
+    out: list[str] = []
+    previous: tuple[str, int] | None = None
+    for m in _CODE_TOKEN.finditer(line):
+        token = m[0]
+        # A short prefix that belongs to the code: "E2B 2076A". Alone, "2076A" would read as 2076 amps.
+        prefixed = (
+            previous is not None
+            and m.start() - previous[1] == 1
+            and re.match(r"^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{2,3}$", previous[0], re.I)
+            and re.match(r"^\d[A-Z0-9]*[A-Z][A-Z0-9]*$", token, re.I)
+        )
+        if prefixed:
+            out.append(f"{previous[0]} {token}")
+        elif is_product_code(token):
+            out.append(token)
+        previous = (token, m.end())
+    return out
+
+
+def _plain_numbers(line: str) -> list[float]:
+    out = []
+    for n in re.findall(r"(?<![\w/-])\d[\d,]*(?:\.\d+)?(?![\w/-])", line):
+        try:
+            value = float(n.replace(",", ""))
+        except ValueError:
+            continue
+        if math.isfinite(value):
+            out.append(value)
+    return out
+
+
+def _quantity_by_arithmetic(line: str) -> float | None:
+    """With no unit printed, the quantity is the number where quantity x rate gives the amount."""
+    numbers = _plain_numbers(line)
+    for q in range(len(numbers)):
+        for r in range(q + 1, len(numbers)):
+            for a in range(r + 1, len(numbers)):
+                qty, rate, amount = numbers[q], numbers[r], numbers[a]
+                if qty > 0 and rate > 0 and amount > 0 and not (qty == 1 and q == 0) and abs(qty * rate - amount) <= 0.01 * amount:
+                    return qty
+    return None
+
+
+def _number(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
+    header = next((i for i, l in enumerate(lines) if is_table_header(l)), -1)
+    if header < 0 and needs_header:
+        return []
+    rows: list[SuggestedLine] = []
+    open_row: SuggestedLine | None = None
+    since_code = 0
+    # A long invoice carries on over pages that repeat the supplier, the buyer and the headings.
+    page_top = False
+
+    for raw in lines[header + 1 :]:
+        if PAGE_BREAK.search(raw):
+            page_top = True
+            open_row = None
+            continue
+        if is_table_header(raw):
+            page_top = False
+            continue
+        if page_top:
+            continue
+        if ROWS_END.search(raw):
+            if rows:
+                break
+            continue
+        if CHARGE.search(raw):
+            open_row = None  # what follows a charge isn't part of the product above it
+            continue
+        # A reference to another document ends the useful part of a line; at its start, the whole line.
+        ref = REFERENCE.search(raw)
+        line = raw[: ref.start()].strip() if ref else raw
+        if len(re.sub(r"[^A-Za-z0-9]", "", line)) < 2:
+            since_code += 1
+            continue
+        if TAX_LABEL.search(line) or re.search(r"\b(?:batch|lot|serial|s/n)\b(?![\w-])", line, re.I):
+            continue
+
+        unit_match = QTY_WITH_UNIT.search(line)
+        decimals = [m[0] for m in THREE_DECIMALS.finditer(line)]
+        codes = code_tokens(line)
+        if unit_match:
+            qty: float | None = _number(unit_match[1])
+        else:
+            qty = _quantity_by_arithmetic(line)
+            if qty is None and len(decimals) == 1 and codes:
+                qty = _number(decimals[0])
+        unit = normalise_unit(unit_match[2]) if unit_match else "units"
+        code = codes[0] if codes else ""
+        starts_row = code != "" or (qty is not None and re.search(r"[A-Za-z]{3}", QTY_WITH_UNIT.sub("", line, count=1)) is not None)
+
+        if (
+            open_row is not None
+            and open_row["orderedQty"] is None
+            and qty is not None
+            and since_code <= 3
+            and (not code or loose_code(code) == loose_code(open_row["productCode"]))
+        ):
+            open_row["orderedQty"] = round_qty(qty)  # the quantity column came back on its own line
+            open_row["unit"] = unit
+            continue
+        # A second code under a row that already has a quantity is usually its description.
+        if starts_row and not (open_row is not None and open_row["productCode"] and qty is None and since_code < 1):
+            open_row = {
+                "productCode": code,
+                "description": _describe(line, code, unit_match[0] if unit_match else None),
+                "orderedQty": None if qty is None else round_qty(qty),
+                "unit": unit,
+            }
+            rows.append(open_row)
+            since_code = 0
+            continue
+        since_code += 1
+        if open_row is not None and not open_row["description"] and since_code == 1:
+            if re.search(r"[A-Za-z]{4}", line) and not re.search(r"\d{4}", line):
+                open_row["description"] = re.sub(r"^[^A-Za-z]+|[^A-Za-z0-9)]+$", "", line)
+            # The maker's model number, printed under the seller's item code.
+            elif code and loose_code(code) != loose_code(open_row["productCode"]):
+                open_row["description"] = _describe(line, "", unit_match[0] if unit_match else None) or code
+    return [r for r in rows if r["productCode"] or r["orderedQty"] is not None]
+
+
+_DESCRIBE_UNITS = re.compile(rf"\b(?:{COUNT_UNIT_PATTERN})\b", re.I)
+
+
+def _describe(line: str, code: str, quantity: str | None) -> str:
+    rest = line
+    if code:
+        rest = rest.replace(code, " ", 1)
+    if quantity:
+        at = rest.find(quantity)
+        rest = rest[: max(at, 0)] or rest.replace(quantity, " ", 1)
+    words = re.sub(r"[|[\]{}]", " ", rest)
+    words = re.sub(r"(?<![\w-])\d{1,3}(?:,\d{2,3})+(?:\.\d+)?(?![\w-])|(?<![\w-])\d+\.\d+(?![\w-])", " ", words)
+    words = re.sub(r"(?<![\w-])[\d,.]+%?(?![\w-])", " ", words)
+    words = _DESCRIBE_UNITS.sub(" ", words)
+    words = re.sub(r"\s+", " ", words)
+    words = re.sub(r"^[^A-Za-z0-9(]+|[^A-Za-z0-9)]+$", "", words)
+    return words if re.search(r"[A-Za-z]{3}", words) else ""
+
+
+def _find_lines(text: InvoiceText, rule: SupplierRule | None) -> list[SuggestedLine]:
+    # The supplier's own rule reads its rows; the general reader steps in if it finds none.
+    def by_rule(lines: list[str]) -> list[SuggestedLine]:
+        return rule.rows(lines) if rule else []
+
+    ruled = [by_rule(to_lines(text["full"])), by_rule(to_lines(text["items"])) if text.get("items") else []]
+    found = any(ruled)
+    from_full = ruled[0] if found else _read_rows(to_lines(text["full"]), True)
+    from_items = ruled[1] if found else (_read_rows(to_lines(text["items"]), False) if text.get("items") else [])
+    code_votes: dict[str, dict[str, int]] = {}
+
+    def vote(code: str) -> None:
+        if not code:
+            return
+        votes = code_votes.setdefault(loose_code(code), {})
+        votes[code.upper()] = votes.get(code.upper(), 0) + 1
+
+    for row in [*from_full, *from_items]:
+        vote(row["productCode"])
+    focused = [c for l in to_lines(text["codes"]) for c in code_tokens(l)] if text.get("codes") else []
+    for c in focused:
+        vote(c)
+
+    # The pass that read more complete rows leads; the other fills in what it missed.
+    def complete(rows: list[SuggestedLine]) -> int:
+        return sum(1 for r in rows if r["productCode"] and r["orderedQty"] is not None)
+
+    lead, other = (from_items, from_full) if complete(from_items) > complete(from_full) else (from_full, from_items)
+    rows = [dict(r) for r in (lead if lead else other)]
+    for row in rows:
+        twin = next((o for o in other if loose_code(o["productCode"]) == loose_code(row["productCode"])), None) if row["productCode"] else None
+        if twin:
+            if row["orderedQty"] is None and twin["orderedQty"] is not None:
+                row["orderedQty"], row["unit"] = twin["orderedQty"], twin["unit"]
+            row["description"] = row["description"] or twin["description"]
+        votes = code_votes.get(loose_code(row["productCode"]))
+        # Two rows that only differ by a look-alike character are two products, not one misread.
+        look_alikes = sum(1 for r in rows if loose_code(r["productCode"]) == loose_code(row["productCode"]))
+        if votes and look_alikes == 1:
+            row["productCode"] = sorted(votes.items(), key=lambda kv: -kv[1])[0][0]
+    # One row without a code and one code seen only by the focused pass belong together.
+    unread = [r for r in rows if not r["productCode"]]
+    known = {loose_code(r["productCode"]) for r in rows}
+    spare = [c for c in dict.fromkeys(c.upper() for c in focused) if loose_code(c) not in known]
+    if len(unread) == 1 and len(spare) == 1:
+        unread[0]["productCode"] = spare[0]
+    return rows  # type: ignore[return-value]
+
+
+# --------------------------------------------------------------------- all
+
+
+def parse_invoice(text: InvoiceText) -> dict:
+    """{supplier, invoiceNumber, invoiceDate, lines, services?}"""
+    text = {"full": "", **text}
+    passes = [l for l in (to_lines(text["full"]), to_lines(text.get("header") or "")) if l]
+    rule = rule_for("\n".join([text.get("heading") or "", text["full"], text.get("header") or ""]))
+    invoice_number = (next((n for n in (rule.number("\n".join(lines)) for lines in passes) if n), "") if rule else "") or find_invoice_number(passes)
+    invoice_date = (next((d for d in (rule.date(lines, invoice_number) for lines in passes) if d), None) if rule else None) or find_invoice_date(
+        passes, invoice_number
+    )
+    lines = _find_lines(text, rule)  # type: ignore[arg-type]
+    services = [l for l in lines if rule.service.search(f"{l['productCode']} {l['description']}")] if rule and rule.service else []
+    found: dict = {
+        "supplier": rule.name if rule else find_supplier(passes, text.get("heading") or ""),
+        "invoiceNumber": invoice_number,
+        "invoiceDate": invoice_date,
+        "lines": [l for l in lines if not any(l is s for s in services)],
+    }
+    if services:
+        found["services"] = [l["description"] or l["productCode"] for l in services]
+    return found
+
+
