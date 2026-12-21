@@ -338,6 +338,10 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(onTrial.trials).toMatchObject([{ number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
     const ch3 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-3")!;
     expect(ch3).toMatchObject({ statusKind: "trial", onTrial: 2, out: 0 });
+    // Who has what on trial, and for how long.
+    const trials = await owner.api.challans.trials.query();
+    expect(trials).toMatchObject({ units: 2, challans: 1 });
+    expect(trials.customers).toMatchObject([{ company: "GAMMA LTD", units: 2, daysOut: 0, challans: [{ number: "CH-3", dispatch: "waiting", since: expect.any(String), lines: [{ model: "B2PB-B1D", qty: 2 }] }] }]);
     // Billed: it leaves stock once the store dispatches it.
     trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
     expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
@@ -406,8 +410,17 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     d = await owner.api.dispatch.get.query({ challanId });
     expect(d).toMatchObject({ ready: true, problems: [] });
     expect(d.photos[0]!.boxes.map((b) => b.items.map((i) => [i.model, i.qty]))).toEqual([[["B2PB-B1D", 5]], [["TCN4S-24R", 2]]]);
+    expect((await owner.request(`${base}/api/dispatch/${challanId}/slip.pdf`)).status).toBe(404);
     await mate.api.dispatch.confirm.mutate({ challanId });
     expect(await onHand()).toEqual({ "B2PB-B1D": 15, "TCN4S-24R": 4 });
+    // The packing slip to send with the goods.
+    const slip = await owner.request(`${base}/api/dispatch/${challanId}/slip.pdf`);
+    expect(slip.status).toBe(200);
+    expect(slip.headers.get("content-disposition")).toContain("Packing slip D-1.pdf");
+    const slipDoc = await PDFDocument.load(new Uint8Array(await slip.arrayBuffer()));
+    expect(slipDoc.getTitle()).toBe("Packing slip D-1");
+    expect((await fetch(`${base}/api/dispatch/${challanId}/slip.pdf`)).status).toBe(401);
+    expect((await (await signUp()).request(`${base}/api/dispatch/${challanId}/slip.pdf`)).status).toBe(404);
     d = await owner.api.dispatch.get.query({ challanId });
     expect(d).toMatchObject({ state: "dispatched", ready: false, confirmed: { name: expect.any(String) } });
     expect((await owner.api.challans.get.query({ id: challanId })).lines.map((l) => l.stock)).toEqual(["out", "out"]);

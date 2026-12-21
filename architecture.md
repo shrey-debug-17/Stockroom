@@ -119,6 +119,7 @@ packed quantities match the challan exactly, product by product; then the challa
 in one transaction. Later register changes to a dispatched challan move only the difference. Trial
 challans are dispatched too, but stay counted until billed. Challans uploaded before dispatch existed
 are marked `{"by": "register"}`: their stock already went out on upload, so they need no dispatch.
+The packing slip (`documents.packing_slip`) is built on request from the confirmed dispatch.
 
 **Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
 teammates join with their invite code.

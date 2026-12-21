@@ -331,6 +331,20 @@ def create_app(
         return download(await run_in_threadpool(documents.invoice_workbook, db, file_store, actor, report), XLSX, documents.report_name(number, "xlsx"))
 
     @guarded
+    async def packing_slip(request: Request) -> Response:
+        db, actor = await who(request)
+        if not actor:
+            return message(401, "Sign in to continue.")
+        id = object_id(request.path_params["id"])
+        if not id:
+            return message(404, "Not found.")
+        data = await run_in_threadpool(documents.packing_slip, db, file_store, actor, id)
+        if data is None:
+            return message(404, "This challan isn't dispatched yet, so it has no packing slip.")
+        number = (await run_in_threadpool(lambda: db.challans.find_one({"_id": id}, {"number": 1})))["number"]
+        return download(data, "application/pdf", f"Packing slip {re.sub(r'[^A-Za-z0-9 ._-]+', '-', number)[:60]}.pdf")
+
+    @guarded
     async def training_zip(request: Request) -> Response:
         db, actor = await who(request)
         if not actor:
@@ -429,6 +443,7 @@ def create_app(
         Route("/api/files/{id}", get_file, methods=["GET"]),
         Route("/api/reports/invoices/{id}/{format}", invoice_report, methods=["GET"]),
         Route("/api/training/boxes.zip", training_zip, methods=["GET"]),
+        Route("/api/dispatch/{id}/slip.pdf", packing_slip, methods=["GET"]),
         Route("/api/suppliers/{key}/logo", supplier_logo, methods=["GET"]),
         Route("/api/challans/register", challan_register, methods=["POST"]),
         Route("/api/reports/summary.xlsx", summary, methods=["GET"]),

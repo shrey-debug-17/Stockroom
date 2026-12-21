@@ -614,3 +614,113 @@ def summary_workbook(db, actor: Actor) -> bytes:
         product_sheet.append([p["productCode"], p["description"], p["invoiceCount"], p["ordered"], p["received"], p["pending"], p["excess"]])
     _style_header(product_sheet)
     return _save(book)
+
+
+# ------------------------------------------------------------ packing slip
+
+
+def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None:
+    """
+    One sheet to go with the goods: what was packed in which box, with the photos. Only for a
+    confirmed dispatch; None otherwise.
+    """
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen.canvas import Canvas
+
+    from .challans import get_challan
+    from .dispatch import get_dispatch
+
+    d = get_dispatch(db, actor, challan_id)
+    if d["state"] != "dispatched":
+        return None
+    c = get_challan(db, actor, challan_id)
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=(_Writer.width, _Writer.height))
+    canvas.setTitle(_plain(f"Packing slip {c['number']}"))
+    canvas.setCreator("Stockroom")
+    w = _Writer(canvas)
+    w.rect(0, w.height - 8, w.width, 8, w.BLUE)
+    w.text("Packing slip", w.margin, 11, color=w.SOFT)
+    w.y -= 26
+    w.text(f"Challan {c['number']}", w.margin, 22, bold=True, max_width=w.inner)
+    w.y -= 18
+    w.text(f"To {c['company'] or 'company not written'}", w.margin, 12, max_width=w.inner)
+    w.y -= 15
+    facts = [f"Challan date {format_day(c['date'])}"]
+    if c["salesPerson"]:
+        facts.append(f"Sales {c['salesPerson']}")
+    w.text("   -   ".join(facts), w.margin, 9, color=w.SOFT, max_width=w.inner)
+    w.y -= 13
+    confirmed = d["confirmed"]
+    w.text(f"Packed by {confirmed['name']}, {when(datetime.fromisoformat(confirmed['at'].replace('Z', '+00:00')))}", w.margin, 9, color=w.SOFT, max_width=w.inner)
+    w.y -= 24
+
+    boxes = [(i, j, b) for i, p in enumerate(d["photos"], start=1) for j, b in enumerate(p["boxes"], start=1)]
+    units = sum(p["packed"] for p in d["products"])
+    w.heading(f"Products   ({qty(units)} units in {len(boxes)} {'box' if len(boxes) == 1 else 'boxes'})")
+    w.table(
+        [("Model", 0.32, None), ("Product", 0.53, None), ("Quantity", 0.15, "right")],
+        [[_plain(p["model"]), _plain(p["name"] or "-"), qty(p["packed"])] for p in d["products"]],
+        size=9.5,
+    )
+    w.y -= 10
+    w.heading("Boxes")
+    # One row per product in a box, so a box with many products is never cut short.
+    w.table(
+        [("Box", 0.1, None), ("Photo", 0.1, None), ("Model", 0.6, None), ("Quantity", 0.2, "right")],
+        [
+            [str(n) if k == 0 else "", str(i) if k == 0 else "", _plain(item["model"]), qty(item["qty"])]
+            for n, (i, j, b) in enumerate(boxes, start=1)
+            for k, item in enumerate(b["items"])
+        ],
+        size=9,
+    )
+
+    w.y -= 26
+    w.room(60)
+    half = (w.inner - 30) / 2
+    for k, label in enumerate(("Packed by", "Received by (name, signature, date)")):
+        x = w.margin + k * (half + 30)
+        canvas.setStrokeColor(w.LINE)
+        canvas.line(x, w.y - 30, x + half, w.y - 30)
+        w.draw(label, x, w.y - 42, 8.5, color=w.SOFT)
+    w.y -= 60
+
+    shown = [(i, p) for i, p in enumerate(d["photos"], start=1) if not p["removed"]]
+    if shown:
+        w.new_page()
+        w.heading("Photos")
+        gap, cell_h = 16, 300
+        cell_w = (w.inner - gap) / 2
+        column = 0
+        first_box = 1
+        box_numbers = {}
+        for i, p in enumerate(d["photos"], start=1):
+            box_numbers[i] = (first_box, first_box + len(p["boxes"]) - 1)
+            first_box += len(p["boxes"])
+        for i, p in shown:
+            file = _file_bytes(db, store, actor, p["fileId"])
+            try:
+                data, iw, ih = _shrink(file["bytes"], 1000) if file else (None, 0, 0)
+            except Exception:  # noqa: BLE001
+                data = None
+            if not data:
+                continue
+            if column == 0:
+                w.room(cell_h + 30)
+            x = w.margin + column * (cell_w + gap)
+            scale = min(cell_w / iw, cell_h / ih)
+            canvas.drawImage(ImageReader(io.BytesIO(data)), x, w.y - cell_h + (cell_h - ih * scale), iw * scale, ih * scale)
+            a, b = box_numbers[i]
+            caption = f"Photo {i}: " + ("no boxes" if b < a else f"box {a}" if a == b else f"boxes {a} to {b}")
+            w.draw(caption, x, w.y - cell_h - 14, 9, bold=True)
+            column = (column + 1) % 2
+            if column == 0:
+                w.y -= cell_h + 34
+    removed = sum(1 for p in d["photos"] if p["removed"])
+    if removed:
+        if shown and column != 0:
+            w.y -= cell_h + 34
+        w.paragraph(f"{removed} {'photo was' if removed == 1 else 'photos were'} deleted 72 hours after upload to save space. What was packed is listed above.", 9, w.SOFT)
+    canvas.save()
+    return out.getvalue()

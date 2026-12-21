@@ -503,6 +503,39 @@ export interface Trial {
   qty: number;
 }
 
+export interface TrialChallan {
+  id: string;
+  number: string;
+  date: string;
+  status: string;
+  salesPerson: string;
+  dispatch: "register" | "waiting" | "packing" | "dispatched";
+  since: string;
+  daysOut: number;
+  units: number;
+  lines: TrialLine[];
+}
+
+export interface TrialCustomer {
+  company: string;
+  units: number;
+  daysOut: number;
+  challans: TrialChallan[];
+}
+
+export interface TrialLine {
+  model: string;
+  name: string;
+  qty: number | null;
+  productKey: string | null;
+}
+
+export interface TrialList {
+  customers: TrialCustomer[];
+  units: number;
+  challans: number;
+}
+
 export interface Upload {
   id: string;
   mime: string;
@@ -526,6 +559,7 @@ export interface Procedures {
   "auth.turnOffEmail": { kind: "mutation"; input: void; output: null };
   "challans.get": { kind: "query"; input: { id: string }; output: Challan };
   "challans.list": { kind: "query"; input: void; output: ChallanList };
+  "challans.trials": { kind: "query"; input: void; output: TrialList };
   "dispatch.addBox": { kind: "mutation"; input: { challanId: string; photoId: string }; output: string };
   "dispatch.addItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string; qty: number }; output: null };
   "dispatch.addPhoto": { kind: "mutation"; input: { challanId: string; fileId: string }; output: string };

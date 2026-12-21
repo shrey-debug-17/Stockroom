@@ -348,6 +348,39 @@ class Dispatch(TypedDict):
     undone: list[DispatchUndo]
 
 
+class TrialLine(TypedDict):
+    model: str
+    name: str
+    qty: float | None
+    productKey: str | None
+
+
+class TrialChallan(TypedDict):
+    id: str
+    number: str
+    date: str
+    status: str
+    salesPerson: str
+    dispatch: DispatchState
+    since: str
+    daysOut: int
+    units: float
+    lines: list[TrialLine]
+
+
+class TrialCustomer(TypedDict):
+    company: str
+    units: float
+    daysOut: int
+    challans: list[TrialChallan]
+
+
+class TrialList(TypedDict):
+    customers: list[TrialCustomer]
+    units: float
+    challans: int
+
+
 class RegisterImport(TypedDict):
     challans: int
     added: int

@@ -1,4 +1,4 @@
-import { Check, PackagePlus, Plus, Trash2, Undo2, X } from "lucide-react";
+import { Check, FileDown, PackagePlus, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Procedures } from "../api-contract";
 import { messageOf, queryClient, trpc, uploadFile } from "../api";
@@ -42,8 +42,11 @@ function Dispatched({ d }: { d: Dispatch }) {
     <>
       <div className="notice notice-good">
         <p>
-          <Check aria-hidden /> Dispatched by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. Taken out of stock.
+          <Check aria-hidden /> Packed and ready for dispatch. Confirmed by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. Taken out of stock.
         </p>
+        <a className="button" href={`/api/dispatch/${d.challanId}/slip.pdf`}>
+          <FileDown aria-hidden /> Packing slip
+        </a>
         {me.data?.role === "owner" && (
           <button
             type="button"
@@ -82,7 +85,7 @@ function Packing({ d }: { d: Dispatch }) {
       setBusy(false);
     }
   };
-  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast("Dispatched. Stock updated.")) });
+  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast("Packed and ready for dispatch. Stock updated.")) });
 
   if (d.photos.length === 0) {
     return (
@@ -117,7 +120,7 @@ function Packing({ d }: { d: Dispatch }) {
         </div>
       )}
       <button type="button" className="button button-main button-big" disabled={!d.ready || confirm.isPending} onClick={() => confirm.mutate({ challanId: d.challanId })}>
-        <Check aria-hidden /> {confirm.isPending ? "Confirming…" : "Confirm dispatch"}
+        <Check aria-hidden /> {confirm.isPending ? "Confirming…" : "Confirm packed, ready for dispatch"}
       </button>
       {d.ready && <p className="quiet">Confirming takes these products out of stock. It can't be undone here.</p>}
     </>

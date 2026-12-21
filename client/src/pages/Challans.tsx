@@ -5,7 +5,6 @@ import { formatDay } from "../rules/dates";
 import { looseCode } from "../rules/lines";
 import { messageOf, refreshAll, trpc, type ChallanImport } from "../api";
 import { toast } from "../components/toast";
-import { DispatchSection } from "../components/Dispatch";
 import { Nameplate } from "../components/Nameplate";
 import { LoadError, Loading, show, when } from "../components/ui";
 import { StockTabs } from "./Stock";
@@ -217,7 +216,16 @@ export function ChallanPage({ id }: { id: string }) {
               </div>
             )}
           </dl>
-          {challan.data.dispatch !== "register" && <DispatchSection challanId={id} />}
+          {challan.data.dispatch !== "register" && (
+            <p className="notice dispatch-link">
+              <span>
+                {challan.data.dispatch === "dispatched" ? "Dispatched." : challan.data.dispatch === "packing" ? "Being packed in the store." : "Waiting to be packed in the store."}
+              </span>
+              <Link href={`/dispatch/${id}`} className="button">
+                {challan.data.dispatch === "dispatched" ? "See what was packed" : "Open in Dispatch"}
+              </Link>
+            </p>
+          )}
           <section className="block">
             <h2>Products</h2>
             <ul className="rows">

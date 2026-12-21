@@ -60,3 +60,9 @@ references are never returned as the invoice number. The original invoice image 
 - Confirming takes the challan's quantities out of stock once. Trial challans stay counted until billed.
 - Challans uploaded before dispatch existed keep the stock change they already made and need no dispatch.
 - The team owner can undo a confirmed dispatch: the goods go back into stock and the packing opens again to fix and confirm. Each undo is kept and shows in stock history.
+- The Dispatch tab lists challans to pack (being packed first, then oldest) and recently dispatched ones. Each opens on its own packing screen.
+- After confirming, a packing slip PDF lists the products, what is in each box, the photos, and lines to sign for packed by and received by.
+
+## On trial
+
+- Stock, On trial lists everything out on trial by customer, longest out first, with days out (from dispatch, or the challan date before dispatch existed). Past 15 days is marked amber, past 30 red.

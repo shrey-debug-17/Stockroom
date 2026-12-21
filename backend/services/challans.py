@@ -400,3 +400,51 @@ def get_challan(db, actor: Actor, id: ObjectId) -> dict:
         "dispatch": dispatch_state(c),
         "lines": [line_view(l) for l in c["lines"]],
     }
+
+
+# ------------------------------------------------------------------ trials
+
+
+def trial_list(db, actor: Actor) -> dict:
+    """
+    Everything out on trial, by customer, longest out first, so nothing is forgotten. A trial
+    counts from the day it was dispatched, or the challan's date before dispatch existed.
+    """
+    from datetime import date
+
+    today = date.fromisoformat(_indian_day(now()))
+    found = list(db.challans.find({"teamId": actor.team_id, "statusKind": "trial"}).sort([("date", 1), ("_id", 1)]).limit(2000))
+    keys = {l["productKey"] for c in found for l in c["lines"] if l.get("productKey")}
+    names = {p["key"]: p["name"] for p in db.products.find({"teamId": actor.team_id, "key": {"$in": list(keys)}}, {"key": 1, "name": 1})}
+    customers: dict[str, dict] = {}
+    for c in found:
+        state = dispatch_state(c)
+        dispatched_at = (c.get("dispatch") or {}).get("at") if state == "dispatched" else None
+        since = _indian_day(dispatched_at["at"]) if dispatched_at else c["date"]
+        days = max(0, (today - date.fromisoformat(since)).days)
+        units = _units_of(c["lines"])
+        name = c["company"] or "Company not written"
+        customer = customers.setdefault(name.upper(), {"company": name, "units": 0.0, "daysOut": 0, "challans": []})
+        customer["units"] = round_qty(customer["units"] + units)
+        customer["daysOut"] = max(customer["daysOut"], days)
+        customer["challans"].append(
+            {
+                "id": str(c["_id"]),
+                "number": c["number"],
+                "date": c["date"],
+                "status": c["status"],
+                "salesPerson": c["salesPerson"],
+                "dispatch": state,
+                "since": since,
+                "daysOut": days,
+                "units": units,
+                "lines": [
+                    {"model": l["model"], "name": names.get(l.get("productKey") or "", ""), "qty": l["qty"], "productKey": l.get("productKey")}
+                    for l in c["lines"]
+                ],
+            }
+        )
+    ordered = sorted(customers.values(), key=lambda x: (-x["daysOut"], x["company"].upper()))
+    for x in ordered:
+        x["challans"].sort(key=lambda c: -c["daysOut"])
+    return {"customers": ordered, "units": round_qty(sum(x["units"] for x in ordered)), "challans": len(found)}

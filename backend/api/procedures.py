@@ -265,6 +265,11 @@ def _challans_list(ctx: Context, _):
     return challans.list_challans(ctx.db, ctx.actor)
 
 
+@query("challans.trials", output=c.TrialList)
+def _challans_trials(ctx: Context, _):
+    return challans.trial_list(ctx.db, ctx.actor)
+
+
 @query("challans.get", Obj(id=ID), c.Challan)
 def _challans_get(ctx: Context, data):
     return challans.get_challan(ctx.db, ctx.actor, data["id"])

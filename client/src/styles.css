@@ -66,7 +66,7 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; }
 .brand { display: inline-flex; align-items: center; gap: 0.6rem; font: 760 1.35rem/1 var(--plate-face); font-stretch: 118%; color: #fff; text-decoration: none; letter-spacing: -0.01em; }
 /* A lit run lamp: the app is on. */
 .brand-mark { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #8ee0ad, var(--run-lamp) 55%, #17733e); box-shadow: 0 0 0 3px var(--frame-2), 0 0 12px 2px rgb(47 165 94 / 0.55); }
-.top nav { position: fixed; z-index: 6; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--frame); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -1px 0 rgb(0 0 0 / 0.25); }
+.top nav { position: fixed; z-index: 6; inset: auto 0 0; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--frame); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -1px 0 rgb(0 0 0 / 0.25); }
 .top nav a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.65rem 0 0.45rem; color: var(--frame-ink); text-decoration: none; font-size: 0.875rem; font-weight: 600; transition: color 0.2s; }
 .top nav a::before { content: ""; position: absolute; top: 0.3rem; left: calc(50% + 0.85rem); width: 0.4rem; height: 0.4rem; border-radius: 50%; background: transparent; transition: background 0.2s, box-shadow 0.2s; }
 .top nav a[aria-current] { color: #fff; }
@@ -578,3 +578,12 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 }
 .undo-history { margin: 0; padding: 0; list-style: none; }
 .notice-good p { flex: 1 1 14rem; }
+.dispatch-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: inherit; text-decoration: none; }
+.dispatch-for { display: grid; gap: 0.2rem; margin-bottom: 1rem; }
+.dispatch-link { align-items: center; }
+.dispatch-link span { flex: 1 1 12rem; }
+.trial-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.trial-head h2 { margin: 0; }
+.trial-line { overflow-wrap: anywhere; }
+.trial-customer { display: grid; gap: 0.75rem; }
+@media (max-width: 29.99rem) { .top nav a { font-size: 0.75rem; } }

@@ -41,7 +41,15 @@ export const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     // Screens hold typed edits, so data only refreshes when a screen opens or something changes.
     // "always" reports a dropped connection straight away instead of silently waiting for it to return.
-    queries: { networkMode: "always", refetchOnWindowFocus: false, staleTime: 0, retry: (count, error) => count < 2 && !(error as { data?: unknown }).data },
+    // A free server that was asleep takes up to a minute to wake, so a failed connection is tried
+    // again for about that long before the screen says it can't reach the server.
+    queries: {
+      networkMode: "always",
+      refetchOnWindowFocus: false,
+      staleTime: 0,
+      retry: (count, error) => count < 6 && !(error as { data?: unknown }).data,
+      retryDelay: (attempt) => Math.min(2000 * 2 ** attempt, 15_000),
+    },
     mutations: { networkMode: "always", retry: false },
   },
 });

@@ -2,7 +2,7 @@ import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/archivo/wdth.css";
 import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Boxes, ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound } from "lucide-react";
+import { Boxes, ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound, Truck } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Link, Redirect, Route, Switch, useRoute } from "wouter";
 import { queryClient, trpc } from "./api";
@@ -17,6 +17,8 @@ import { ReportsPage } from "./pages/Reports";
 import { SignInPage } from "./pages/SignIn";
 import { ProductStockPage, StockPage } from "./pages/Stock";
 import { ChallanPage, ChallansPage } from "./pages/Challans";
+import { DispatchListPage, DispatchPage } from "./pages/Dispatch";
+import { TrialsPage } from "./pages/Trials";
 import { SupplierPage } from "./pages/Supplier";
 
 function App() {
@@ -35,6 +37,7 @@ function App() {
         <nav aria-label="Main">
           <NavLink to="/invoices" also="/suppliers" icon={<ClipboardList aria-hidden />} label="Invoices" />
           <NavLink to="/receiving" icon={<PackageOpen aria-hidden />} label="Receiving" />
+          <NavLink to="/dispatch" icon={<Truck aria-hidden />} label="Dispatch" />
           <NavLink to="/stock" icon={<Boxes aria-hidden />} label="Stock" />
           <NavLink to="/reports" icon={<ChartNoAxesColumn aria-hidden />} label="Reports" />
           <NavLink to="/team" icon={<UsersRound aria-hidden />} label="Team" />
@@ -48,6 +51,9 @@ function App() {
           <Route path="/receiving" component={ReceivingPage} />
           <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
           <Route path="/stock" component={StockPage} />
+          <Route path="/dispatch" component={DispatchListPage} />
+          <Route path="/dispatch/:id">{({ id }) => <DispatchPage key={id} id={id} />}</Route>
+          <Route path="/stock/trials" component={TrialsPage} />
           <Route path="/stock/challans" component={ChallansPage} />
           <Route path="/stock/challans/:id">{({ id }) => <ChallanPage key={id} id={id} />}</Route>
           <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={decodeURIComponent(key)} />}</Route>

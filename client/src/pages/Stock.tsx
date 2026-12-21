@@ -18,8 +18,8 @@ const MOVE_TITLE = {
   dispatch_undone: "Dispatch undone",
 } as const;
 
-/** The two views of stock: what's here, and what went out on challans. */
-export function StockTabs({ current }: { current: "stock" | "challans" }) {
+/** The views of stock: what's here, what went out on challans, and what's out on trial. */
+export function StockTabs({ current }: { current: "stock" | "challans" | "trials" }) {
   return (
     <nav className="tabs" aria-label="Stock">
       <Link href="/stock" aria-current={current === "stock" ? "page" : undefined}>
@@ -27,6 +27,9 @@ export function StockTabs({ current }: { current: "stock" | "challans" }) {
       </Link>
       <Link href="/stock/challans" aria-current={current === "challans" ? "page" : undefined}>
         Challans
+      </Link>
+      <Link href="/stock/trials" aria-current={current === "trials" ? "page" : undefined}>
+        On trial
       </Link>
     </nav>
   );
