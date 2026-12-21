@@ -29,6 +29,8 @@ COLLECTIONS = {
     "challans": "challans",
     "challan_imports": "challanImports",
     "dispatches": "dispatches",
+    "activity": "activity",
+    "signins": "signins",
 }
 
 
@@ -111,6 +113,12 @@ def create_indexes(c: Any) -> None:
     # One dispatch per challan, so two phones packing the same challan add to the same one.
     c.dispatches.create_index([("teamId", ASCENDING), ("challanId", ASCENDING)], unique=True, name="one_dispatch_per_challan")
     c.dispatches.create_index([("status", ASCENDING), ("photos.fileId", ASCENDING)])
+    # The owner's logs, deleted by MongoDB once they're old, to keep the free database small.
+    c.activity.create_index([("teamId", ASCENDING), ("_id", DESCENDING)])
+    c.activity.create_index([("teamId", ASCENDING), ("userId", ASCENDING), ("_id", DESCENDING)])
+    c.activity.create_index("at", expireAfterSeconds=400 * 24 * 3600, name="forget_old_activity")
+    c.signins.create_index([("teamId", ASCENDING), ("_id", DESCENDING)])
+    c.signins.create_index("at", expireAfterSeconds=180 * 24 * 3600, name="forget_old_signins")
     c.stock_moves.create_index(
         [("teamId", ASCENDING), ("source.challanId", ASCENDING)], partialFilterExpression={"source.challanId": {"$exists": True}}
     )

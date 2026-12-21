@@ -12,6 +12,20 @@ export interface Account {
   members: Member[];
 }
 
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  userId: string;
+  name: string;
+  text: string;
+  link: string;
+}
+
+export interface ActivityPage {
+  entries: ActivityEntry[];
+  more: string | null;
+}
+
 export interface Allocation {
   invoiceLineId: string;
   qty: number;
@@ -265,6 +279,7 @@ export interface InvoiceLine {
   description: string;
   orderedQty: number | null;
   unit: string;
+  serials: string[];
   balance: Balance;
 }
 
@@ -344,6 +359,11 @@ export interface Member {
   id: string;
   name: string;
   role: "owner" | "member";
+  you: boolean;
+  email: string;
+  joined: string | null;
+  lastSignIn: string | null;
+  blocked: boolean;
 }
 
 export interface Overview {
@@ -429,6 +449,21 @@ export interface RegisterImport {
   changed: number;
   unchanged: number;
   problems: string[];
+}
+
+export interface SignInEntry {
+  id: string;
+  at: string;
+  userId: string;
+  name: string;
+  email: string;
+  event: "signed_in" | "wrong_password" | "blocked" | "signed_out" | "joined";
+  ip: string;
+  device: string;
+}
+
+export interface SignInPage {
+  entries: SignInEntry[];
 }
 
 export interface Signup {
@@ -599,4 +634,8 @@ export interface Procedures {
   "suppliers.removeLogo": { kind: "mutation"; input: { key: string }; output: null };
   "suppliers.setLogo": { kind: "mutation"; input: { key: string; fileId: string }; output: null };
   "suppliers.setWebsite": { kind: "mutation"; input: { key: string; website: string }; output: LogoFound };
+  "team.activity": { kind: "query"; input: { userId?: string | null; day?: string | null; before?: string | null }; output: ActivityPage };
+  "team.block": { kind: "mutation"; input: { userId: string; blocked: boolean }; output: null };
+  "team.remove": { kind: "mutation"; input: { userId: string }; output: null };
+  "team.signins": { kind: "query"; input: { userId?: string | null; day?: string | null }; output: SignInPage };
 }

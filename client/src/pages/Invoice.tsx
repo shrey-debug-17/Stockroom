@@ -230,6 +230,7 @@ function Editor({ invoice }: { invoice: Invoice }) {
             <Field label="Product code" code value={line.productCode} onChange={setLine(line.key, "productCode")} hint={readLine(line) && hint(line.productCode, readLine(line)!.productCode)} />
             <Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={setLine(line.key, "orderedQty")} hint={quantityHint(line)} />
             <Field label="Description" value={line.description} onChange={setLine(line.key, "description")} />
+            <Serials serials={invoice.lines.find((l) => l.id === line.id)?.serials ?? []} qty={parseNumber(line.orderedQty)} />
           </li>
         ))}
       </ol>
@@ -309,6 +310,7 @@ function Confirmed({ invoice }: { invoice: Invoice }) {
               {line.productCode && line.description && <span>{line.description}</span>}
             </p>
             <LoadBar balance={line.balance} unit={line.unit} />
+            <Serials serials={line.serials} qty={line.orderedQty} />
           </li>
         ))}
       </ul>
@@ -367,5 +369,26 @@ function History({ invoice }: { invoice: Invoice }) {
         </li>
       </ul>
     </section>
+  );
+}
+
+/** Serial numbers printed under a product: one per unit, so they are counted against the quantity. */
+function Serials({ serials, qty }: { serials: string[]; qty: number | null }) {
+  if (serials.length === 0) return null;
+  const short = qty !== null && serials.length !== qty;
+  return (
+    <details className="serials">
+      <summary>
+        {serials.length} serial {serials.length === 1 ? "number" : "numbers"}
+        {short && <span className="serials-warn"> · {qty} units on the invoice: check the serials on the paper</span>}
+      </summary>
+      <ul>
+        {serials.map((s) => (
+          <li key={s} className="code">
+            {s}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

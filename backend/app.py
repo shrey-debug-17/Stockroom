@@ -24,7 +24,7 @@ from .api.procedures import PROCEDURES, Context, call
 from .core import AppError, iso, object_id
 from .db import Database
 from .rules.js import re
-from .services import auth, challans, documents, files, intake, reports, suppliers, training
+from .services import audit, auth, challans, documents, files, intake, reports, suppliers, training
 from .services.auth import SESSION_DAYS, actor_from_token
 
 log = logging.getLogger("stockroom")
@@ -380,7 +380,12 @@ def create_app(
             name = unquote(request.headers.get("x-file-name", "challans.xlsx"), errors="strict")
         except UnicodeDecodeError:
             name = "challans.xlsx"
-        return json_response(await run_in_threadpool(challans.import_register, db, actor, data, name))
+        result = await run_in_threadpool(challans.import_register, db, actor, data, name)
+        await run_in_threadpool(
+            audit.write, db, actor, "challans.register",
+            f"Uploaded the challan register “{name}”: {result.get('added', 0)} new, {result.get('changed', 0)} changed", "/stock/challans",
+        )
+        return json_response(result)
 
     @guarded
     async def summary(request: Request) -> Response:
@@ -420,7 +425,7 @@ def create_app(
             db = await ready()
             token = session_token(request)
             actor = await run_in_threadpool(actor_from_token, db, token)
-            ctx = Context(db, actor, token, client_ip(request, trust_proxy), signup_code, file_store, fetch_logo, set_session)
+            ctx = Context(db, actor, token, client_ip(request, trust_proxy), signup_code, file_store, fetch_logo, set_session, request.headers.get("user-agent", "")[:400])
             result = await run_in_threadpool(call, procedure, ctx, data)
             response = json_response({"data": result})
         except AppError as error:

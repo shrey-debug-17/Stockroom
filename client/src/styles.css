@@ -282,8 +282,8 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .ledger-qty.is-out { color: var(--stop); }
 
 .tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; padding: 0.25rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: 26rem; }
-.tabs a { flex: 1; display: grid; place-items: center; min-height: 2.75rem; border-radius: 7px; color: var(--ink-soft); font-weight: 650; text-decoration: none; }
-.tabs a[aria-current] { background: var(--plate); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.tabs a, .tabs button { flex: 1; background: none; border: 0; display: grid; place-items: center; min-height: 2.75rem; border-radius: 7px; color: var(--ink-soft); font-weight: 650; text-decoration: none; }
+.tabs a[aria-current], .tabs button[aria-current] { background: var(--plate); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .stock-row.is-short .stock-qty strong, .stock-facts .is-short dd { color: var(--stop); }
 .short-note { color: var(--stop) !important; font-weight: 600; }
 .trial-note { color: var(--amber-ink) !important; font-weight: 600; }
@@ -587,3 +587,25 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 .trial-line { overflow-wrap: anywhere; }
 .trial-customer { display: grid; gap: 0.75rem; }
 @media (max-width: 29.99rem) { .top nav a { font-size: 0.75rem; } }
+
+/* Owner: members, activity and sign-ins */
+.block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.member { align-items: center; flex-wrap: wrap; }
+.member .row-main { display: grid; gap: 0.15rem; min-width: 0; }
+.member .row-main > span { overflow-wrap: anywhere; }
+.member-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.member-actions .ask { flex-basis: 100%; }
+.log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin: 1rem 0; }
+.log-filters label { display: grid; gap: 0.25rem; }
+.log-filters label > span { font-size: 0.875rem; font-weight: 650; }
+.log-filters select, .log-filters input { min-height: 2.75rem; }
+.log-row { align-items: center; }
+.log-row .row-main { display: grid; gap: 0.15rem; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 39.99rem) {
+  .member-actions { flex-basis: 100%; }
+}
+
+.serials { margin-top: 0.4rem; font-size: 0.9375rem; }
+.serials summary { cursor: pointer; min-height: 2.25rem; display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; color: var(--ink-soft); font-weight: 600; }
+.serials ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.serials-warn { color: var(--amber-ink); font-weight: 650; }

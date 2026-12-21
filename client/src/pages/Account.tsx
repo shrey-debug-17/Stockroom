@@ -1,7 +1,9 @@
-import { Copy, Download, Mail } from "lucide-react";
+import { Copy, Download, History, Mail } from "lucide-react";
+import { Link } from "wouter";
+import type { Procedures } from "../api-contract";
 import { useState } from "react";
 import gmailScript from "../../../scripts/gmail-to-stockroom.gs?raw";
-import { queryClient, trpc } from "../api";
+import { messageOf, queryClient, trpc } from "../api";
 import { toast } from "../components/toast";
 import { ConfirmButton, Loading, LoadError, when } from "../components/ui";
 
@@ -25,14 +27,18 @@ export function AccountPage() {
         <h1>{teamName}</h1>
       </div>
       <p className="lead">Everyone here sees the same invoices and deliveries.</p>
-      <ul className="people">
-        {members.map((m) => (
-          <li key={m.id}>
-            {m.name}
-            {m.role === "owner" && <span className="tag">Owner</span>}
-          </li>
-        ))}
-      </ul>
+      {account.data.role === "owner" ? (
+        <Members members={members} refresh={() => void account.refetch()} />
+      ) : (
+        <ul className="people">
+          {members.map((m) => (
+            <li key={m.id}>
+              {m.name}
+              {m.role === "owner" && <span className="tag">Owner</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {inviteCode && (
         <section className="block">
           <h2>Invite a teammate</h2>
@@ -53,6 +59,57 @@ export function AccountPage() {
         </button>
       </section>
     </>
+  );
+}
+
+type Member = Procedures["auth.account"]["output"]["members"][number];
+
+/** For the owner: everyone in the team, when they last signed in, and blocking or removing them. */
+function Members({ members, refresh }: { members: Member[]; refresh: () => void }) {
+  const block = trpc.team.block.useMutation({ onSuccess: refresh, onError: (e) => toast(messageOf(e), "error") });
+  const remove = trpc.team.remove.useMutation({ onSuccess: refresh, onError: (e) => toast(messageOf(e), "error") });
+  return (
+    <section className="block">
+      <div className="block-head">
+        <h2>Members</h2>
+        <Link href="/team/activity" className="link">
+          <History aria-hidden /> Activity and sign-ins
+        </Link>
+      </div>
+      <ul className="rows members">
+        {members.map((m) => (
+          <li key={m.id} className="row member">
+            <span className="row-main">
+              <strong>
+                {m.name}
+                {m.you && " (you)"}
+              </strong>
+              <span>{m.email}</span>
+              <span className="quiet">
+                Joined {m.joined ? when(m.joined) : "—"} · {m.lastSignIn ? `last signed in ${when(m.lastSignIn)}` : "hasn't signed in since joining"}
+              </span>
+            </span>
+            {m.role === "owner" ? (
+              <span className="tag">Owner</span>
+            ) : (
+              <span className="member-actions">
+                {m.blocked && <span className="tag tag-bad">Blocked</span>}
+                <button type="button" className="button" disabled={block.isPending} onClick={() => block.mutate({ userId: m.id, blocked: !m.blocked })}>
+                  {m.blocked ? "Unblock" : "Block"}
+                </button>
+                <ConfirmButton
+                  label="Remove"
+                  question={`Remove ${m.name} from the team? Their account is deleted. What they did stays in the records.`}
+                  confirmLabel="Remove"
+                  onConfirm={() => remove.mutate({ userId: m.id })}
+                />
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="quiet">Blocking signs them out of every device straight away. Unblock to let them back in.</p>
+    </section>
   );
 }
 

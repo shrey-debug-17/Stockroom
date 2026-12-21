@@ -25,6 +25,40 @@ class Member(TypedDict):
     id: str
     name: str
     role: Literal["owner", "member"]
+    you: bool
+    email: str
+    joined: str | None
+    lastSignIn: str | None
+    blocked: bool
+
+
+class ActivityEntry(TypedDict):
+    id: str
+    at: str
+    userId: str
+    name: str
+    text: str
+    link: str
+
+
+class ActivityPage(TypedDict):
+    entries: list[ActivityEntry]
+    more: str | None
+
+
+class SignInEntry(TypedDict):
+    id: str
+    at: str
+    userId: str
+    name: str
+    email: str
+    event: Literal["signed_in", "wrong_password", "blocked", "signed_out", "joined"]
+    ip: str
+    device: str
+
+
+class SignInPage(TypedDict):
+    entries: list[SignInEntry]
 
 
 class Account(TypedDict):
@@ -71,6 +105,7 @@ class InvoiceLine(TypedDict):
     description: str
     orderedQty: float | None
     unit: str
+    serials: list[str]
     balance: Balance
 
 

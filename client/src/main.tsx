@@ -19,6 +19,7 @@ import { ProductStockPage, StockPage } from "./pages/Stock";
 import { ChallanPage, ChallansPage } from "./pages/Challans";
 import { DispatchListPage, DispatchPage } from "./pages/Dispatch";
 import { TrialsPage } from "./pages/Trials";
+import { ActivityPage } from "./pages/Activity";
 import { SupplierPage } from "./pages/Supplier";
 
 function App() {
@@ -59,6 +60,7 @@ function App() {
           <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={decodeURIComponent(key)} />}</Route>
           <Route path="/reports" component={ReportsPage} />
           <Route path="/team" component={AccountPage} />
+          <Route path="/team/activity" component={ActivityPage} />
           <Route path="/">
             <Redirect to="/invoices" replace />
           </Route>

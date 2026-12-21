@@ -66,3 +66,18 @@ references are never returned as the invoice number. The original invoice image 
 ## On trial
 
 - Stock, On trial lists everything out on trial by customer, longest out first, with days out (from dispatch, or the challan date before dispatch existed). Past 15 days is marked amber, past 30 red.
+
+## Team owner
+
+- Members: every account with email, when it joined and last signed in. Only the owner sees emails and these controls.
+- Block: signs the member out of every device and stops sign-in until unblocked. Remove: deletes the account; their records and log lines keep their name.
+- Activity: every change in Stockroom (invoices, receiving, dispatch, register uploads, team changes) with who, when and a link. Filter by person and day. Kept 400 days.
+- Sign-ins: sign-ins, wrong passwords, refused blocked sign-ins, sign-outs, with device and IP. Kept 180 days.
+- Passwords are never shown or stored readable.
+
+## Reading invoices: serials and learning
+
+- Serial numbers printed under a product (one per unit, long digit runs with a shared start) are kept on that product's line, not read as more products. The line shows how many were read and warns when that differs from the quantity.
+- The model number on the line under a description belongs to that row.
+- The seller is read from its own labels ("Register Office", "Dispatch From"), never from address or shipping boxes. The invoice number is read from its own column.
+- Every confirmed invoice teaches the next one from the same supplier: its exact name, the shape of its invoice numbers (fixing OCR slips like "I" for "1" and "1" for "/"), and its product codes (fixing look-alike characters only, like "O" for "6").

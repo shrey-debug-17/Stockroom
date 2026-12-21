@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ..core import Actor, AppError
 from ..rules.dates import is_iso_date
-from ..services import auth, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
+from ..services import audit, auth, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
 from . import contract as c
 from .check import EMAIL, ID, OCR_TEXT, SPOT, SUPPLIER_KEY, Bool, Check, List, Nothing, Nullable, Num, Obj, OneOf, Optional, Str, quantity, text
 
@@ -23,6 +23,7 @@ class Context:
     files: Any
     fetch_logo: Callable[[str], bytes | None]
     set_session: Callable[[str | None], None]
+    agent: str = ""
 
 
 @dataclass
@@ -57,7 +58,14 @@ def mutation(name: str, input: Check = Nothing(), output: Any = None, signed_in:
 def call(procedure: Procedure, ctx: Context, raw: Any) -> Any:
     if procedure.signed_in and not ctx.actor:
         raise AppError("UNAUTHORIZED", "Sign in to continue.")
-    return procedure.run(ctx, procedure.input.parse(raw if raw is not None else {}) if not isinstance(procedure.input, Nothing) else None)
+    data = procedure.input.parse(raw if raw is not None else {}) if not isinstance(procedure.input, Nothing) else None
+    if procedure.kind == "query":
+        return procedure.run(ctx, data)
+    # Every change goes into the owner's activity log once it has succeeded.
+    pre = audit.before(ctx, procedure.name, data)
+    result = procedure.run(ctx, data)
+    audit.record(ctx, procedure.name, data, result, pre)
+    return result
 
 
 # --------------------------------------------------------------- fields
@@ -121,17 +129,17 @@ def _signup(ctx: Context, _):
     signed_in=False,
 )
 def _register(ctx: Context, data):
-    ctx.set_session(auth.register(ctx.db, data, ctx.signup_code, ctx.ip))
+    ctx.set_session(auth.register(ctx.db, data, ctx.signup_code, ctx.ip, ctx.agent))
 
 
 @mutation("auth.login", Obj(email=EMAIL, password=Str(max=(200, "That password is too long."))), signed_in=False)
 def _login(ctx: Context, data):
-    ctx.set_session(auth.login(ctx.db, data, ctx.ip))
+    ctx.set_session(auth.login(ctx.db, data, ctx.ip, ctx.agent))
 
 
 @mutation("auth.logout", signed_in=False)
 def _logout(ctx: Context, _):
-    auth.logout(ctx.db, ctx.token)
+    auth.logout(ctx.db, ctx.token, ctx.ip, ctx.agent)
     ctx.set_session(None)
 
 
@@ -273,6 +281,31 @@ def _challans_trials(ctx: Context, _):
 @query("challans.get", Obj(id=ID), c.Challan)
 def _challans_get(ctx: Context, data):
     return challans.get_challan(ctx.db, ctx.actor, data["id"])
+
+
+# -------------------------------------------------------------------- team
+
+DAY = Nullable(Str(refine=(is_iso_date, "Pick a valid day.")))
+
+
+@mutation("team.block", Obj(userId=ID, blocked=Bool()))
+def _team_block(ctx: Context, data):
+    auth.block(ctx.db, ctx.actor, data["userId"], data["blocked"])
+
+
+@mutation("team.remove", Obj(userId=ID))
+def _team_remove(ctx: Context, data):
+    auth.remove(ctx.db, ctx.actor, data["userId"])
+
+
+@query("team.activity", Obj(userId=Optional(Nullable(ID)), day=Optional(DAY), before=Optional(Nullable(ID))), c.ActivityPage)
+def _team_activity(ctx: Context, data):
+    return audit.activity(ctx.db, ctx.actor, data.get("userId"), data.get("day"), data.get("before"))
+
+
+@query("team.signins", Obj(userId=Optional(Nullable(ID)), day=Optional(DAY)), c.SignInPage)
+def _team_signins(ctx: Context, data):
+    return audit.signins(ctx.db, ctx.actor, data.get("userId"), data.get("day"))
 
 
 # ---------------------------------------------------------------- dispatch

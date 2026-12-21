@@ -6,6 +6,7 @@ from bson.regex import Regex
 from ..core import Actor, AppError, conflict, invalid, iso, not_found, now, stamp, stamp_view
 from ..db import is_duplicate_key
 from ..rules.invoice_parser import parse_invoice
+from ..rules.learned import known_code, known_number, known_supplier
 from ..rules.js import re
 from ..rules.quantity import UNIT, round_qty
 from ..rules.reconcile import balance_of, progress_of
@@ -46,6 +47,7 @@ def line_views(invoice: dict, received: dict[str, float]) -> list[dict]:
             "description": l["description"],
             "orderedQty": l["orderedQty"],
             "unit": l["unit"],
+            "serials": l.get("serials", []),
             "balance": balance_of(l["orderedQty"] or 0, received.get(str(l["_id"]), 0)),
         }
         for l in invoice["lines"]
@@ -161,6 +163,30 @@ def _stale() -> AppError:
     return conflict("Someone else changed this invoice. Reload it to see the latest version, then make your change again.")
 
 
+def learn_from_history(db, actor: Actor, found: dict, text: dict) -> dict:
+    """
+    Corrects a reading with what the team's confirmed invoices taught: how each supplier writes its
+    name, the shape of its invoice numbers and the product codes it sends.
+    """
+    history = list(
+        db.invoices.find({"teamId": actor.team_id, "status": "confirmed", "supplier": {"$ne": ""}}, {"supplier": 1, "invoiceNumber": 1, "lines.productCode": 1})
+        .sort("_id", -1)
+        .limit(400)
+    )
+    if not history:
+        return found
+    page = "\n".join(text.get(k) or "" for k in ("heading", "full", "header"))
+    found = {**found, "supplier": known_supplier(found["supplier"], page, list(dict.fromkeys(h["supplier"] for h in history)))}
+    same = [h for h in history if supplier_key(h["supplier"]) == supplier_key(found["supplier"])]
+    if not same:
+        return found
+    tokens = re.findall(r"[A-Z0-9][A-Z0-9/\-|!]{4,}[A-Z0-9]", page, flags=re.I)
+    found["invoiceNumber"] = known_number(found["invoiceNumber"], tokens, [h["invoiceNumber"] for h in same if h.get("invoiceNumber")])
+    codes = list(dict.fromkeys(l["productCode"] for h in same for l in h.get("lines", []) if l.get("productCode")))
+    found["lines"] = [{**l, "productCode": known_code(l["productCode"], codes)} for l in found["lines"]]
+    return found
+
+
 def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: bool) -> None:
     """
     Stores an OCR reading as suggestions on a draft. Values a person already typed are kept unless
@@ -169,7 +195,7 @@ def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: b
     invoice = find_invoice(db, actor, id)
     if invoice["status"] != "draft":
         raise conflict("This invoice is already confirmed. Reopen it before reading the document again.")
-    found = parse_invoice(text)
+    found = learn_from_history(db, actor, parse_invoice(text), text)
     supplier = (found["supplier"] or invoice["supplier"]) if replace else (invoice["supplier"] or found["supplier"])
     invoice_number = (found["invoiceNumber"] or invoice["invoiceNumber"]) if replace else (invoice["invoiceNumber"] or found["invoiceNumber"])
     has_receipts = len(lines_with_receipts(db, actor, id)) > 0
@@ -186,6 +212,7 @@ def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: b
                     "description": l["description"],
                     "orderedQty": None if printed_elsewise else l["orderedQty"],
                     "unit": UNIT,
+                    **({"serials": l["serials"]} if l.get("serials") else {}),
                 },
                 "printed": {"quantity": l["orderedQty"], "unit": l["unit"]} if printed_elsewise else None,
             }
@@ -253,6 +280,8 @@ def save_invoice(db, actor: Actor, data: dict, confirm: bool) -> None:
                 "description": l["description"],
                 "orderedQty": None if l["orderedQty"] is None else round_qty(l["orderedQty"]),
                 "unit": UNIT,
+                # Serial numbers come from reading the document and stay with their line.
+                **({"serials": existing[str(l["id"])]["serials"]} if l.get("id") and existing[str(l["id"])].get("serials") else {}),
             }
         )
     kept = {str(l["_id"]): l for l in lines}

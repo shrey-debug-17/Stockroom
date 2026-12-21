@@ -473,6 +473,112 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await expect(owner.api.dispatch.addPhoto.mutate({ challanId, fileId: (await owner.upload(png(803))).body.id })).rejects.toThrow(/went out when the register was uploaded/);
   });
 
+  it("shows the owner who did what, every sign-in, and lets the owner block or remove members", async () => {
+    const owner = await signUp();
+    const invite = (await owner.api.auth.account.query()).inviteCode!;
+    const worker = await signUp(invite);
+    const workerEmail = (await worker.api.auth.account.query()).email;
+
+    // A change is logged with who did it and a link to it.
+    const invoice = await confirmedInvoice(worker, "AUDIT-1");
+    const batchId = await worker.api.receiving.createBatch.mutate({ name: "Dock 3", invoiceId: invoice.id });
+    const photoId = await worker.api.receiving.addItem.mutate({ batchId, fileId: null });
+    await worker.api.receiving.confirm.mutate({ ...item(photoId, invoice.lines[0]!.id), acceptDuplicate: false });
+    await worker.api.receiving.void.mutate({ photoId, reason: "Wrong box" });
+    const workerId = (await owner.api.auth.account.query()).members.find((m) => !m.you)!.id;
+    const log = await owner.api.team.activity.query({ userId: workerId });
+    const texts = log.entries.map((e) => e.text);
+    expect(texts[0]).toMatch(/^Undid the receipt of 10 × B2PB-B1D in batch “Dock 3”\. Reason: Wrong box$/);
+    expect(texts).toContain("Received 10 × B2PB-B1D in batch “Dock 3”");
+    expect(texts).toContain("Started batch “Dock 3”");
+    expect(texts.some((t) => /^Confirmed invoice AUDIT-1/.test(t))).toBe(true);
+    expect(log.entries[0]).toMatchObject({ link: `/receiving/${batchId}`, userId: workerId });
+    // Readings saved as the receiver types aren't logged; one day's filter works.
+    expect(texts.some((t) => t.startsWith("Did "))).toBe(false);
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    expect((await owner.api.team.activity.query({ day: today })).entries.length).toBe(log.entries.length);
+    expect((await owner.api.team.activity.query({ day: "2020-01-01" })).entries).toEqual([]);
+
+    // Sign-ins: wrong password, a good one, and what the owner sees of members.
+    const stranger = person();
+    await expect(stranger.api.auth.login.mutate({ email: workerEmail, password: "not the password" })).rejects.toThrow(/don't match/);
+    await stranger.api.auth.login.mutate({ email: workerEmail, password: "a long password" });
+    const signins = await owner.api.team.signins.query({ userId: workerId });
+    expect(signins.entries.map((e) => e.event)).toEqual(["signed_in", "wrong_password", "joined"]);
+    expect(signins.entries[0]).toMatchObject({ email: workerEmail, device: expect.any(String), ip: expect.any(String) });
+    const members = (await owner.api.auth.account.query()).members;
+    expect(members.find((m) => m.id === workerId)).toMatchObject({ email: workerEmail, lastSignIn: expect.any(String), blocked: false, you: false });
+    // Members don't see emails, the logs or the controls.
+    expect((await worker.api.auth.account.query()).members.every((m) => m.email === "" && m.joined === null)).toBe(true);
+    await expect(worker.api.team.activity.query({})).rejects.toThrow(/Only the team owner/);
+    await expect(worker.api.team.block.mutate({ userId: workerId, blocked: true })).rejects.toThrow(/Only the team owner/);
+
+    // Blocking signs them out everywhere and stops sign-in; unblocking lets them back.
+    await owner.api.team.block.mutate({ userId: workerId, blocked: true });
+    expect(await stranger.api.auth.me.query()).toBeNull();
+    await expect(worker.api.receiving.createBatch.mutate({ name: "x", invoiceId: null })).rejects.toThrow(/Sign in to continue/);
+    await expect(stranger.api.auth.login.mutate({ email: workerEmail, password: "a long password" })).rejects.toThrow(/This account is blocked/);
+    expect((await owner.api.team.signins.query({ userId: workerId })).entries[0]!.event).toBe("blocked");
+    await owner.api.team.block.mutate({ userId: workerId, blocked: false });
+    await stranger.api.auth.login.mutate({ email: workerEmail, password: "a long password" });
+    expect(await stranger.api.auth.me.query()).toMatchObject({ role: "member" });
+
+    // The owner can't block or remove themselves; another team's member is out of reach.
+    const ownerId = members.find((m) => m.you)!.id;
+    await expect(owner.api.team.remove.mutate({ userId: ownerId })).rejects.toThrow(/your own account/);
+    await expect((await signUp()).api.team.remove.mutate({ userId: workerId })).rejects.toThrow(/isn't in your team/);
+
+    // Removing deletes the account; the log keeps their name.
+    await owner.api.team.remove.mutate({ userId: workerId });
+    expect(await stranger.api.auth.me.query()).toBeNull();
+    expect((await owner.api.auth.account.query()).members).toHaveLength(1);
+    const after = (await owner.api.team.activity.query({})).entries.map((e) => e.text);
+    expect(after[0]).toMatch(/^Removed .+ from the team$/);
+    expect(after).toContain("Blocked " + members.find((m) => m.id === workerId)!.name);
+  });
+
+  it("keeps serial numbers with their line, and learns each supplier from confirmed invoices", async () => {
+    const p = await signUp();
+    // Made up, in the layout of a photographed invoice: a description, the model under it, a serial per unit.
+    const page = (number: string, code: string) =>
+      [
+        "TAX INVOICE",
+        "Register Office:",
+        "Invoice No.   e-Way Bill No.   Dated",
+        `F/2, 1st Ff oor Me Jgies Pvt. Ltd   ${number} 612200000001 17-Dec-26`,
+        "Dispatch From:-",
+        "Acme Panels Pvt. Ltd   Dispatch Doc No",
+        "PAID BY CARRIER",
+        "Buyer (Bill to)",
+        "Sample Traders",
+        "Description of Goods   HSN/SAC| GST | Quantity   Rate [per Amount",
+        "1 Touch Panel Ethernet,DC   85389000 18 % 3.00 Nos.| 11,000.00 Nos   33,000.00",
+        code,
+        "QX2620313600669 QX 2620313600661",
+        "QX2620313600683",
+        "SGST 2,970.00",
+      ].join("\n");
+    const first = await p.api.invoices.create.mutate({ fileId: null });
+    await p.api.invoices.applyReading.mutate({ id: first, replace: false, text: { full: page("QRSL-TI234126-27", "PQXET6400WAD") } });
+    let read = await p.api.invoices.get.query({ id: first });
+    expect(read).toMatchObject({ supplier: "Acme Panels Pvt. Ltd.", invoiceNumber: "QRSL-TI234126-27" });
+    expect(read.lines).toMatchObject([{ productCode: "PQXET6400WAD", orderedQty: 3, serials: ["QX2620313600669", "QX2620313600661", "QX2620313600683"] }]);
+    // The person fixes the number and confirms. Saving keeps the serials.
+    const lines = read.lines.map((l) => ({ id: l.id, productCode: l.productCode, description: l.description, orderedQty: l.orderedQty }));
+    await p.api.invoices.confirm.mutate({ id: first, version: read.version, supplier: read.supplier, invoiceNumber: "QRSL-T1234/26-27", invoiceDate: read.invoiceDate, lines });
+    read = await p.api.invoices.get.query({ id: first });
+    expect(read.lines[0]!.serials).toHaveLength(3);
+
+    // The next invoice from them: the number takes their shape, and a misread "6" in a known code is fixed.
+    const second = await p.api.invoices.create.mutate({ fileId: null });
+    await p.api.invoices.applyReading.mutate({ id: second, replace: false, text: { full: page("QRSL-TI240126-27", "PQXETO400WAD") } });
+    expect(await p.api.invoices.get.query({ id: second })).toMatchObject({
+      supplier: "Acme Panels Pvt. Ltd.",
+      invoiceNumber: "QRSL-T1240/26-27",
+      lines: [{ productCode: "PQXET6400WAD" }],
+    });
+  });
+
   it("receives one product listed on several lines as one, filling each line in turn", async () => {
     const p = await signUp();
     const tb2 = { productCode: "SA-TB2", description: "TRIANGLE 2HOLE", orderedQty: 10 as number | null };
