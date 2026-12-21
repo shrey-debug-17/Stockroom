@@ -1,8 +1,10 @@
 """
-Delivery challans, from the register finance keeps in Excel. The goods have already left with the
-handwritten challan by the time a row is typed, so uploading the register takes them out of stock.
-The whole register can be uploaded again at any time: each challan is matched by its number and
-date and only what changed is applied, so nothing is taken out twice.
+Delivery challans, from the register finance keeps in Excel. A challan's goods leave stock when
+its dispatch is confirmed in the store (services/dispatch.py), with photos and the boxes packed.
+Challans uploaded before dispatch existed took stock out on upload; they are marked
+{"by": "register"} and stay that way. The whole register can be uploaded again at any time: each
+challan is matched by its number and date and only what changed is applied, so nothing is taken
+out twice.
 
 A line only takes units out of stock when the product was received through Stockroom on or before
 the challan's date, and the challan isn't for trial: goods out for trial ("for trial", "will get
@@ -17,8 +19,8 @@ from datetime import timedelta
 from bson import Binary, ObjectId
 from pymongo import UpdateOne
 
-from ..core import Actor, invalid, iso, not_found, stamp, stamp_view
-from ..rules.challan_sheet import parse_csv, parse_register
+from ..core import Actor, invalid, iso, not_found, now, stamp, stamp_view
+from ..rules.challan_sheet import parse_csv, parse_register, status_kind
 from ..rules.js import re
 from ..rules.quantity import round_qty
 from ..rules.supplier import supplier_key
@@ -98,7 +100,43 @@ def _products_by_key(products: list[dict]) -> dict[str, dict]:
     return out
 
 
-def _effect_of(challan: dict, line: dict, products: dict[str, dict]) -> dict:
+def start_dispatch(db, team_id: ObjectId) -> None:
+    """
+    Once per team, when dispatch is first used: every challan already uploaded took its stock out
+    when the register was uploaded, so it is marked as gone that way and needs no dispatch.
+    """
+    team = db.teams.find_one({"_id": team_id}, {"dispatchSince": 1})
+    if not team or team.get("dispatchSince"):
+        return
+    db.challans.update_many({"teamId": team_id, "dispatch": {"$exists": False}}, [{"$set": {"dispatch": {"by": "register", "at": "$updated"}}}])
+    db.teams.update_one({"_id": team_id, "dispatchSince": {"$exists": False}}, {"$set": {"dispatchSince": now()}})
+
+
+def start_dispatch_everywhere(db) -> None:
+    for t in list(db.teams.find({"dispatchSince": {"$exists": False}}, {"_id": 1})):
+        start_dispatch(db, t["_id"])
+
+
+def is_dispatched(challan: dict | None) -> bool:
+    """Its goods have physically left: dispatched in the store, or uploaded before dispatch existed."""
+    d = (challan or {}).get("dispatch")
+    return bool(d) and (d.get("by") == "register" or d.get("status") == "confirmed")
+
+
+def parsed_of(c: dict) -> dict:
+    """A saved challan as the register reader gives it, to apply it again."""
+    return {
+        "number": c["number"],
+        "date": c["date"],
+        "company": c["company"],
+        "status": c["status"],
+        "statusKind": status_kind(c["status"]),
+        "salesPerson": c["salesPerson"],
+        "lines": [{k: l[k] for k in ("key", "model", "qty", "serials", "rows", "note")} for l in c["lines"]],
+    }
+
+
+def _effect_of(challan: dict, line: dict, products: dict[str, dict], dispatched: bool) -> dict:
     product = products.get(line["key"])
     if not product:
         return {"productKey": None, "stock": "not-received"}
@@ -109,11 +147,14 @@ def _effect_of(challan: dict, line: dict, products: dict[str, dict]) -> dict:
     # Out for trial: still ours, still counted, until the register says it was billed.
     if challan["statusKind"] == "trial":
         return {"productKey": product["key"], "stock": "on-trial"}
+    # Still on the shelf until the store confirms it was packed and sent.
+    if not dispatched:
+        return {"productKey": product["key"], "stock": "awaiting-dispatch"}
     return {"productKey": product["key"], "stock": "out"}
 
 
-def _lines_of(challan: dict, products: dict[str, dict]) -> list[dict]:
-    return [{**l, **_effect_of(challan, l, products)} for l in challan["lines"]]
+def _lines_of(challan: dict, products: dict[str, dict], dispatched: bool) -> list[dict]:
+    return [{**l, **_effect_of(challan, l, products, dispatched)} for l in challan["lines"]]
 
 
 def _identity_of(c: dict) -> str:
@@ -131,10 +172,12 @@ def _same(a: dict, header: dict, lines: list[dict]) -> bool:
     return _header_of(a) == header and a["lines"] == lines
 
 
-def apply_challan(db, session, actor: Actor, at: dict, parsed: dict, import_id: ObjectId) -> str:
+def apply_challan(db, session, actor: Actor, at: dict, parsed: dict, import_id: ObjectId, from_upload: bool = True, kind: str | None = None) -> str:
     """
     Saves one challan and moves stock by the difference between what its lines should have taken
-    out and what the ledger says they took. Runs inside a transaction. Returns added, changed or unchanged.
+    out and what the ledger says they took. Runs inside a transaction. Returns added, changed or
+    unchanged. A dispatch passes from_upload=False, so the challan still shows its last upload, and
+    may name the kind of stock move (an undone dispatch).
     """
     team_id = actor.team_id
     identity = _identity_of(parsed)
@@ -142,7 +185,7 @@ def apply_challan(db, session, actor: Actor, at: dict, parsed: dict, import_id: 
     id = existing["_id"] if existing else ObjectId()
     keys = [l["key"] for l in parsed["lines"]]
     products = _products_by_key(list(db.products.find({"teamId": team_id, "codes": {"$in": keys}}, {"key": 1, "codes": 1, "firstReceivedAt": 1}, session=session)))
-    lines = _lines_of(parsed, products)
+    lines = _lines_of(parsed, products, is_dispatched(existing))
 
     # What the ledger already took out for this challan, by line and product.
     taken: dict[tuple[str, str], float] = {}
@@ -172,7 +215,7 @@ def apply_challan(db, session, actor: Actor, at: dict, parsed: dict, import_id: 
                 "productKey": product_key,
                 "locationId": None,
                 "qty": -delta,
-                "kind": "sent_out_changed" if before > SLACK else "sent_out",
+                "kind": kind or ("sent_out_changed" if before > SLACK else "sent_out"),
                 "sourceKey": f"challan:{id}:{line_key}:{product_key}:{import_id}",
                 "source": {"challanId": id, "lineKey": line_key},
                 "party": parsed["company"],
@@ -192,6 +235,9 @@ def apply_challan(db, session, actor: Actor, at: dict, parsed: dict, import_id: 
     header = _header_of(parsed)
     if existing and not moved and _same(existing, header, lines):
         return "unchanged"
+    if not from_upload:
+        db.challans.update_one({"_id": id}, {"$set": {"lines": lines}}, session=session)
+        return "changed"
     db.challans.update_one(
         {"teamId": team_id, "identity": identity},
         {"$set": {**header, "lines": lines, "importId": import_id, "updated": at}, "$setOnInsert": {"_id": id, "teamId": team_id, "identity": identity, "created": at}},
@@ -210,6 +256,7 @@ def import_register(db, actor: Actor, data: bytes, file_name: str) -> dict:
     if not parsed["challans"]:
         raise invalid(parsed["problems"][0] if parsed["problems"] else "No challans were found in that file.")
     team_id = actor.team_id
+    start_dispatch(db, team_id)
     at = stamp(actor)
     import_id = ObjectId()
 
@@ -223,7 +270,7 @@ def import_register(db, actor: Actor, data: bytes, file_name: str) -> dict:
     plain = []
     for challan in parsed["challans"]:
         before = by_identity.get(_identity_of(challan))
-        lines = _lines_of(challan, known)
+        lines = _lines_of(challan, known, is_dispatched(before))
         if before and _same(before, _header_of(challan), lines):
             counts["unchanged"] += 1
             continue
@@ -268,6 +315,16 @@ def _units_of(lines: list[dict], only: str | None = None) -> float:
     return round_qty(sum(l["qty"] for l in lines if l["qty"] is not None and (not only or l["stock"] == only)))
 
 
+def dispatch_state(c: dict) -> str:
+    """register: went out on upload, before dispatch. waiting, packing or dispatched otherwise."""
+    d = c.get("dispatch")
+    if not d:
+        return "waiting"
+    if d.get("by") == "register":
+        return "register"
+    return "dispatched" if d.get("status") == "confirmed" else "packing"
+
+
 def list_challans(db, actor: Actor) -> dict:
     challans = list(db.challans.find({"teamId": actor.team_id}).sort([("date", -1), ("_id", -1)]).limit(1000))
     last = db.challan_imports.find_one({"teamId": actor.team_id}, {"workbook": 0}, sort=[("at.at", -1)])
@@ -287,6 +344,7 @@ def list_challans(db, actor: Actor) -> dict:
                 "onTrial": _units_of(c["lines"], "on-trial"),
                 "unclear": sum(1 for l in c["lines"] if l["stock"] == "unclear"),
                 "models": " ".join(l["model"] for l in c["lines"]),
+                "dispatch": dispatch_state(c),
             }
             for c in challans
         ],
@@ -339,5 +397,6 @@ def get_challan(db, actor: Actor, id: ObjectId) -> dict:
         "statusKind": c["statusKind"],
         "salesPerson": c["salesPerson"],
         "updated": stamp_view(c["updated"]),
+        "dispatch": dispatch_state(c),
         "lines": [line_view(l) for l in c["lines"]],
     }

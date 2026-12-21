@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ..core import Actor, AppError
 from ..rules.dates import is_iso_date
-from ..services import auth, challans, intake, invoices, receiving, reports, stock, suppliers, training
+from ..services import auth, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
 from . import contract as c
 from .check import EMAIL, ID, OCR_TEXT, SPOT, SUPPLIER_KEY, Bool, Check, List, Nothing, Nullable, Num, Obj, OneOf, Optional, Str, quantity, text
 
@@ -268,6 +268,56 @@ def _challans_list(ctx: Context, _):
 @query("challans.get", Obj(id=ID), c.Challan)
 def _challans_get(ctx: Context, data):
     return challans.get_challan(ctx.db, ctx.actor, data["id"])
+
+
+# ---------------------------------------------------------------- dispatch
+
+PRODUCT_KEY = Str(min=(1, "Pick a product."), max=(200, "Pick a product."))
+
+
+@query("dispatch.get", Obj(challanId=ID), c.Dispatch)
+def _dispatch_get(ctx: Context, data):
+    return dispatch.get_dispatch(ctx.db, ctx.actor, data["challanId"])
+
+
+@mutation("dispatch.addPhoto", Obj(challanId=ID, fileId=ID), str)
+def _dispatch_add_photo(ctx: Context, data):
+    return dispatch.add_photo(ctx.db, ctx.actor, data["challanId"], data["fileId"])
+
+
+@mutation("dispatch.removePhoto", Obj(challanId=ID, photoId=ID))
+def _dispatch_remove_photo(ctx: Context, data):
+    dispatch.remove_photo(ctx.db, ctx.actor, data["challanId"], data["photoId"])
+
+
+@mutation("dispatch.addBox", Obj(challanId=ID, photoId=ID), str)
+def _dispatch_add_box(ctx: Context, data):
+    return dispatch.add_box(ctx.db, ctx.actor, data["challanId"], data["photoId"])
+
+
+@mutation("dispatch.removeBox", Obj(challanId=ID, photoId=ID, boxId=ID))
+def _dispatch_remove_box(ctx: Context, data):
+    dispatch.remove_box(ctx.db, ctx.actor, data["challanId"], data["photoId"], data["boxId"])
+
+
+@mutation("dispatch.addItem", Obj(challanId=ID, photoId=ID, boxId=ID, key=PRODUCT_KEY, qty=quantity("Quantity")))
+def _dispatch_add_item(ctx: Context, data):
+    dispatch.add_item(ctx.db, ctx.actor, data["challanId"], data["photoId"], data["boxId"], data["key"], data["qty"])
+
+
+@mutation("dispatch.removeItem", Obj(challanId=ID, photoId=ID, boxId=ID, key=PRODUCT_KEY))
+def _dispatch_remove_item(ctx: Context, data):
+    dispatch.remove_item(ctx.db, ctx.actor, data["challanId"], data["photoId"], data["boxId"], data["key"])
+
+
+@mutation("dispatch.confirm", Obj(challanId=ID))
+def _dispatch_confirm(ctx: Context, data):
+    dispatch.confirm(ctx.db, ctx.actor, data["challanId"])
+
+
+@mutation("dispatch.undo", Obj(challanId=ID))
+def _dispatch_undo(ctx: Context, data):
+    dispatch.undo(ctx.db, ctx.actor, data["challanId"])
 
 
 # ----------------------------------------------------------------- reports

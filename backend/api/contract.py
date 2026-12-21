@@ -198,7 +198,7 @@ class BatchRef(TypedDict):
 
 class StockMove(TypedDict):
     id: str
-    kind: Literal["received", "receipt_voided", "sent_out", "sent_out_changed"]
+    kind: Literal["received", "receipt_voided", "sent_out", "sent_out_changed", "dispatch_undone"]
     qty: float
     at: StampView
     day: str | None
@@ -242,7 +242,8 @@ class StockFix(TypedDict):
 
 
 StatusKind = Literal["billed", "trial", "returned", "used", "other", "none"]
-LineStock = Literal["out", "on-trial", "not-received", "before-stock", "unclear"]
+LineStock = Literal["out", "on-trial", "awaiting-dispatch", "not-received", "before-stock", "unclear"]
+DispatchState = Literal["register", "waiting", "packing", "dispatched"]
 
 
 class ChallanRow(TypedDict):
@@ -259,6 +260,7 @@ class ChallanRow(TypedDict):
     onTrial: float
     unclear: int
     models: str
+    dispatch: DispatchState
 
 
 class ChallanImport(TypedDict):
@@ -299,7 +301,51 @@ class Challan(TypedDict):
     statusKind: StatusKind
     salesPerson: str
     updated: StampView
+    dispatch: DispatchState
     lines: list[ChallanLine]
+
+
+class DispatchProduct(TypedDict):
+    key: str
+    model: str
+    name: str
+    required: float | None
+    packed: float
+
+
+class DispatchItem(TypedDict):
+    key: str
+    model: str
+    qty: float
+
+
+class DispatchBox(TypedDict):
+    id: str
+    items: list[DispatchItem]
+
+
+class DispatchPhoto(TypedDict):
+    id: str
+    fileId: str
+    removed: bool
+    boxes: list[DispatchBox]
+
+
+class DispatchUndo(TypedDict):
+    confirmed: StampView
+    by: StampView
+
+
+class Dispatch(TypedDict):
+    challanId: str
+    state: DispatchState
+    products: list[DispatchProduct]
+    photos: list[DispatchPhoto]
+    problems: list[str]
+    ready: bool
+    started: StampView | None
+    confirmed: StampView | None
+    undone: list[DispatchUndo]
 
 
 class RegisterImport(TypedDict):

@@ -87,6 +87,7 @@ export interface Challan {
   statusKind: "billed" | "trial" | "returned" | "used" | "other" | "none";
   salesPerson: string;
   updated: StampView;
+  dispatch: "register" | "waiting" | "packing" | "dispatched";
   lines: ChallanLine[];
 }
 
@@ -107,7 +108,7 @@ export interface ChallanLine {
   rows: number[];
   note: string;
   productKey: string | null;
-  stock: "out" | "on-trial" | "not-received" | "before-stock" | "unclear";
+  stock: "out" | "on-trial" | "awaiting-dispatch" | "not-received" | "before-stock" | "unclear";
   name: string;
   supplier: string;
   supplierKey: string;
@@ -133,6 +134,7 @@ export interface ChallanRow {
   onTrial: number;
   unclear: number;
   models: string;
+  dispatch: "register" | "waiting" | "packing" | "dispatched";
 }
 
 export interface Company {
@@ -163,6 +165,49 @@ export interface CompanyWithInvoices {
 export interface Confirmed {
   alreadyConfirmed: boolean;
   receipt: Receipt;
+}
+
+export interface Dispatch {
+  challanId: string;
+  state: "register" | "waiting" | "packing" | "dispatched";
+  products: DispatchProduct[];
+  photos: DispatchPhoto[];
+  problems: string[];
+  ready: boolean;
+  started: StampView | null;
+  confirmed: StampView | null;
+  undone: DispatchUndo[];
+}
+
+export interface DispatchBox {
+  id: string;
+  items: DispatchItem[];
+}
+
+export interface DispatchItem {
+  key: string;
+  model: string;
+  qty: number;
+}
+
+export interface DispatchPhoto {
+  id: string;
+  fileId: string;
+  removed: boolean;
+  boxes: DispatchBox[];
+}
+
+export interface DispatchProduct {
+  key: string;
+  model: string;
+  name: string;
+  required: number | null;
+  packed: number;
+}
+
+export interface DispatchUndo {
+  confirmed: StampView;
+  by: StampView;
 }
 
 export interface Duplicate {
@@ -415,7 +460,7 @@ export interface StockList {
 
 export interface StockMove {
   id: string;
-  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed";
+  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed" | "dispatch_undone";
   qty: number;
   at: StampView;
   day: string | null;
@@ -481,6 +526,15 @@ export interface Procedures {
   "auth.turnOffEmail": { kind: "mutation"; input: void; output: null };
   "challans.get": { kind: "query"; input: { id: string }; output: Challan };
   "challans.list": { kind: "query"; input: void; output: ChallanList };
+  "dispatch.addBox": { kind: "mutation"; input: { challanId: string; photoId: string }; output: string };
+  "dispatch.addItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string; qty: number }; output: null };
+  "dispatch.addPhoto": { kind: "mutation"; input: { challanId: string; fileId: string }; output: string };
+  "dispatch.confirm": { kind: "mutation"; input: { challanId: string }; output: null };
+  "dispatch.get": { kind: "query"; input: { challanId: string }; output: Dispatch };
+  "dispatch.removeBox": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string }; output: null };
+  "dispatch.removeItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string }; output: null };
+  "dispatch.removePhoto": { kind: "mutation"; input: { challanId: string; photoId: string }; output: null };
+  "dispatch.undo": { kind: "mutation"; input: { challanId: string }; output: null };
   "invoices.applyReading": { kind: "mutation"; input: { id: string; replace: boolean; text: { full: string; header?: string; items?: string; codes?: string; heading?: string } }; output: null };
   "invoices.confirm": { kind: "mutation"; input: { id: string; version: number; supplier: string; invoiceNumber: string; invoiceDate: string | null; lines: ({ id?: string; productCode: string; description: string; orderedQty: number | null })[] }; output: null };
   "invoices.create": { kind: "mutation"; input: { fileId: string | null }; output: string };

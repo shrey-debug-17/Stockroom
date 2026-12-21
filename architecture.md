@@ -111,6 +111,15 @@ Another team's record looks the same as one that doesn't exist.
 that wipe their disk on restart. Switching does not move existing files. Either way they are served only
 through the signed-in, team-checked route.
 
+**Challans leave stock at dispatch.** Uploading the register adds challans as "waiting for dispatch";
+their goods stay counted. In the store, the worker opens the challan, photographs what is going out,
+and adds the boxes in each photo and the products and quantities in each box (`services/dispatch.py`,
+one `dispatches` document per challan, every tap saved at once). Confirming is blocked until the
+packed quantities match the challan exactly, product by product; then the challan's lines leave stock
+in one transaction. Later register changes to a dispatched challan move only the difference. Trial
+challans are dispatched too, but stay counted until billed. Challans uploaded before dispatch existed
+are marked `{"by": "register"}`: their stock already went out on upload, so they need no dispatch.
+
 **Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
 teammates join with their invite code.
 

@@ -5,6 +5,7 @@ import { formatDay } from "../rules/dates";
 import { looseCode } from "../rules/lines";
 import { messageOf, refreshAll, trpc, type ChallanImport } from "../api";
 import { toast } from "../components/toast";
+import { DispatchSection } from "../components/Dispatch";
 import { Nameplate } from "../components/Nameplate";
 import { LoadError, Loading, show, when } from "../components/ui";
 import { StockTabs } from "./Stock";
@@ -74,6 +75,9 @@ export function ChallansPage() {
                           </span>
                           {c.out > 0 && <span>{show(c.out)} taken from stock</span>}
                           {c.onTrial > 0 && <span className="trial-note">{show(c.onTrial)} on trial</span>}
+                          {c.dispatch === "waiting" && <span className="dispatch-note">Waiting for dispatch</span>}
+                          {c.dispatch === "packing" && <span className="dispatch-note">Being packed</span>}
+                          {c.dispatch === "dispatched" && <span>Dispatched</span>}
                         </span>
                         <span className="challan-status">
                           {c.unclear > 0 ? (
@@ -166,6 +170,7 @@ function UploadRegister({ lastImport }: { lastImport: ChallanImport | null }) {
 
 const EFFECT = {
   out: "Taken out of stock",
+  "awaiting-dispatch": "Still in stock: goes out when the dispatch is confirmed",
   "on-trial": "On trial: still counted in stock until it's billed",
   "not-received": "Not in stock: never received through Stockroom",
   "before-stock": "Not taken out: it went before Stockroom recorded this product",
@@ -212,6 +217,7 @@ export function ChallanPage({ id }: { id: string }) {
               </div>
             )}
           </dl>
+          {challan.data.dispatch !== "register" && <DispatchSection challanId={id} />}
           <section className="block">
             <h2>Products</h2>
             <ul className="rows">

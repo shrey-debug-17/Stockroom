@@ -15,6 +15,7 @@ const MOVE_TITLE = {
   receipt_voided: "Receipt undone",
   sent_out: "Sent out",
   sent_out_changed: "Challan changed in the register",
+  dispatch_undone: "Dispatch undone",
 } as const;
 
 /** The two views of stock: what's here, and what went out on challans. */

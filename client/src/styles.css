@@ -546,3 +546,35 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
   *, *::before, *::after { transition: none !important; animation: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Dispatch: packing a challan in the store */
+.dispatch { display: grid; gap: 1rem; }
+.dispatch > h2 { margin-bottom: 0; }
+.notice-good { background: var(--run-wash); border-color: var(--run); }
+.notice-good svg { width: 1.1rem; height: 1.1rem; vertical-align: -0.2em; color: var(--run); }
+.problem-list { flex-basis: 100%; margin: 0; padding-left: 1.2rem; list-style: disc; }
+.problem-list li + li { margin-top: 0.25rem; }
+.dispatch-check .row { align-items: center; }
+.dispatch-photo { display: grid; gap: 0.75rem; padding: 1rem; background: var(--plate); border: 1px solid var(--line); border-radius: 10px; }
+.dispatch-photo-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.dispatch-photo-head h3 { margin: 0; font-size: 1.125rem; }
+.dispatch-img img { display: block; width: 100%; max-height: 22rem; object-fit: contain; background: var(--panel); border-radius: 6px; }
+.dispatch-box { display: grid; gap: 0.6rem; padding: 0.75rem; background: var(--panel); border-radius: 8px; }
+.dispatch-box-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.dispatch-items { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+.dispatch-items li { display: flex; align-items: center; gap: 0.6rem; padding-left: 0.6rem; background: var(--plate); border-radius: 6px; }
+.dispatch-items .code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dispatch-qty { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dispatch-add { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem auto; gap: 0.5rem; align-items: end; }
+.dispatch-add label { display: grid; gap: 0.25rem; min-width: 0; }
+.dispatch-add label > span { font-size: 0.875rem; font-weight: 650; }
+.dispatch-add select, .dispatch-add input { width: 100%; min-height: 2.75rem; }
+.dispatch-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.dispatch-note { color: var(--amber-ink); font-weight: 650; }
+@media (max-width: 39.99rem) {
+  .dispatch-add { grid-template-columns: minmax(0, 1fr) 6rem; }
+  .dispatch-add label:first-child { grid-column: 1 / -1; }
+  .dispatch-photo { padding: 0.75rem; }
+}
+.undo-history { margin: 0; padding: 0; list-style: none; }
+.notice-good p { flex: 1 1 14rem; }

@@ -6,6 +6,7 @@ import threading
 from .app import create_app
 from .db import Database
 from .env import load_env
+from .services.challans import start_dispatch_everywhere
 from .services.cleanup import schedule_cleanup
 from .services.files import LocalFileStore, MongoFileStore
 from .services.stock import add_earlier_receipts
@@ -46,6 +47,8 @@ def _bring_stock_up_to_date() -> None:
         for summary in upgrade_stock(db):
             log.info("Stock rebuilt from %s.", summary)
         result = add_earlier_receipts(db)
+        # Challans uploaded before dispatch existed already took their stock out.
+        start_dispatch_everywhere(db)
         if result["added"] or result["removed"]:
             log.info("Stock: added %d earlier receipts, took out %d undone ones.", result["added"], result["removed"])
     except Exception as error:  # noqa: BLE001

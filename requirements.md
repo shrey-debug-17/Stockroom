@@ -50,3 +50,13 @@ references are never returned as the invoice number. The original invoice image 
 - OCR and barcode reading run in the browser. No image or text goes to an outside service.
 - On a public address, starting a new team needs a setup code chosen by whoever runs the app.
 - No secrets or customer data in source control, browser code, logs or tests.
+
+## Dispatch
+
+- A challan from the register waits for dispatch. Its goods stay in stock until the dispatch is confirmed.
+- On the challan, the worker photographs what is going out. For each photo: add a box, add products from the challan and their quantities, add more boxes; then another photo, until confirmed.
+- Only the challan's products can be packed. Each product shows how many are packed against the challan.
+- Confirming is blocked until every product's packed quantity matches the challan exactly, every box has products and every photo has boxes.
+- Confirming takes the challan's quantities out of stock once. Trial challans stay counted until billed.
+- Challans uploaded before dispatch existed keep the stock change they already made and need no dispatch.
+- The team owner can undo a confirmed dispatch: the goods go back into stock and the packing opens again to fix and confirm. Each undo is kept and shows in stock history.

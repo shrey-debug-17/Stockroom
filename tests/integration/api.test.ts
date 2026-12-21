@@ -80,6 +80,16 @@ async function confirmedInvoice(p: Person, number: string, lines = [{ productCod
   return p.api.invoices.get.query({ id });
 }
 
+/** Packs a challan exactly as the register says, in one box, and confirms its dispatch. */
+async function dispatchChallan(p: Person, challanId: string) {
+  const challan = await p.api.challans.get.query({ id: challanId });
+  const fileId = (await p.upload(png(700 + challan.lines.length))).body.id;
+  const photoId = await p.api.dispatch.addPhoto.mutate({ challanId, fileId });
+  const boxId = await p.api.dispatch.addBox.mutate({ challanId, photoId });
+  for (const l of challan.lines) await p.api.dispatch.addItem.mutate({ challanId, photoId, boxId, key: l.key, qty: l.qty! });
+  await p.api.dispatch.confirm.mutate({ challanId });
+}
+
 const item = (photoId: string, invoiceLineId: string | null, change = {}) => ({
   photoId, invoiceLineId, productCode: "B2PB-B1D", productName: "", manufacturer: "", batchCode: "", barcode: "",
   unitsPerBox: 10, perBoxSource: "printed" as const, boxes: 1, total: 10, ...change,
@@ -245,7 +255,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await raw.collection("products").updateOne({ teamId }, { $inc: { onHand: -1 } });
   });
 
-  it("takes challan register rows out of stock once, and follows changes to the register", async () => {
+  it("takes dispatched challans out of stock once, and follows changes to the register", async () => {
     const owner = await signUp();
     const invoice = await confirmedInvoice(owner, "CH-STOCK");
     const batchId = await owner.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
@@ -270,9 +280,15 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
     const [a, b] = await Promise.all([upload(member, sheet(register)), upload(owner, sheet(register))]);
     expect([a.status, b.status]).toEqual([200, 200]);
+    // Still on the shelf until the store dispatches it.
+    expect(await onHand()).toBe(10);
+    let { challans } = await owner.api.challans.list.query();
+    expect(challans.map((c) => [c.number, c.dispatch])).toEqual([["CH-1", "waiting"], ["CH-0", "waiting"]]);
+    expect((await owner.api.challans.get.query({ id: challans[0]!.id })).lines.map((l) => l.stock)).toEqual(["awaiting-dispatch", "not-received"]);
+    await dispatchChallan(member, challans[0]!.id);
     expect(await onHand()).toBe(7);
-    const { challans } = await owner.api.challans.list.query();
-    expect(challans.map((c) => [c.number, c.out, c.units])).toEqual([["CH-1", 3, 4], ["CH-0", 0, 2]]);
+    ({ challans } = await owner.api.challans.list.query());
+    expect(challans.map((c) => [c.number, c.out, c.units, c.dispatch])).toEqual([["CH-1", 3, 4, "dispatched"], ["CH-0", 0, 2, "waiting"]]);
     const ch1 = await owner.api.challans.get.query({ id: challans[0]!.id });
     expect(ch1.lines.map((l) => [l.model, l.stock])).toEqual([["B2PB-B1D", "out"], ["NEVER-RECEIVED-9", "not-received"]]);
     const ch0 = await owner.api.challans.get.query({ id: challans[1]!.id });
@@ -308,6 +324,8 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     ws.mergeCells("B2:B3");
     ws.mergeCells("C2:C3");
     expect(await upload(owner, Buffer.from(await book.xlsx.writeBuffer()), "register.xlsx")).toMatchObject({ status: 200, body: { added: 1 } });
+    expect(await onHand()).toBe(10);
+    await dispatchChallan(owner, (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-2")!.id);
     expect(await onHand()).toBe(8);
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
@@ -320,8 +338,11 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(onTrial.trials).toMatchObject([{ number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
     const ch3 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-3")!;
     expect(ch3).toMatchObject({ statusKind: "trial", onTrial: 2, out: 0 });
+    // Billed: it leaves stock once the store dispatches it.
     trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
     expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
+    expect(await onHand()).toBe(8);
+    await dispatchChallan(owner, ch3.id);
     expect(await onHand()).toBe(6);
     expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 6, onTrial: 0 });
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
@@ -330,6 +351,113 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(old).toMatchObject({ status: 400, body: { message: expect.stringMatching(/old .xls file/) } });
     const empty = await upload(owner, "Name,Amount\nA,1");
     expect(empty).toMatchObject({ status: 400, body: { message: expect.stringMatching(/No heading row/) } });
+  });
+
+  it("dispatches a challan only when the boxes packed match it, then takes it out of stock", async () => {
+    const owner = await signUp();
+    const invoice = await confirmedInvoice(owner, "DISPATCH-1", [
+      { productCode: "B2PB-B1D", description: "PUSH BUTTON", orderedQty: 20 },
+      { productCode: "TCN4S-24R", description: "TEMPERATURE CONTROLLER", orderedQty: 6 },
+    ]);
+    const batchId = await owner.api.receiving.createBatch.mutate({ name: "Dock", invoiceId: invoice.id });
+    for (const [line, code, total] of [[invoice.lines[0]!, "B2PB-B1D", 20], [invoice.lines[1]!, "TCN4S-24R", 6]] as const) {
+      const photoId = await owner.api.receiving.addItem.mutate({ batchId, fileId: null });
+      await owner.api.receiving.confirm.mutate({ ...item(photoId, line.id, { productCode: code, unitsPerBox: 1, boxes: total, total }), acceptDuplicate: false });
+    }
+    const onHand = async () => Object.fromEntries((await owner.api.stock.list.query()).products.map((p) => [p.code, p.onHand]));
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split("-").reverse().join("-");
+    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},D-1,ACME,B2PB-B1D,,5,BILL DONE,RAVI`, `${today},D-1,ACME,TCN4S-24R,,2,BILL DONE,RAVI`].join("\n");
+    expect((await owner.request(`${base}/api/challans/register`, { method: "POST", body: csv, headers: { "x-file-name": "r.csv" } })).status).toBe(200);
+    const challanId = (await owner.api.challans.list.query()).challans[0]!.id;
+    const [button, controller] = (await owner.api.challans.get.query({ id: challanId })).lines;
+
+    const start = await owner.api.dispatch.get.query({ challanId });
+    expect(start).toMatchObject({ state: "waiting", ready: false, problems: ["Photograph the products going out."], photos: [] });
+    expect(start.products.map((p) => [p.model, p.required, p.packed])).toEqual([["B2PB-B1D", 5, 0], ["TCN4S-24R", 2, 0]]);
+    await expect(owner.api.dispatch.confirm.mutate({ challanId })).rejects.toThrow(/Photograph the products/);
+
+    // Photo, then boxes, then products and quantities in each box. A second worker adds to the same dispatch.
+    const mate = await signUp((await owner.api.auth.account.query()).inviteCode!);
+    const photoId = await owner.api.dispatch.addPhoto.mutate({ challanId, fileId: (await owner.upload(png(801))).body.id });
+    const box1 = await owner.api.dispatch.addBox.mutate({ challanId, photoId });
+    const box2 = await mate.api.dispatch.addBox.mutate({ challanId, photoId });
+    await owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box1, key: button!.key, qty: 3 });
+    await mate.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box2, key: controller!.key, qty: 2 });
+    expect((await owner.api.challans.list.query()).challans[0]!.dispatch).toBe("packing");
+    let d = await owner.api.dispatch.get.query({ challanId });
+    expect(d.problems).toEqual(["B2PB-B1D: 3 of 5 packed. 2 more to pack."]);
+    await expect(owner.api.dispatch.confirm.mutate({ challanId })).rejects.toThrow(/3 of 5 packed/);
+
+    // Too many is blocked too; adding the same product to a box again adds to it.
+    await owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box1, key: button!.key, qty: 3 });
+    expect((await owner.api.dispatch.get.query({ challanId })).problems).toEqual(["B2PB-B1D: 1 more than the challan. Take 1 out."]);
+    await owner.api.dispatch.removeItem.mutate({ challanId, photoId, boxId: box1, key: button!.key });
+    await owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box1, key: button!.key, qty: 5 });
+
+    // An empty box, a product not on the challan and a second photo without boxes are caught.
+    const empty = await owner.api.dispatch.addBox.mutate({ challanId, photoId });
+    await expect(owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: empty, key: "NOTONCHALLAN", qty: 1 })).rejects.toThrow(/Only products on this challan/);
+    const second = await owner.api.dispatch.addPhoto.mutate({ challanId, fileId: (await owner.upload(png(802))).body.id });
+    expect((await owner.api.dispatch.get.query({ challanId })).problems).toEqual(["Box 3 in photo 1 is empty. Add its products, or remove the box.", "Photo 2 has no boxes. Add its boxes, or remove the photo."]);
+    await owner.api.dispatch.removeBox.mutate({ challanId, photoId, boxId: empty });
+    await owner.api.dispatch.removePhoto.mutate({ challanId, photoId: second });
+    expect(await onHand()).toEqual({ "B2PB-B1D": 20, "TCN4S-24R": 6 });
+
+    d = await owner.api.dispatch.get.query({ challanId });
+    expect(d).toMatchObject({ ready: true, problems: [] });
+    expect(d.photos[0]!.boxes.map((b) => b.items.map((i) => [i.model, i.qty]))).toEqual([[["B2PB-B1D", 5]], [["TCN4S-24R", 2]]]);
+    await mate.api.dispatch.confirm.mutate({ challanId });
+    expect(await onHand()).toEqual({ "B2PB-B1D": 15, "TCN4S-24R": 4 });
+    d = await owner.api.dispatch.get.query({ challanId });
+    expect(d).toMatchObject({ state: "dispatched", ready: false, confirmed: { name: expect.any(String) } });
+    expect((await owner.api.challans.get.query({ id: challanId })).lines.map((l) => l.stock)).toEqual(["out", "out"]);
+    await expect(owner.api.dispatch.confirm.mutate({ challanId })).rejects.toThrow(/already dispatched/);
+    await expect(owner.api.dispatch.addBox.mutate({ challanId, photoId })).rejects.toThrow(/already dispatched/);
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    // Undo: owner only. Goods come back, the packing stays to fix, and it can be confirmed again.
+    await expect(mate.api.dispatch.undo.mutate({ challanId })).rejects.toThrow(/Only the team owner/);
+    await owner.api.dispatch.undo.mutate({ challanId });
+    expect(await onHand()).toEqual({ "B2PB-B1D": 20, "TCN4S-24R": 6 });
+    d = await owner.api.dispatch.get.query({ challanId });
+    expect(d).toMatchObject({ state: "packing", ready: true, confirmed: null, undone: [{ confirmed: { name: expect.any(String) }, by: { name: expect.any(String) } }] });
+    expect(d.photos[0]!.boxes).toHaveLength(2);
+    expect((await owner.api.challans.get.query({ id: challanId })).lines.map((l) => l.stock)).toEqual(["awaiting-dispatch", "awaiting-dispatch"]);
+    const buttonKey = (await owner.api.stock.list.query()).products.find((p) => p.code === "B2PB-B1D")!.key;
+    expect((await owner.api.stock.product.query({ key: buttonKey })).moves[0]).toMatchObject({ kind: "dispatch_undone", qty: 5 });
+    await expect(owner.api.dispatch.undo.mutate({ challanId })).rejects.toThrow(/nothing to undo/);
+    await owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box2, key: controller!.key, qty: 1 });
+    await expect(owner.api.dispatch.confirm.mutate({ challanId })).rejects.toThrow(/1 more than the challan/);
+    await owner.api.dispatch.removeItem.mutate({ challanId, photoId, boxId: box2, key: controller!.key });
+    await owner.api.dispatch.addItem.mutate({ challanId, photoId, boxId: box2, key: controller!.key, qty: 2 });
+    await owner.api.dispatch.confirm.mutate({ challanId });
+    expect(await onHand()).toEqual({ "B2PB-B1D": 15, "TCN4S-24R": 4 });
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    // Rebuilding stock from the records gives the same result.
+    const { teamId } = (await raw.collection("challans").findOne({ _id: new ObjectId(challanId) }))!;
+    await rebuildStock(teamId);
+    expect(await onHand()).toEqual({ "B2PB-B1D": 15, "TCN4S-24R": 4 });
+
+    // Another team can't see or pack it.
+    const stranger = await signUp();
+    await expect(stranger.api.dispatch.get.query({ challanId })).rejects.toThrow(/isn't in Stockroom/);
+  });
+
+  it("leaves challans uploaded before dispatch existed as they were", async () => {
+    const owner = await signUp();
+    await confirmedInvoice(owner, "LEGACY-1");
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split("-").reverse().join("-");
+    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},L-1,ACME,B2PB-B1D,,1,BILL DONE,RAVI`].join("\n");
+    await owner.request(`${base}/api/challans/register`, { method: "POST", body: csv, headers: { "x-file-name": "r.csv" } });
+    const challanId = (await owner.api.challans.list.query()).challans[0]!.id;
+    // As if it had been uploaded by the version before dispatch.
+    const { teamId } = (await raw.collection("challans").findOne({ _id: new ObjectId(challanId) }))!;
+    await raw.collection("challans").updateOne({ _id: new ObjectId(challanId) }, { $unset: { dispatch: "" } });
+    await raw.collection("teams").updateOne({ _id: teamId }, { $unset: { dispatchSince: "" } });
+    expect(await owner.api.dispatch.get.query({ challanId })).toMatchObject({ state: "register" });
+    expect((await owner.api.challans.get.query({ id: challanId })).dispatch).toBe("register");
+    await expect(owner.api.dispatch.addPhoto.mutate({ challanId, fileId: (await owner.upload(png(803))).body.id })).rejects.toThrow(/went out when the register was uploaded/);
   });
 
   it("receives one product listed on several lines as one, filling each line in turn", async () => {

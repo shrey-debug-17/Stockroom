@@ -10,8 +10,7 @@ rebuilt once from those records. Rebuilding again gives the same result.
 from bson import ObjectId
 
 from ..core import Actor
-from ..rules.challan_sheet import status_kind
-from .challans import apply_challan
+from .challans import apply_challan, parsed_of
 from .stock import add_earlier_receipts
 
 STOCK_VERSION = 2
@@ -25,15 +24,7 @@ def rebuild_stock(db, team_id: ObjectId) -> dict:
     challans = list(db.challans.find({"teamId": team_id}).sort([("date", 1), ("_id", 1)]))
     for c in challans:
         actor = Actor(user_id=c["updated"]["userId"], team_id=team_id, name=c["updated"]["name"], role="member")
-        parsed = {
-            "number": c["number"],
-            "date": c["date"],
-            "company": c["company"],
-            "status": c["status"],
-            "statusKind": status_kind(c["status"]),
-            "salesPerson": c["salesPerson"],
-            "lines": [{k: l[k] for k in ("key", "model", "qty", "serials", "rows", "note")} for l in c["lines"]],
-        }
+        parsed = parsed_of(c)
         db.transaction(lambda session, actor=actor, c=c, parsed=parsed: apply_challan(db, session, actor, c["updated"], parsed, c["importId"]))
     db.teams.update_one({"_id": team_id}, {"$set": {"stockVersion": STOCK_VERSION}})
     return {"receipts": added, "challans": len(challans)}

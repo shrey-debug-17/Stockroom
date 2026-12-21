@@ -28,6 +28,7 @@ COLLECTIONS = {
     "stock_moves": "stockMoves",
     "challans": "challans",
     "challan_imports": "challanImports",
+    "dispatches": "dispatches",
 }
 
 
@@ -107,6 +108,9 @@ def create_indexes(c: Any) -> None:
     c.challans.create_index([("teamId", ASCENDING), ("identity", ASCENDING)], unique=True)
     c.challans.create_index([("teamId", ASCENDING), ("date", DESCENDING)])
     c.challan_imports.create_index([("teamId", ASCENDING), ("at.at", DESCENDING)])
+    # One dispatch per challan, so two phones packing the same challan add to the same one.
+    c.dispatches.create_index([("teamId", ASCENDING), ("challanId", ASCENDING)], unique=True, name="one_dispatch_per_challan")
+    c.dispatches.create_index([("status", ASCENDING), ("photos.fileId", ASCENDING)])
     c.stock_moves.create_index(
         [("teamId", ASCENDING), ("source.challanId", ASCENDING)], partialFilterExpression={"source.challanId": {"$exists": True}}
     )
