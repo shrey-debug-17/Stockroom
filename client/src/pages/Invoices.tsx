@@ -6,6 +6,7 @@ import { Link, useLocation } from "wouter";
 import { formatDay } from "../rules/dates";
 import { api, messageOf, refreshAll, trpc, uploadFile } from "../api";
 import { CameraButton } from "../components/CameraButton";
+import { canScanLive, ScanButton } from "../components/LiveInvoice";
 import { Nameplate } from "../components/Nameplate";
 import { InvoiceRows, PROGRESS, Status } from "../components/status";
 import { toast } from "../components/toast";
@@ -40,7 +41,8 @@ export function InvoicesPage() {
       <div className="page-head">
         <h1>Invoices</h1>
         <div className="actions">
-          <CameraButton label="Photograph invoice" className="button button-main" disabled={uploading} onPhoto={(photo) => void add([photo])} />
+          <ScanButton disabled={uploading} onSaved={(id) => go(`/invoices/${id}`)} />
+          <CameraButton label={canScanLive() ? "Take photo" : "Photograph invoice"} className={canScanLive() ? "button" : "button button-main"} disabled={uploading} onPhoto={(photo) => void add([photo])} />
           <button type="button" className="button" onClick={() => picker.current?.click()} disabled={uploading}>
             <FileUp aria-hidden /> {uploading ? "Uploading…" : "Choose file"}
           </button>
@@ -94,7 +96,7 @@ function Suppliers() {
     return (
       <div className="empty">
         <h2>Add your first invoice</h2>
-        <p>Photograph the supplier's invoice, or choose an image or PDF. Stockroom reads the details, and you check them before anything counts. Invoices are then grouped here by supplier.</p>
+        <p>Scan the supplier's invoice with the camera, take a photo, or choose an image or PDF. Stockroom reads the details, and you check them before anything counts. Invoices are then grouped here by supplier.</p>
       </div>
     );
 

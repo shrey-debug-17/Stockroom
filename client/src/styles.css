@@ -251,6 +251,37 @@ input[type="checkbox"], input[type="radio"] { width: 1.35rem; height: 1.35rem; m
 .split { scroll-margin-top: 4.25rem; }
 .found.is-new { background: rgb(255 194 26 / 0.4); box-shadow: 0 0 0 2px var(--mark), 0 0 0 3px rgb(20 24 28 / 0.55); animation: mark-in 0.3s var(--ease) both; }
 .scan-page { text-align: center; }
+/* Scanning an invoice live (LiveInvoice.tsx): the camera above, what it found below. */
+.live { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; color: inherit; background: var(--plate); overflow: hidden; }
+.live[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.live::backdrop { background: rgb(20 24 28 / 0.72); }
+.live-view { position: relative; min-height: 0; background: var(--frame); overflow: hidden; }
+.live-view video, .live-view > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-view video { object-fit: cover; }
+.live-view > canvas { pointer-events: none; }
+.live-bar { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 0.5rem; padding: calc(env(safe-area-inset-top) + 0.6rem) 0.75rem 1.5rem 1rem; color: #fff; background: linear-gradient(rgb(20 24 28 / 0.72), transparent); }
+.live-bar h2 { flex: 1; margin: 0; }
+.live-tool { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.85rem; border: 0; border-radius: 6px; background: rgb(20 24 28 / 0.6); color: #fff; font-weight: 600; }
+.live-tool[aria-pressed="true"] { background: var(--mark); color: var(--ink); }
+.live-tool:focus-visible { outline-color: var(--mark); }
+.live-tray { display: grid; gap: 0.5rem; align-content: start; padding: 0.75rem 1rem max(0.85rem, env(safe-area-inset-bottom)); }
+.live-hint { display: flex; align-items: center; gap: 0.6rem; min-height: 1.75rem; font-weight: 650; }
+.live-hint svg { color: var(--run); }
+.live-hint.is-fix { color: var(--amber-ink); }
+.live-lamp { flex: none; width: 0.65rem; height: 0.65rem; border-radius: 50%; background: var(--amber-lamp); box-shadow: 0 0 8px 1px rgb(245 179 38 / 0.6); animation: pulse 1.2s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: 0.35; } }
+.live-tray li { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; min-height: 2.35rem; padding: 0.25rem 0; border-top: 1px solid var(--line); }
+.live-tray li small { color: var(--amber-ink); font-size: 0.875rem; }
+.live-tray li svg { color: var(--run); }
+.live-tray .scan-value { line-height: 1.3; }
+.live-tray .is-in .scan-value { animation: set-down 0.45s var(--ease); }
+.live-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.live-end .button { flex: 1 1 auto; justify-content: center; }
+@media (min-width: 60rem) {
+  .live { width: min(72rem, 100vw - 3rem); height: min(46rem, 100dvh - 3rem); margin: auto; border-radius: 10px; }
+  .live[open] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 23rem; }
+  .live-tray { padding: 1.25rem; }
+}
 /* A piece of the page on its way to its row. */
 .lifted { position: fixed; z-index: 70; background-color: #fff; background-repeat: no-repeat; border-radius: 4px; box-shadow: 0 0 0 2px var(--mark), 0 10px 24px rgb(20 24 28 / 0.35); transform-origin: 0 0; pointer-events: none; will-change: transform; }
 .scan-tray { display: grid; gap: 0.9rem; align-content: start; }

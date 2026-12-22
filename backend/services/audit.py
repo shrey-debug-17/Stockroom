@@ -62,7 +62,7 @@ def _receipt(db, actor: Actor, photo_id) -> str:
 
 
 # Changes that aren't worth a line: readings and drafts saved by the screens as the receiver types.
-SKIP = {"invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "auth.login", "auth.register", "auth.logout"}
+SKIP = {"invoices.tryReading", "invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "auth.login", "auth.register", "auth.logout"}
 
 
 def before(ctx, name: str, data) -> dict:

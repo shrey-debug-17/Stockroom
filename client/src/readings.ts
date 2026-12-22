@@ -92,6 +92,11 @@ export function finishScan(id: string): void {
   if (scans.has(id)) show(id, { phase: "done", pages: [], area: null, lines: [] });
 }
 
+/** Boxes from a live scan, which read the invoice before it was saved. */
+export function keepBoxes(id: string, findings: Finding[], frame: Rect | null): void {
+  show(id, { phase: "done", findings, frame });
+}
+
 const placing = new Set<string>();
 /** Finds the values on a digital PDF that wasn't read here, such as one that arrived by email. No OCR is needed. */
 export async function placeOnPdf(invoice: Invoice): Promise<void> {

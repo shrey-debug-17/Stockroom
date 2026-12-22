@@ -140,6 +140,22 @@ class Reading(TypedDict):
     text: str
 
 
+class FoundLine(TypedDict):
+    productCode: str
+    description: str
+    orderedQty: float | None
+    serials: list[str]
+
+
+class Found(TypedDict):
+    """What a text would be read as, before anything is saved."""
+
+    supplier: str
+    invoiceNumber: str
+    invoiceDate: str | None
+    lines: list[FoundLine]
+
+
 class StampView(TypedDict):
     name: str
     at: str

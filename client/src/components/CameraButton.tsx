@@ -140,7 +140,7 @@ function LiveCamera({ title, onClose, onPhoto }: { title: string; onClose: () =>
   );
 }
 
-function explain(name: string): string {
+export function explain(name: string): string {
   if (name === "NotAllowedError") return "The camera is blocked for this site. Allow it in your browser's site settings, or choose a file instead.";
   if (name === "NotFoundError" || name === "OverconstrainedError") return "No camera was found on this device. Choose a file instead.";
   if (name === "NotReadableError") return "Another app is using the camera. Close it and try again, or choose a file instead.";

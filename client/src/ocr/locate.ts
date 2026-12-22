@@ -11,6 +11,8 @@ export interface Rect {
 export interface Word extends Rect {
   text: string;
   page: number;
+  /** How sure the reader was, 0 to 100. A digital PDF's words have none. */
+  confidence?: number;
 }
 
 /** A value from the invoice and where it is printed. */
@@ -21,7 +23,7 @@ export interface Finding {
   rects: Rect[];
 }
 
-interface Values {
+export interface Values {
   supplier: string;
   invoiceNumber: string;
   invoiceDate: string | null;
@@ -58,7 +60,7 @@ export function printedArea(lines: Word[][], page = 1): Rect | null {
 }
 
 /** 1 for the same text, 0 for nothing in common, counting letters that differ. */
-function likeness(a: string, b: string): number {
+export function likeness(a: string, b: string): number {
   if (a === b) return 1;
   const size = Math.max(a.length, b.length);
   if (size === 0 || Math.abs(a.length - b.length) > size * 0.3) return 0;

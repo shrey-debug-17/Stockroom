@@ -182,14 +182,16 @@ def _invoices_create(ctx: Context, data):
     return invoices.create_invoice(ctx.db, ctx.actor, data["fileId"])
 
 
-@mutation(
-    "invoices.applyReading",
-    Obj(
-        id=ID,
-        replace=Bool(),
-        text=Obj(full=OCR_TEXT, header=Optional(OCR_TEXT, ""), items=Optional(OCR_TEXT, ""), codes=Optional(OCR_TEXT, ""), heading=Optional(OCR_TEXT, "")),
-    ),
-)
+INVOICE_TEXT = Obj(full=OCR_TEXT, header=Optional(OCR_TEXT, ""), items=Optional(OCR_TEXT, ""), codes=Optional(OCR_TEXT, ""), heading=Optional(OCR_TEXT, ""))
+
+
+# Saves nothing. It is sent as a change only because the text is too long for a web address.
+@mutation("invoices.tryReading", Obj(text=INVOICE_TEXT), c.Found)
+def _invoices_try_reading(ctx: Context, data):
+    return invoices.try_invoice_reading(ctx.db, ctx.actor, data["text"])
+
+
+@mutation("invoices.applyReading", Obj(id=ID, replace=Bool(), text=INVOICE_TEXT))
 def _invoices_apply_reading(ctx: Context, data):
     invoices.apply_invoice_reading(ctx.db, ctx.actor, data["id"], data["text"], data["replace"])
 

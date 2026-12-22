@@ -245,6 +245,20 @@ export interface FileRef {
   name: string;
 }
 
+export interface Found {
+  supplier: string;
+  invoiceNumber: string;
+  invoiceDate: string | null;
+  lines: FoundLine[];
+}
+
+export interface FoundLine {
+  productCode: string;
+  description: string;
+  orderedQty: number | null;
+  serials: string[];
+}
+
 export interface FromEmail {
   from: string;
   subject: string;
@@ -612,6 +626,7 @@ export interface Procedures {
   "invoices.list": { kind: "query"; input: { search: string }; output: InvoiceList };
   "invoices.reopen": { kind: "mutation"; input: { id: string }; output: null };
   "invoices.save": { kind: "mutation"; input: { id: string; version: number; supplier: string; invoiceNumber: string; invoiceDate: string | null; lines: ({ id?: string; productCode: string; description: string; orderedQty: number | null })[] }; output: null };
+  "invoices.tryReading": { kind: "mutation"; input: { text: { full: string; header?: string; items?: string; codes?: string; heading?: string } }; output: Found };
   "receiving.addItem": { kind: "mutation"; input: { batchId: string; fileId: string | null }; output: string };
   "receiving.applyReading": { kind: "mutation"; input: { photoId: string; text: string; barcode: string; boxesSeen?: { count: number; by: "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
   "receiving.batch": { kind: "query"; input: { id: string }; output: Batch };

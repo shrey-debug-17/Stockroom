@@ -8,7 +8,7 @@ export interface OcrLine {
   /** Vertical position as a fraction of the image height. */
   top: number;
   bottom: number;
-  words: { text: string; left: number; top: number; right: number; bottom: number }[];
+  words: { text: string; left: number; top: number; right: number; bottom: number; confidence: number }[];
 }
 
 let worker: Promise<Worker> | null = null;
@@ -56,6 +56,7 @@ export function recognise(
           top: w.bbox.y0 / image.height,
           right: w.bbox.x1 / image.width,
           bottom: w.bbox.y1 / image.height,
+          confidence: w.confidence,
         })),
       }));
     return { text: data.text, lines, confidence: data.confidence };

@@ -187,6 +187,17 @@ def learn_from_history(db, actor: Actor, found: dict, text: dict) -> dict:
     return found
 
 
+def try_invoice_reading(db, actor: Actor, text: dict) -> dict:
+    """What a text would be read as. The live scan asks this while the camera is still over the paper."""
+    found = learn_from_history(db, actor, parse_invoice(text), text)
+    return {
+        "supplier": found["supplier"],
+        "invoiceNumber": found["invoiceNumber"],
+        "invoiceDate": found["invoiceDate"],
+        "lines": [{"productCode": l["productCode"], "description": l["description"], "orderedQty": l["orderedQty"], "serials": l.get("serials") or []} for l in found["lines"]],
+    }
+
+
 def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: bool) -> None:
     """
     Stores an OCR reading as suggestions on a draft. Values a person already typed are kept unless

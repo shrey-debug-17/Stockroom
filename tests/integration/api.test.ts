@@ -577,6 +577,13 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
       invoiceNumber: "QRSL-T1240/26-27",
       lines: [{ productCode: "PQXET6400WAD" }],
     });
+
+    // The live scan asks the same question while the camera is still over the paper, and nothing is saved.
+    const before = await p.api.invoices.list.query({ search: "" });
+    const tried = await p.api.invoices.tryReading.mutate({ text: { full: page("QRSL-TI250126-27", "PQXETO400WAD") } });
+    expect(tried).toMatchObject({ supplier: "Acme Panels Pvt. Ltd.", invoiceNumber: "QRSL-T1250/26-27", lines: [{ productCode: "PQXET6400WAD", orderedQty: 3 }] });
+    expect(tried.lines[0]!.serials).toHaveLength(3);
+    expect(await p.api.invoices.list.query({ search: "" })).toEqual(before);
   });
 
   it("receives one product listed on several lines as one, filling each line in turn", async () => {

@@ -4,12 +4,12 @@ import type { Invoice } from "../api";
 import { around, type Finding, type Rect, type Word } from "../ocr/locate";
 import { finishScan, type Reading, type Scan } from "../readings";
 import { formatDay } from "../rules/dates";
+import { fly } from "./lift";
 import { calm } from "./Viewer";
 import { show } from "./ui";
 
 /** Lines shown field by field; a longer invoice shows its lines as one running count. */
 const FEW = 3;
-const FLIGHT = 640;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 interface Row {
@@ -85,7 +85,7 @@ export function InvoiceScan({ invoice, scan, reading, ready, onSkip }: { invoice
         if (calm() || !source || !sheet.current || !to) land(lift);
         else {
           keepInView(tray.current!, to);
-          flights.push(fly(sheet.current, source.url, around(lift.rects), to).then(() => land(lift)));
+          flights.push(fly(...pieceOf(sheet.current, source.url, around(lift.rects)), to).then(() => land(lift)));
           await wait(pause);
         }
       }
@@ -244,42 +244,9 @@ function keepInView(list: HTMLElement, row: HTMLElement): void {
   else if (b.top < a.top) list.scrollTop -= a.top - b.top + 8;
 }
 
-/** Lifts a piece of the picture off the page and sets it down on its row. */
-async function fly(sheet: HTMLElement, url: string, rect: Rect, row: HTMLElement): Promise<void> {
+/** Where a value is on the screen, and the picture of it. */
+function pieceOf(sheet: HTMLElement, url: string, rect: Rect): [Parameters<typeof fly>[0], Parameters<typeof fly>[1]] {
   const from = sheet.getBoundingClientRect();
-  const [left, top] = [from.left + rect.x * from.width, from.top + rect.y * from.height];
-  const [width, height] = [rect.w * from.width, rect.h * from.height];
-  const pad = 4;
-  const piece = document.createElement("div");
-  piece.className = "lifted";
-  Object.assign(piece.style, {
-    left: `${left - pad}px`,
-    top: `${top - pad}px`,
-    width: `${width + pad * 2}px`,
-    height: `${height + pad * 2}px`,
-    backgroundImage: `url(${url})`,
-    backgroundSize: `${from.width}px ${from.height}px`,
-    backgroundPosition: `${-(rect.x * from.width - pad)}px ${-(rect.y * from.height - pad)}px`,
-  });
-  document.body.append(piece);
-  const value = (row.querySelector(".scan-value") ?? row).getBoundingClientRect();
-  const size = Math.min(1.6, 26 / (height + pad * 2), Math.max(value.width, 120) / (width + pad * 2));
-  const dx = value.left - left + pad;
-  const dy = value.top + value.height / 2 - (top - pad) - ((height + pad * 2) * size) / 2;
-  const lift = Math.min(1.35, Math.max(1.06, 40 / (height + 8)));
-  try {
-    await piece.animate(
-      [
-        { transform: "none", opacity: 1, offset: 0 },
-        { transform: `translate(0, -8px) scale(${lift})`, opacity: 1, offset: 0.3 },
-        { transform: `translate(${dx}px, ${dy}px) scale(${size})`, opacity: 1, offset: 0.92 },
-        { transform: `translate(${dx}px, ${dy}px) scale(${size})`, opacity: 0, offset: 1 },
-      ],
-      { duration: FLIGHT, easing: "cubic-bezier(0.3, 0.1, 0.2, 1)", fill: "forwards" },
-    ).finished;
-  } catch {
-    // Skipped to the form while it was in the air.
-  } finally {
-    piece.remove();
-  }
+  const place = { left: from.left + rect.x * from.width, top: from.top + rect.y * from.height, width: rect.w * from.width, height: rect.h * from.height };
+  return [place, { url, width: from.width, height: from.height, x: rect.x * from.width, y: rect.y * from.height }];
 }

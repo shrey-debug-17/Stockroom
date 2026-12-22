@@ -2,7 +2,9 @@
 
 ## Invoices
 
-- Add an invoice by photographing it or by choosing a file. Phones open their own camera app, and computers get a live camera window.
+- Add an invoice by scanning it live, by photographing it, or by choosing a file. For a photo, phones open their own camera app and computers get a live camera window.
+- A live scan follows the paper while the phone hovers over it, boxes each value on it, and lifts the value into the list. It reads the whole page, then the header and the order rows, then small pictures of single values that are still in doubt. A value gets a tick once separate pictures agree on it: three for the invoice number, two for the rest.
+- A live scan can take several pages, which are saved as one PDF. It can be finished early, and the picture is then read like a photo. No video is recorded or sent.
 - Accept JPEG, PNG, WebP and PDF, up to 25 MB. Use a PDF's own text where it has any, and OCR its scanned pages.
 - Read photos in four passes: whole page, header, order rows, product codes.
 - While an invoice is read, show the page being scanned; then box each value where it is printed and lift it into the list. A value that can't be placed gets no box. The boxes stay on the document during the review, and selecting a field zooms to its box.
