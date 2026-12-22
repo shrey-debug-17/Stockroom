@@ -5,7 +5,7 @@ import { messageOf, queryClient, trpc, uploadFile } from "../api";
 import { shrinkPhoto } from "../shrinkPhoto";
 import { CameraButton } from "./CameraButton";
 import { toast } from "./toast";
-import { LoadError, Loading, show, when } from "./ui";
+import { ConfirmButton, LoadError, Loading, show, when } from "./ui";
 
 type Dispatch = Procedures["dispatch.get"]["output"];
 type Photo = Dispatch["photos"][number];
@@ -26,12 +26,29 @@ export function DispatchSection({ challanId }: { challanId: string }) {
   const d = query.data;
   if (query.isPending) return <Loading what="dispatch" />;
   if (query.isError) return <LoadError error={query.error} retry={() => void query.refetch()} />;
-  if (!d || d.state === "register") return null;
+  if (!d) return null;
   return (
     <section className="block dispatch">
       <h2>Dispatch</h2>
-      {d.state === "dispatched" ? <Dispatched d={d} /> : <Packing d={d} />}
+      {d.state === "register" ? <Gone d={d} /> : d.state === "dispatched" ? <Dispatched d={d} /> : <Packing d={d} />}
     </section>
+  );
+}
+
+/** Its goods left without being packed here: before dispatch was used, or marked so by the owner. */
+function Gone({ d }: { d: Dispatch }) {
+  const me = trpc.auth.me.useQuery();
+  const undo = trpc.dispatch.undo.useMutation({ onSuccess: () => void refresh().then(() => toast("The challan is waiting to be packed again")) });
+  if (!d.markedSent) return <p className="quiet">This challan's stock went out when the register was uploaded, before dispatch was used. It has nothing to pack.</p>;
+  return (
+    <>
+      <p>
+        Marked as already sent by {d.markedSent.name}, {when(d.markedSent.at)}. It wasn't packed in Stockroom, so stock follows the register.
+      </p>
+      {me.data?.role === "owner" && (
+        <ConfirmButton label="Undo" question="Put this challan back to be packed? Units it took out of stock go back in." confirmLabel="Put it back" onConfirm={() => undo.mutate({ challanId: d.challanId })} />
+      )}
+    </>
   );
 }
 
@@ -42,7 +59,7 @@ function Dispatched({ d }: { d: Dispatch }) {
     <>
       <div className="notice notice-good">
         <p>
-          <Check aria-hidden /> Packed and ready for dispatch. Confirmed by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. Taken out of stock.
+          <Check aria-hidden /> Packed and ready for dispatch. Confirmed by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. {d.trial ? "Out on trial, so it still counts in stock." : "Taken out of stock."}
         </p>
         <a className="button" href={`/api/dispatch/${d.challanId}/slip.pdf`}>
           <FileDown aria-hidden /> Packing slip
@@ -62,6 +79,7 @@ function Dispatched({ d }: { d: Dispatch }) {
           </button>
         )}
       </div>
+      <ChangedSince changes={d.changes} />
       <UndoHistory d={d} />
       <Checklist d={d} />
       {d.photos.map((p, i) => (
@@ -85,7 +103,7 @@ function Packing({ d }: { d: Dispatch }) {
       setBusy(false);
     }
   };
-  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast("Packed and ready for dispatch. Stock updated.")) });
+  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast(d.trial ? "Packed and ready for dispatch" : "Packed and ready for dispatch. Stock updated.")) });
 
   if (d.photos.length === 0) {
     return (
@@ -94,6 +112,7 @@ function Packing({ d }: { d: Dispatch }) {
         <p>Photograph the products going out on this challan. Then add the boxes in the photo and what's in each box.</p>
         <Checklist d={d} />
         <CameraButton label={busy ? "Uploading…" : "Photograph products"} className="button button-main button-big" disabled={busy} onPhoto={(f) => void addPhoto(f)} />
+        <AlreadySent challanId={d.challanId} />
       </>
     );
   }
@@ -122,8 +141,42 @@ function Packing({ d }: { d: Dispatch }) {
       <button type="button" className="button button-main button-big" disabled={!d.ready || confirm.isPending} onClick={() => confirm.mutate({ challanId: d.challanId })}>
         <Check aria-hidden /> {confirm.isPending ? "Confirming…" : "Confirm packed, ready for dispatch"}
       </button>
-      {d.ready && <p className="quiet">Confirming takes these products out of stock. It can't be undone here.</p>}
+      {d.ready && <p className="quiet">{d.trial ? "These go out on trial, so they still count in stock." : "Confirming takes these products out of stock."} Only the team owner can undo it.</p>}
     </>
+  );
+}
+
+/** For the owner: goods that left without being packed here, so the challan doesn't wait for ever and keep them in stock. */
+function AlreadySent({ challanId }: { challanId: string }) {
+  const me = trpc.auth.me.useQuery();
+  const mark = trpc.dispatch.markSent.useMutation({ onSuccess: () => void refresh().then(() => toast("Marked as already sent")) });
+  if (me.data?.role !== "owner") return null;
+  return (
+    <ConfirmButton
+      label="These goods already left"
+      question="Mark this challan as already sent, without packing it here? Stock then follows the register's quantities."
+      confirmLabel="Mark as sent"
+      onConfirm={() => mark.mutate({ challanIds: [challanId] })}
+    />
+  );
+}
+
+/** What the register says now against what was packed and sent. Stock follows what was sent. */
+export function ChangedSince({ changes }: { changes: string[] }) {
+  if (changes.length === 0) return null;
+  return (
+    <div className="notice" role="status">
+      <div>
+        <p>
+          <strong>The register was changed after this was dispatched.</strong> Stock counts what went out. If the register is right, the owner can undo the dispatch and it can be packed again.
+        </p>
+        <ul className="problems">
+          {changes.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -224,7 +277,7 @@ function BoxCard({ challanId, photoId, box, n, d, locked }: { challanId: string;
               <span className="code">{item.model}</span>
               <span className="dispatch-qty">× {show(item.qty)}</span>
               {!locked && (
-                <button type="button" className="icon-button" aria-label={`Remove ${item.model} from box ${n}`} onClick={() => removeItem.mutate({ challanId, photoId, boxId: box.id, key: item.key })}>
+                <button type="button" className="icon-button" aria-label={`Remove ${item.model} from box ${n}`} disabled={removeItem.isPending} onClick={() => removeItem.mutate({ challanId, photoId, boxId: box.id, key: item.key })}>
                   <X aria-hidden />
                 </button>
               )}

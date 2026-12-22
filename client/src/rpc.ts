@@ -64,6 +64,9 @@ export const keyOf = (name: string, input: unknown) => [name.split("."), { input
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** Also when something else answers in the server's place, such as an error page or a Wi-Fi sign-in page. */
+export const UNREACHABLE = "Can't reach the server. Check your connection and try again.";
+
 export function createCaller(base = "", fetcher: Fetch = (url, init) => fetch(url, init)) {
   return async function send(name: string, kind: "query" | "mutation", input: unknown): Promise<unknown> {
     const url = `${base}/api/rpc/${name}`;
@@ -77,7 +80,7 @@ export function createCaller(base = "", fetcher: Fetch = (url, init) => fetch(ur
     try {
       body = await response.json();
     } catch {
-      throw new Error("Can't reach the server. Check your connection and try again.");
+      throw new Error(UNREACHABLE);
     }
     if (body.error) throw new RpcError(body.error.message, body.error.code, body.error.httpStatus);
     if (!response.ok) throw new RpcError(body.message ?? "Something went wrong on the server. Try again.", "INTERNAL_SERVER_ERROR", response.status);
@@ -101,8 +104,8 @@ export function createClient(base = "", fetcher?: Fetch): { [S in Scope]: { [N i
   return tree((name) => ({ query: (input: unknown) => send(name, "query", input), mutate: (input: unknown) => send(name, "mutation", input) }));
 }
 
-export function createRpc() {
-  const send = createCaller();
+export function createRpc(fetcher?: Fetch) {
+  const send = createCaller("", fetcher);
   function useUtils(): Utils {
     const client = useQueryClient();
     return tree<Utils>((name) => ({

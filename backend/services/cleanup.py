@@ -19,6 +19,9 @@ from .files import FileStore
 log = logging.getLogger("stockroom")
 
 KEEP_PHOTOS_FOR = timedelta(hours=72)
+AT_ONCE = 500
+KEEP_REGISTERS = 5
+"""Copies of the uploaded challan register kept per team, to look back at. Older ones only take up space."""
 
 KEEP_CORRECTED_PHOTOS = True
 """
@@ -30,10 +33,22 @@ delete them after 72 hours like every other counted photo.
 
 def remove_old_photos(db, store: FileStore, now: datetime | None = None) -> int:
     now = now or current_time()
-    cutoff = now - KEEP_PHOTOS_FOR
-    old = list(db.files.find({"removedAt": {"$exists": False}, "uploaded.at": {"$lte": cutoff}}, {"_id": 1, "storageKey": 1}).limit(500))
-    if not old:
-        return 0
+    removed, last = 0, None
+    # Every old file is looked at, a few hundred at a time. Stopping after the first few hundred
+    # would mean that once that many invoices are stored, no photo is ever deleted again.
+    while True:
+        query: dict = {"removedAt": {"$exists": False}, "uploaded.at": {"$lte": now - KEEP_PHOTOS_FOR}}
+        if last:
+            query["_id"] = {"$gt": last}
+        old = list(db.files.find(query, {"_id": 1, "storageKey": 1}).sort("_id", 1).limit(AT_ONCE))
+        if not old:
+            return removed
+        removed += _remove(db, store, old, now)
+        last = old[-1]["_id"]
+
+
+def _remove(db, store: FileStore, old: list[dict], now: datetime) -> int:
+    """Deletes the contents of those files that nothing needs any more."""
     ids = [f["_id"] for f in old]
     invoices = list(db.invoices.find({"fileId": {"$in": ids}}, {"fileId": 1}))
     photos = list(db.photos.find({"fileId": {"$in": ids}}, {"_id": 1, "fileId": 1, "state": 1, "seedKey": 1, "boxesSeen.by": 1}))
@@ -65,6 +80,18 @@ def remove_old_photos(db, store: FileStore, now: datetime | None = None) -> int:
     return removed
 
 
+def remove_old_registers(db) -> int:
+    """
+    Lets go of the file of each challan register upload but the last few. What each upload did
+    stays on record. A register is sent again every day, whole, and would fill the free database.
+    """
+    removed = 0
+    for team_id in db.challan_imports.distinct("teamId", {"workbook": {"$exists": True}}):
+        kept = [i["_id"] for i in db.challan_imports.find({"teamId": team_id}, {"_id": 1}).sort("at.at", -1).limit(KEEP_REGISTERS)]
+        removed += db.challan_imports.update_many({"teamId": team_id, "_id": {"$nin": kept}, "workbook": {"$exists": True}}, {"$unset": {"workbook": ""}}).modified_count
+    return removed
+
+
 def schedule_cleanup(ready, store: FileStore) -> threading.Event:
     """Runs the clean-up now and then every hour while the server is up. Set the event to stop it."""
     stop = threading.Event()
@@ -75,6 +102,7 @@ def schedule_cleanup(ready, store: FileStore) -> threading.Event:
                 n = remove_old_photos(ready(), store)
                 if n > 0:
                     log.info("Deleted %d box %s older than 72 hours to save space.", n, "photo" if n == 1 else "photos")
+                remove_old_registers(ready())
             except Exception as error:  # noqa: BLE001
                 log.error("Photo clean-up failed: %s", error)
             stop.wait(60 * 60)

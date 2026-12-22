@@ -3,6 +3,7 @@ Checks what the screens send, with the messages people see when something is wro
 also says what TypeScript type it accepts, so the client's types come from here.
 """
 
+import unicodedata
 from typing import Any, Callable
 
 from bson import ObjectId
@@ -17,6 +18,21 @@ class Invalid(AppError):
 
 
 GENERIC = "Check the values and try again."
+
+LARGEST = 2**53
+"""The largest whole number a browser can hold exactly. Nothing counted here comes near it."""
+
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+"""Characters that can't be seen but break a PDF or an Excel file, or turn text around to hide what it says."""
+
+
+def is_storable(value: str) -> bool:
+    """False for half a character (a lone surrogate), which can be sent as JSON but not stored."""
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 class Check:
@@ -37,6 +53,7 @@ class Str(Check):
         self,
         *,
         trim: bool = False,
+        lines: bool = False,
         lower: bool = False,
         min: tuple[int, str] | None = None,
         max: tuple[int, str] | None = None,
@@ -44,22 +61,25 @@ class Str(Check):
         refine: tuple[Callable[[str], bool], str] | None = None,
         convert: Callable[[str], Any] | None = None,
     ):
-        self.trim, self.lower, self.min, self.max = trim, lower, min, max
+        self.trim, self.lines, self.lower, self.min, self.max = trim, lines, lower, min, max
         self.pattern = (re.compile(pattern[0]), pattern[1]) if pattern else None
         self.refine, self.convert = refine, convert
 
     def parse(self, value: Any) -> Any:
-        if not isinstance(value, str):
+        if not isinstance(value, str) or not is_storable(value):
             raise Invalid(GENERIC)
         if self.trim:
-            value = value.strip()
+            value = _CONTROLS.sub(" ", unicodedata.normalize("NFC", value)).strip()
+        if self.lines:
+            value = re.sub(r"[\x00-\x08\x0b\x0e-\x1f\x7f]", " ", value)
         if self.lower:
             value = value.lower()
         if self.max and len(value) > self.max[0]:
             raise Invalid(self.max[1])
         if self.min and len(value) < self.min[0]:
             raise Invalid(self.min[1])
-        if self.pattern and not self.pattern[0].search(value):
+        # The whole value has to match: "$" alone would let a line break at the end through.
+        if self.pattern and not self.pattern[0].fullmatch(value):
             raise Invalid(self.pattern[1])
         if self.refine and not self.refine[0](value):
             raise Invalid(self.refine[1])
@@ -74,14 +94,17 @@ class Num(Check):
         self.label, self.whole, self.minimum, self.maximum = label, whole, minimum, maximum
 
     def parse(self, value: Any) -> Any:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        # "Not a number" is a number to Python, and passes every comparison below, so it's named here.
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
             raise Invalid(f"{self.label} must be a number." if self.label else GENERIC)
-        if self.whole and not float(value).is_integer():
-            raise Invalid(self.whole)
         if self.minimum and value < self.minimum[0]:
             raise Invalid(self.minimum[1])
         if self.maximum and value > self.maximum[0]:
             raise Invalid(self.maximum[1])
+        if not -LARGEST <= value <= LARGEST:
+            raise Invalid(GENERIC)
+        if self.whole and not float(value).is_integer():
+            raise Invalid(self.whole)
         return int(value) if float(value).is_integer() else value
 
     def ts(self) -> str:
@@ -206,6 +229,6 @@ def quantity(label: str, whole: str | None = None) -> Num:
 
 _EMAIL = re.compile(r"^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$")
 EMAIL = Str(trim=True, lower=True, max=(200, "Enter a valid email address."), refine=(lambda v: bool(_EMAIL.match(v)), "Enter a valid email address."))
-OCR_TEXT = Str(max=(100_000, "That text is too long."))
+OCR_TEXT = Str(lines=True, max=(100_000, "That text is too long."))
 SUPPLIER_KEY = Str(pattern=(r"^[a-z0-9]{1,80}$", "That supplier link isn't valid."))
 SPOT = Obj(**{k: Num(minimum=(0, GENERIC), maximum=(1, GENERIC)) for k in ("x", "y", "w", "h")})

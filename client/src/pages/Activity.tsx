@@ -13,6 +13,8 @@ const EVENT = {
   signed_out: { label: "Signed out", tone: "" },
   wrong_password: { label: "Wrong password", tone: "tag-check" },
   blocked: { label: "Blocked, refused", tone: "tag-bad" },
+  password_changed: { label: "Changed password", tone: "tag-wait" },
+  password_reset: { label: "Password reset with a code", tone: "tag-wait" },
 } as const;
 
 /** For the owner: every change made in Stockroom, and every sign-in, by person and day. */
@@ -22,8 +24,15 @@ export function ActivityPage() {
   const [userId, setUserId] = useState("");
   const [day, setDay] = useState("");
   if (account.isPending) return <Loading what="team" />;
-  if (account.isError) return <LoadError error={account.error} retry={() => void account.refetch()} />;
-  if (account.data.role !== "owner") return <p className="quiet">Only the team owner can see the activity log.</p>;
+  if (account.isError) return <LoadError title="Activity" error={account.error} retry={() => void account.refetch()} />;
+  if (account.data.role !== "owner") {
+    return (
+      <>
+        <h1>Activity</h1>
+        <p className="quiet">Only the team owner can see the activity log.</p>
+      </>
+    );
+  }
   return (
     <>
       <p className="back">

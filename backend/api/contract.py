@@ -52,7 +52,7 @@ class SignInEntry(TypedDict):
     userId: str
     name: str
     email: str
-    event: Literal["signed_in", "wrong_password", "blocked", "signed_out", "joined"]
+    event: Literal["signed_in", "wrong_password", "blocked", "signed_out", "joined", "password_changed", "password_reset"]
     ip: str
     device: str
 
@@ -67,6 +67,7 @@ class Account(TypedDict):
     role: Literal["owner", "member"]
     teamName: str
     inviteCode: str | None
+    inviteExpires: str | None
     emailIntake: EmailIntake | None
     members: list[Member]
 
@@ -137,6 +138,7 @@ class Reading(TypedDict):
     invoiceNumber: str
     invoiceDate: str | None
     lines: list[ReadingLine]
+    total: float | None
     text: str
 
 
@@ -154,6 +156,7 @@ class Found(TypedDict):
     invoiceNumber: str
     invoiceDate: str | None
     lines: list[FoundLine]
+    total: float | None
 
 
 class StampView(TypedDict):
@@ -249,7 +252,7 @@ class BatchRef(TypedDict):
 
 class StockMove(TypedDict):
     id: str
-    kind: Literal["received", "receipt_voided", "sent_out", "sent_out_changed", "dispatch_undone"]
+    kind: Literal["received", "receipt_voided", "sent_out", "sent_out_changed", "dispatch_undone", "challan_removed"]
     qty: float
     at: StampView
     day: str | None
@@ -293,7 +296,7 @@ class StockFix(TypedDict):
 
 
 StatusKind = Literal["billed", "trial", "returned", "used", "other", "none"]
-LineStock = Literal["out", "on-trial", "awaiting-dispatch", "not-received", "before-stock", "unclear"]
+LineStock = Literal["out", "on-trial", "came-back", "awaiting-dispatch", "not-received", "before-stock", "unclear", "not-packed"]
 DispatchState = Literal["register", "waiting", "packing", "dispatched"]
 
 
@@ -312,6 +315,8 @@ class ChallanRow(TypedDict):
     unclear: int
     models: str
     dispatch: DispatchState
+    changed: bool
+    cameBack: bool
 
 
 class ChallanImport(TypedDict):
@@ -337,6 +342,7 @@ class ChallanLine(TypedDict):
     note: str
     productKey: str | None
     stock: LineStock
+    sent: float | None
     name: str
     supplier: str
     supplierKey: str
@@ -353,6 +359,7 @@ class Challan(TypedDict):
     salesPerson: str
     updated: StampView
     dispatch: DispatchState
+    changes: list[str]
     lines: list[ChallanLine]
 
 
@@ -397,6 +404,9 @@ class Dispatch(TypedDict):
     started: StampView | None
     confirmed: StampView | None
     undone: list[DispatchUndo]
+    trial: bool
+    changes: list[str]
+    markedSent: StampView | None
 
 
 class TrialLine(TypedDict):
@@ -588,6 +598,14 @@ class Batch(TypedDict):
 class Confirmed(TypedDict):
     alreadyConfirmed: bool
     receipt: Receipt
+
+
+class Storage(TypedDict):
+    """How full the database is, for the owner. `limit` is the free plan's, in bytes."""
+
+    used: int
+    limit: int
+    photos: int
 
 
 class Upload(TypedDict):

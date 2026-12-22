@@ -6,15 +6,14 @@ from urllib.parse import quote
 from bson import Binary, ObjectId
 
 from ..core import Actor, invalid, not_found, now, stamp
+from ..rules.js import re
 from ..rules.quantity import round_qty
 from ..rules.reconcile import progress_of
 from ..rules.supplier import supplier_key, website_domain
 from .collate import text_key
 from .files import FileStore, read_file_for
-from .invoices import received_by_line, summarise
-
-MAX_INVOICES = 2000
-
+from .invoices import all_summaries
+from .pictures import open_picture
 
 def google_favicon(domain: str) -> bytes | None:
     """
@@ -36,13 +35,11 @@ def _tidy_logo(data: bytes, minimum_side: int) -> bytes | None:
     from PIL import Image
 
     try:
-        image = Image.open(io.BytesIO(data))
-        image.load()
+        image = open_picture(data, 640)
         # Google answers an unknown site with a tiny generic globe, which is worse than initials.
         if min(image.size) < minimum_side:
             return None
         image = image.convert("RGBA")
-        image.thumbnail((160, 160), Image.LANCZOS) if max(image.size) > 160 else None
         scale = min(160 / image.width, 160 / image.height)
         if scale != 1:
             image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
@@ -53,12 +50,6 @@ def _tidy_logo(data: bytes, minimum_side: int) -> bytes | None:
         return out.getvalue()
     except Exception:  # noqa: BLE001
         return None
-
-
-def _team_invoices(db, actor: Actor) -> list[dict]:
-    invoices = list(db.invoices.find({"teamId": actor.team_id, "status": {"$in": ["draft", "confirmed"]}}, {"reading": 0}).sort("updatedAt", -1).limit(MAX_INVOICES))
-    received = received_by_line(db, actor, [i["_id"] for i in invoices])
-    return [summarise(i, received) for i in invoices]
 
 
 def _usual_name(invoices: list[dict]) -> str:
@@ -103,7 +94,7 @@ def _company_of(key: str, invoices: list[dict], doc: dict | None) -> dict:
 
 
 def list_suppliers(db, actor: Actor) -> list[dict]:
-    invoices = _team_invoices(db, actor)
+    invoices = all_summaries(db, actor)
     groups: dict[str, list[dict]] = {}
     for i in invoices:
         groups.setdefault(i["supplierKey"], []).append(i)
@@ -128,7 +119,7 @@ class _Desc:
 
 
 def get_supplier(db, actor: Actor, key: str) -> dict:
-    invoices = [i for i in _team_invoices(db, actor) if i["supplierKey"] == key]
+    invoices = [i for i in all_summaries(db, actor) if i["supplierKey"] == key]
     if not invoices:
         raise not_found("This supplier has no invoices in your team.")
     doc = db.suppliers.find_one({"teamId": actor.team_id, "key": key}, {"logo.png": 0})
@@ -145,7 +136,7 @@ def _save(db, actor: Actor, key: str, change: dict) -> None:
 
 
 def _require_supplier(db, actor: Actor, key: str) -> None:
-    if not any(i["supplierKey"] == key for i in _team_invoices(db, actor)):
+    if not any(i["supplierKey"] == key for i in all_summaries(db, actor)):
         raise not_found("This supplier has no invoices in your team.")
 
 
@@ -158,6 +149,8 @@ def set_website(db, actor: Actor, key: str, website: str, fetch_logo) -> dict:
     domain = website_domain(website)
     if not domain:
         raise invalid("Enter a web address like autonics.com.")
+    if re.search(r"(?:^|\.)(?:gstatic|googleusercontent|google|bing|duckduckgo|pinimg|fbcdn)\.[a-z.]+$", domain):
+        raise invalid("That's a link to a picture or a search, not the company's website. Type its own address, like autonics.com, or save the picture and use Upload logo.")
     try:
         raw = fetch_logo(domain)
         png = _tidy_logo(raw, 32) if raw else None

@@ -1,7 +1,8 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import type { Procedures } from "./api-contract";
+import { awakeFetch } from "./awake";
 import { toast } from "./components/toast";
-import { createClient, createRpc } from "./rpc";
+import { createClient, createRpc, UNREACHABLE } from "./rpc";
 
 type Out<N extends keyof Procedures> = Procedures[N]["output"];
 export type Invoice = Out<"invoices.get">;
@@ -12,14 +13,16 @@ export type ProductStock = Out<"stock.product">;
 export type ChallanImport = NonNullable<Out<"challans.list">["lastImport"]>;
 
 /** The API, with React Query hooks: trpc.invoices.get.useQuery({ id }). The name stayed from the TypeScript server. */
-export const trpc = createRpc();
+export const trpc = createRpc(awakeFetch);
 /** For work that outlives a screen, such as reading photos in the background. */
-export const api = createClient();
+export const api = createClient("", awakeFetch);
 
 export function messageOf(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
+  // A part of the app from before an update, which the server no longer has.
+  if (/dynamically imported module|module script/i.test(message)) return "Stockroom was updated. Reload the page and try again.";
   if (!message || /failed to fetch|networkerror|load failed|unexpected token|json/i.test(message)) {
-    return "Can't reach the server. Check your connection and try again.";
+    return UNREACHABLE;
   }
   return message;
 }
@@ -41,8 +44,8 @@ export const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     // Screens hold typed edits, so data only refreshes when a screen opens or something changes.
     // "always" reports a dropped connection straight away instead of silently waiting for it to return.
-    // A free server that was asleep takes up to a minute to wake, so a failed connection is tried
-    // again for about that long before the screen says it can't reach the server.
+    // A failed connection is tried again for about a minute before the screen says it can't reach
+    // the server: phones lose their signal for a moment between shelves, and the server may restart.
     queries: {
       networkMode: "always",
       refetchOnWindowFocus: false,
@@ -54,19 +57,29 @@ export const queryClient: QueryClient = new QueryClient({
   },
 });
 
+const MB = 1024 * 1024;
+
+/** Checked here first: the server refuses a file that is too large, but only after a long upload, and the reason can get lost. */
+export function refuseLarge(file: Blob, megabytes: number): void {
+  if (file.size > megabytes * MB) throw new Error(`That file is ${Math.ceil(file.size / MB)} MB. The most is ${megabytes} MB, so use a smaller one.`);
+}
+
 export async function uploadFile(file: Blob & { name?: string }): Promise<string> {
-  const response = await fetch("/api/files", {
+  refuseLarge(file, 25);
+  const response = await awakeFetch("/api/files", {
     method: "POST",
     body: file,
     headers: { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name ?? "upload") },
   });
-  const body = (await response.json()) as { id: string; message?: string };
+  const body = (await response.json().catch(() => {
+    throw new Error(UNREACHABLE);
+  })) as { id: string; message?: string };
   if (!response.ok) throw new Error(body.message ?? "The upload didn't finish. Try again.");
   return body.id;
 }
 
 export async function fetchFile(id: string): Promise<Blob> {
-  const response = await fetch(`/api/files/${id}`);
+  const response = await awakeFetch(`/api/files/${id}`);
   if (!response.ok) throw new Error("This file couldn't be opened. Reload and try again.");
   return response.blob();
 }

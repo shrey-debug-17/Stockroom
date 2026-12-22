@@ -12,7 +12,7 @@ Register Office:
 Invoice N    e-Way Bill No. Dated
 F/2, 1st Ff oor Me Jgies Pvt. Ltd              ,                QRSL-TI234126-27 612200000001 17-Dec-26
 Memnagar  Ahmedabad    Delivery Note         IMMEDIATE
-Dispatch From:-                                              LADDER 1001     17-Dec-26
+Dispatch From:-                                              SAMPLE 1001     17-Dec-26
 Acme Panels Pvt. Ltd                                        Dispatch Doc No       Delivery
 PAID BY CARRIER
 Buyer (Bill to)
@@ -21,14 +21,14 @@ State Name: Gujarat, Code : 24
 Description of Goods      HSN/SAC| GST | Quantity    Rate [per Amount
 1 Touch Panel Ethernet,DC                            85389000 18 % 5.00 Nos.| 11,000.00 Nos     55,000.00
 PQXET6400WAD
-QX26203713600669 QX 2620313600661
-QX2620313600683 QX 2620313600406
-QX 2620313600604
+QX26204754500669 QX 2620454500661
+QX2620454500683 QX 2620454500406
+QX 2620454500604
 Freight Charges on Sales    200.00
 SGST 4,968.00
 """
 
-SERIALS = ["QX2620313600669", "QX2620313600661", "QX2620313600683", "QX2620313600406", "QX2620313600604"]
+SERIALS = ["QX2620454500669", "QX2620454500661", "QX2620454500683", "QX2620454500406", "QX2620454500604"]
 
 
 def test_supplier_is_the_name_under_the_sellers_own_label_not_an_address_or_shipping_box():
@@ -56,9 +56,9 @@ def test_a_quantity_split_over_two_lines_comes_from_rate_and_amount():
 
 
 def test_serial_reading():
-    assert serial_tokens("QX 2620313600661 QX2620313600683") == ["QX2620313600661", "QX2620313600683"]
+    assert serial_tokens("QX 2620454500661 QX2620454500683") == ["QX2620454500661", "QX2620454500683"]
     assert serial_tokens("E2B-S08KN04 PFXET6400WAD 85389000") == []  # model numbers and HSN codes aren't serials
-    assert tidy_serials(["QX26203139", *SERIALS[1:]]) == SERIALS[1:]  # cut short: left out
+    assert tidy_serials(["QX26204549", *SERIALS[1:]]) == SERIALS[1:]  # cut short: left out
 
 
 HISTORY = ["Acme Panels Pvt. Ltd.", "Omron Automation Pvt. Ltd."]

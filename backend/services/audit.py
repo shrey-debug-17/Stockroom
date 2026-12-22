@@ -62,7 +62,7 @@ def _receipt(db, actor: Actor, photo_id) -> str:
 
 
 # Changes that aren't worth a line: readings and drafts saved by the screens as the receiver types.
-SKIP = {"invoices.tryReading", "invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "auth.login", "auth.register", "auth.logout"}
+SKIP = {"invoices.tryReading", "invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "auth.login", "auth.register", "auth.logout", "auth.resetPassword", "auth.changePassword"}
 
 
 def before(ctx, name: str, data) -> dict:
@@ -73,6 +73,8 @@ def before(ctx, name: str, data) -> dict:
     try:
         if name == "invoices.discard":
             return {"label": _invoice(db, actor, data["id"])}
+        if name == "challans.remove":
+            return {"label": _challan(db, actor, data["id"])[0]}
         if name == "receiving.void":
             return {"what": _receipt(db, actor, data["photoId"])}
         if name == "team.remove":
@@ -117,6 +119,13 @@ def describe(ctx, name: str, data, result, pre: dict) -> tuple[str, str] | None:
     if name == "receiving.void":
         label, link = _photo_batch(db, actor, d["photoId"])
         return f"Undid the receipt of {pre.get('what', 'a box')} in {label}. Reason: {d['reason']}", link
+    if name == "challans.remove":
+        return f"Removed {pre.get('label', 'a challan')} from Stockroom", ""
+    if name == "dispatch.markSent":
+        if len(d["challanIds"]) == 1:
+            label, link = _challan(db, actor, d["challanIds"][0])
+            return f"Marked {label} as already sent", link
+        return f"Marked {result} challans as already sent", "/dispatch"
     if name.startswith("dispatch."):
         label, link = _challan(db, actor, d["challanId"])
         if name == "dispatch.addItem":
@@ -138,8 +147,11 @@ def describe(ctx, name: str, data, result, pre: dict) -> tuple[str, str] | None:
         return "Made a new email key for invoices by email", "/team"
     if name == "auth.turnOffEmail":
         return "Turned off invoices by email", "/team"
+    if name == "team.resetCode":
+        u = db.users.find_one({"_id": d["userId"], "teamId": actor.team_id}, {"name": 1})
+        return f"Made a password reset code for {u['name'] if u else 'a member'}", "/team"
     if name == "team.block":
-        u = db.users.find_one({"_id": d["userId"]}, {"name": 1})
+        u = db.users.find_one({"_id": d["userId"], "teamId": actor.team_id}, {"name": 1})
         return f"{'Blocked' if d['blocked'] else 'Unblocked'} {u['name'] if u else 'a member'}", "/team"
     if name == "team.remove":
         return f"Removed {pre.get('who', 'a member')} from the team", "/team"
@@ -185,7 +197,7 @@ def device_of(agent: str) -> str:
 
 
 def sign_in_event(db, user: dict, event: str, ip: str, agent: str) -> None:
-    """event: signed_in, wrong_password, blocked, signed_out, joined."""
+    """event: signed_in, wrong_password, blocked, signed_out, joined, password_changed, password_reset."""
     try:
         db.signins.insert_one(
             {"teamId": user["teamId"], "userId": user["_id"], "name": user["name"], "email": user["email"], "at": now(), "event": event, "ip": ip, "device": device_of(agent)}

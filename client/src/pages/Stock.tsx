@@ -6,6 +6,7 @@ import { refreshAll, trpc, type ProductStock } from "../api";
 import { Nameplate } from "../components/Nameplate";
 import { toast } from "../components/toast";
 import { formatDay } from "../rules/dates";
+import { productPath } from "../links";
 import { LoadError, Loading, show, when } from "../components/ui";
 
 const units = (n: number) => `${show(n)} ${Math.abs(n) === 1 ? "unit" : "units"}`;
@@ -16,6 +17,7 @@ const MOVE_TITLE = {
   sent_out: "Sent out",
   sent_out_changed: "Challan changed in the register",
   dispatch_undone: "Dispatch undone",
+  challan_removed: "Challan removed",
 } as const;
 
 /** The views of stock: what's here, what went out on challans, and what's out on trial. */
@@ -69,7 +71,7 @@ export function StockPage() {
           </p>
           <label className="search">
             <Search aria-hidden />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Product code, name or supplier" aria-label="Find a product" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Code, name or supplier" aria-label="Find a product" />
           </label>
           {shown.length === 0 && <p className="quiet">No product matches “{term}”.</p>}
           {shown.length > 0 && (
@@ -82,7 +84,7 @@ export function StockPage() {
               <ul>
                 {shown.map((p) => (
                   <li key={p.key}>
-                    <Link href={`/stock/${encodeURIComponent(p.key)}`} className={`list-line stock-cols ${p.onHand < 0 ? "is-short" : p.onHand > 0 ? "" : "is-empty"}`}>
+                    <Link href={productPath(p.key)} className={`list-line stock-cols ${p.onHand < 0 ? "is-short" : p.onHand > 0 ? "" : "is-empty"}`}>
                       <span className="supplier-cell">
                         <Nameplate name={p.supplier} logo={p.logo} supplierKey={p.supplierKey} />
                         <span>
@@ -160,7 +162,7 @@ export function ProductStockPage({ productKey }: { productKey: string }) {
         </Link>
       </p>
       {product.isPending && <Loading what="product" />}
-      {product.isError && <LoadError error={product.error} retry={() => void product.refetch()} />}
+      {product.isError && <LoadError title="Product" error={product.error} retry={() => void product.refetch()} />}
       {product.data && <ProductDetail p={product.data} />}
     </>
   );
@@ -235,7 +237,7 @@ function ProductDetail({ p }: { p: ProductStock }) {
                 <strong>{MOVE_TITLE[m.kind]}</strong>
                 {m.invoice && (
                   <span>
-                    {m.invoice.number ? (
+                    {m.invoice.id && m.invoice.number ? (
                       <>
                         Invoice <Link href={`/invoices/${m.invoice.id}`} className="code">{m.invoice.number}</Link>
                       </>
@@ -252,7 +254,7 @@ function ProductDetail({ p }: { p: ProductStock }) {
                 )}
                 {m.challan && (
                   <span>
-                    Challan <Link href={`/stock/challans/${m.challan.id}`} className="code">{m.challan.number || "?"}</Link>
+                    Challan {m.challan.id ? <Link href={`/stock/challans/${m.challan.id}`} className="code">{m.challan.number || "?"}</Link> : <span className="code">{m.challan.number || "?"}</span>}
                     {m.day && `, ${formatDay(m.day)}`} to {m.party}
                   </span>
                 )}

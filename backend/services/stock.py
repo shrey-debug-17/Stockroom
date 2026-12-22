@@ -5,6 +5,7 @@ stockMoves ledger, and the balances in products and stock are kept equal to the 
 Nothing else writes those three collections.
 """
 
+import time
 from urllib.parse import quote
 
 from bson import ObjectId
@@ -12,20 +13,24 @@ from pymongo import ReturnDocument
 
 from ..core import Actor, AppError, conflict, iso, not_found, stamp_view
 from ..rules.quantity import round_qty
-from ..rules.reconcile import codes_of, stock_identity, stock_key
+from ..rules.reconcile import codes_of, loose_code, stock_identity, stock_key
 from ..rules.supplier import supplier_key
 from .collate import text_key
 
 SLACK = 1e-6
 """Rounding slack, so 0.1 + 0.2 still counts as 0.3."""
 
+STOCK_VERSION = 2
+"""Which rules a team's stock was worked out with. A higher number here rebuilds every team once, see upgrade.py."""
+
 
 def received_key(r: dict) -> str:
-    return f"receipt:{r['_id']}"
+    """The ledger entry that added a receipt's units. `moved` counts how often they went to another product since."""
+    return f"receipt:{r['_id']}" + (f":{r['moved']}" if r.get("moved") else "")
 
 
 def voided_key(r: dict) -> str:
-    return f"receipt:{r['_id']}:voided"
+    return f"{received_key(r)}:voided"
 
 
 def is_receipt_source(source: dict) -> bool:
@@ -35,11 +40,14 @@ def is_receipt_source(source: dict) -> bool:
 def _product_of(receipt: dict, invoice: dict) -> dict:
     line = next((l for l in invoice["lines"] if l["_id"] == receipt["invoiceLineId"]), None)
     found = stock_identity({"code": receipt["productCode"], "name": receipt["productName"]}, line)
+    codes = codes_of(receipt["productCode"], (line or {}).get("productCode", ""), (line or {}).get("description", ""))
+    # A product with no code is found on a challan by its name.
+    by_name = loose_code(found["name"])
     return {
         "key": stock_key(found["code"], found["name"]) or received_key(receipt),
         "code": found["code"],
         "name": found["name"],
-        "codes": codes_of(receipt["productCode"], (line or {}).get("productCode", ""), (line or {}).get("description", "")),
+        "codes": codes or ([by_name] if len(by_name) >= 4 else []),
     }
 
 
@@ -155,6 +163,55 @@ def unreceive(db, session, receipt: dict, invoice: dict, at: dict, reason: str) 
     db.stock_moves.insert_one(move, session=session)
 
 
+def follow_invoice(db, session, invoice: dict, at: dict) -> None:
+    """
+    After an invoice is corrected and confirmed again: units already received move to the product
+    its line now names, and the supplier's corrected name is taken over. Without this, a wrong
+    code would keep its units for good, and a challan with the right code would find none.
+    Call inside db.transaction, with who confirmed it as `at`.
+    """
+    team_id = invoice["teamId"]
+    renamed: set[str] = set()
+    left: set[str] = set()
+    for receipt in list(db.receipts.find({"teamId": team_id, "invoiceId": invoice["_id"], "status": "confirmed"}, session=session)):
+        inbound = db.stock_moves.find_one({"teamId": team_id, "sourceKey": received_key(receipt)}, {"productKey": 1, "party": 1}, session=session)
+        if not inbound:
+            continue  # confirmed before stock was kept: it's added under the right product later
+        product = _product_of(receipt, invoice)
+        if inbound["productKey"] == product["key"]:
+            change: dict = {"$addToSet": {"codes": {"$each": product["codes"]}}}
+            db.products.update_one({"teamId": team_id, "key": product["key"]}, change, session=session)
+            # The name shown is the one from the last receipt.
+            if product["name"]:
+                db.products.update_one({"teamId": team_id, "key": product["key"], "lastReceivedAt": receipt["confirmed"]["at"]}, {"$set": {"name": product["name"]}}, session=session)
+            if inbound["party"] != invoice["supplier"]:
+                renamed.add(product["key"])
+            continue
+        try:
+            unreceive(db, session, receipt, invoice, at, "The product was corrected on the invoice.")
+        except AppError as error:
+            was = db.products.find_one({"teamId": team_id, "key": inbound["productKey"]}, {"code": 1, "name": 1}, session=session) or {}
+            raise conflict(
+                f"Some units received as {was.get('code') or was.get('name') or 'the old product'} have already gone out under that code, so the line can't be changed to another product. "
+                "Undo that dispatch first, or change the line back."
+            ) from error
+        receipt["moved"] = receipt.get("moved", 0) + 1
+        db.receipts.update_one({"_id": receipt["_id"]}, {"$set": {"moved": receipt["moved"]}}, session=session)
+        receive(db, session, receipt, invoice, receipt["confirmed"])
+        left.add(inbound["productKey"])
+        renamed.add(product["key"])
+    if renamed:
+        db.stock_moves.update_many({"teamId": team_id, "source.invoiceId": invoice["_id"]}, {"$set": {"party": invoice["supplier"]}}, session=session)
+    for key in renamed | left:
+        moves = list(db.stock_moves.find({"teamId": team_id, "productKey": key, "kind": {"$in": ["received", "receipt_voided"]}}, {"party": 1, "kind": 1}, session=session).sort("at.at", 1))
+        parties = [m["party"] for m in moves if m["kind"] == "received"]
+        update: dict = {"supplier": parties[-1], "supplierKeys": list(dict.fromkeys(map(supplier_key, parties)))}
+        if key in left and 2 * len(parties) == len(moves):
+            # Nothing is received under the old code any more, so a challan shouldn't be matched to it.
+            update["codes"] = [key.removeprefix("code:")] if key.startswith("code:") else []
+        db.products.update_one({"teamId": team_id, "key": key}, {"$set": update}, session=session)
+
+
 def _n(value: float) -> str:
     """A number as JavaScript prints it in a message: 5, not 5.0."""
     value = round_qty(value)
@@ -166,13 +223,14 @@ def _unsynced(db, query: dict) -> list[dict]:
     Receipts that stock doesn't reflect yet: confirmed ones not added, and undone ones not taken
     out. Normally none, except receipts confirmed before stock was kept.
     """
-    keys = {m["sourceKey"] for m in db.stock_moves.find({**query, "kind": {"$in": ["received", "receipt_voided"]}}, {"sourceKey": 1})}
-    receipts = list(db.receipts.find(query).sort("confirmed.at", 1))
-    return [
-        r
-        for r in receipts
+    keys = {m["sourceKey"] for m in db.stock_moves.find({**query, "kind": {"$in": ["received", "receipt_voided"]}}, {"_id": 0, "sourceKey": 1})}
+    # Only what the check needs is fetched for every receipt; the few that are missing are then read whole.
+    missing = [
+        r["_id"]
+        for r in db.receipts.find(query, {"status": 1, "moved": 1})
         if (received_key(r) not in keys if r["status"] == "confirmed" else received_key(r) in keys and voided_key(r) not in keys)
     ]
+    return list(db.receipts.find({"_id": {"$in": missing}}).sort("confirmed.at", 1)) if missing else []
 
 
 def add_earlier_receipts(db, team_id: ObjectId | None = None) -> dict:
@@ -221,10 +279,15 @@ def _on_trial_by_product(db, team_id: ObjectId, product_key: str | None = None) 
             {"$match": {"teamId": team_id, "lines.stock": "on-trial"}},
             {"$unwind": "$lines"},
             {"$match": match},
-            {"$group": {"_id": "$lines.productKey", "qty": {"$sum": "$lines.qty"}}},
+            {"$group": {"_id": "$lines.productKey", "qty": {"$sum": {"$ifNull": ["$lines.sent", "$lines.qty"]}}}},
         ]
     )
     return {r["_id"]: round_qty(r["qty"]) for r in rows}
+
+
+def _sent(line: dict) -> float:
+    """What went out for a challan's line: what was packed, once it has been, or what the register says."""
+    return line["sent"] if line.get("sent") is not None else line["qty"] or 0
 
 
 def logos_for(db, team_id: ObjectId, names: list[str]) -> dict[str, str]:
@@ -237,7 +300,8 @@ def logos_for(db, team_id: ObjectId, names: list[str]) -> dict[str, str]:
 
 
 def list_stock(db, actor: Actor) -> dict:
-    products = list(db.products.find({"teamId": actor.team_id}))
+    fields = dict.fromkeys(("key", "code", "name", "onHand", "reserved", "supplier", "supplierKeys", "unitsPerBox", "lastReceivedAt"), 1)
+    products = list(db.products.find({"teamId": actor.team_id}, fields))
     trial = _on_trial_by_product(db, actor.team_id)
     logos = logos_for(db, actor.team_id, [p["supplier"] for p in products])
     rows = []
@@ -287,7 +351,7 @@ def product_stock(db, actor: Actor, key: str) -> dict:
 
     invoice_number = {
         str(i["_id"]): i["invoiceNumber"]
-        for i in db.invoices.find({"teamId": actor.team_id, "_id": {"$in": ids(lambda m: (receipt(m) or {}).get("invoiceId"))}}, {"invoiceNumber": 1})
+        for i in db.invoices.find({"teamId": actor.team_id, "status": {"$ne": "discarded"}, "_id": {"$in": ids(lambda m: (receipt(m) or {}).get("invoiceId"))}}, {"invoiceNumber": 1})
     }
     batch_name = {
         str(b["_id"]): b["name"] for b in db.batches.find({"teamId": actor.team_id, "_id": {"$in": ids(lambda m: (receipt(m) or {}).get("batchId"))}}, {"name": 1})
@@ -308,9 +372,10 @@ def product_stock(db, actor: Actor, key: str) -> dict:
             "reason": m.get("reason", ""),
             "party": m["party"],
             "backfilled": m.get("backfilled") is True,
-            "invoice": {"id": str(r["invoiceId"]), "number": invoice_number.get(str(r["invoiceId"]), "")} if r else None,
+            "invoice": {"id": str(r["invoiceId"]) if str(r["invoiceId"]) in invoice_number else "", "number": invoice_number.get(str(r["invoiceId"]), "")} if r else None,
             "batch": {"id": str(r["batchId"]), "name": batch_name.get(str(r["batchId"]), "")} if r else None,
-            "challan": {"id": str(c["challanId"]), "number": challan_number.get(str(c["challanId"]), "")} if c else None,
+            # A removed challan has no page to open any more, and keeps its number here.
+            "challan": {"id": str(c["challanId"]) if str(c["challanId"]) in challan_number else "", "number": challan_number.get(str(c["challanId"])) or c.get("number", "")} if c else None,
         }
 
     return {
@@ -335,7 +400,7 @@ def product_stock(db, actor: Actor, key: str) -> dict:
                 "date": c["date"],
                 "company": c["company"],
                 "status": c["status"],
-                "qty": round_qty(sum(l.get("qty") or 0 for l in c["lines"] if l.get("productKey") == key and l["stock"] == "on-trial")),
+                "qty": round_qty(sum(_sent(l) for l in c["lines"] if l.get("productKey") == key and l["stock"] == "on-trial")),
             }
             for c in trials
         ],
@@ -353,8 +418,8 @@ def check_stock(db, actor: Actor) -> dict:
     by_place = list(
         db.stock_moves.aggregate([{"$match": {"teamId": team_id}}, {"$group": {"_id": {"p": "$productKey", "l": "$locationId"}, "qty": {"$sum": "$qty"}}}])
     )
-    products = list(db.products.find({"teamId": team_id}))
-    places = list(db.stock.find({"teamId": team_id}))
+    products = list(db.products.find({"teamId": team_id}, {"key": 1, "code": 1, "name": 1, "onHand": 1}))
+    places = list(db.stock.find({"teamId": team_id}, {"productKey": 1, "locationId": 1, "onHand": 1}))
     missing = _unsynced(db, {"teamId": team_id})
     confirmed = db.receipts.count_documents({"teamId": team_id, "status": "confirmed"})
     problems: list[str] = []
@@ -381,6 +446,31 @@ def check_stock(db, actor: Actor) -> dict:
     if not_removed:
         problems.append(f"{not_removed} undone {'receipt is' if not_removed == 1 else 'receipts are'} still counted in stock.")
     return {"ok": not problems, "problems": problems, "receipts": confirmed, "products": len(products), "unsynced": len(missing)}
+
+
+_checked: dict[ObjectId, tuple] = {}
+CHECK_AGAIN = 600
+
+
+def checked_stock(db, actor: Actor) -> dict:
+    """
+    The check above for the stock screen, which is opened all day. It reads the whole ledger, so a
+    good result is kept until the ledger, a receipt or a total changes, or for ten minutes.
+    """
+    mine = {"teamId": actor.team_id}
+    last = db.stock_moves.find_one(mine, {"_id": 1}, sort=[("_id", -1)])
+    add_up = [{"$match": mine}, {"$group": {"_id": None, "units": {"$sum": "$onHand"}, "count": {"$sum": 1}}}]
+    totals = [next(iter(c.aggregate(add_up)), None) for c in (db.products, db.stock)]
+    now = (last and last["_id"], db.receipts.count_documents({**mine, "status": "confirmed"}), totals)
+    kept = _checked.get(actor.team_id)
+    if kept and kept[0] == now and time.monotonic() - kept[1] < CHECK_AGAIN:
+        return kept[2]
+    result = check_stock(db, actor)
+    if result["ok"]:
+        _checked[actor.team_id] = (now, time.monotonic(), result)
+    else:
+        _checked.pop(actor.team_id, None)
+    return result
 
 
 def fix_stock(db, actor: Actor) -> dict:

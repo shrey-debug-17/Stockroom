@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ..core import Actor, AppError
 from ..rules.dates import is_iso_date
-from ..services import audit, auth, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
+from ..services import audit, auth, backup, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
 from . import contract as c
 from .check import EMAIL, ID, OCR_TEXT, SPOT, SUPPLIER_KEY, Bool, Check, List, Nothing, Nullable, Num, Obj, OneOf, Optional, Str, quantity, text
 
@@ -105,6 +105,9 @@ ITEM_INPUT = Obj(
 
 # -------------------------------------------------------------------- auth
 
+NEW_PASSWORD = Str(min=(10, "Use a password with at least 10 characters."), max=(200, "That password is too long."))
+OLD_PASSWORD = Str(max=(200, "That password is too long."))
+
 
 @query("auth.me", output=c.Me | None, signed_in=False)
 def _me(ctx: Context, _):
@@ -121,7 +124,7 @@ def _signup(ctx: Context, _):
     Obj(
         name=text("Name", 80, "Enter your name."),
         email=EMAIL,
-        password=Str(min=(10, "Use a password with at least 10 characters."), max=(200, "That password is too long.")),
+        password=NEW_PASSWORD,
         teamName=text("Team name", 80),
         inviteCode=text("Invite code", 40),
         signupCode=Optional(text("Setup code", 200), ""),
@@ -132,9 +135,19 @@ def _register(ctx: Context, data):
     ctx.set_session(auth.register(ctx.db, data, ctx.signup_code, ctx.ip, ctx.agent))
 
 
-@mutation("auth.login", Obj(email=EMAIL, password=Str(max=(200, "That password is too long."))), signed_in=False)
+@mutation("auth.login", Obj(email=EMAIL, password=OLD_PASSWORD), signed_in=False)
 def _login(ctx: Context, data):
     ctx.set_session(auth.login(ctx.db, data, ctx.ip, ctx.agent))
+
+
+@mutation("auth.resetPassword", Obj(email=EMAIL, code=text("Reset code", 40), password=NEW_PASSWORD), signed_in=False)
+def _reset_password(ctx: Context, data):
+    ctx.set_session(auth.reset_password(ctx.db, data, ctx.ip, ctx.agent))
+
+
+@mutation("auth.changePassword", Obj(current=OLD_PASSWORD, password=NEW_PASSWORD))
+def _change_password(ctx: Context, data):
+    auth.change_password(ctx.db, ctx.actor, ctx.token, data["current"], data["password"], ctx.ip, ctx.agent)
 
 
 @mutation("auth.logout", signed_in=False)
@@ -259,7 +272,7 @@ def _stock_product(ctx: Context, data):
 
 @query("stock.check", output=c.StockCheck)
 def _stock_check(ctx: Context, _):
-    return stock.check_stock(ctx.db, ctx.actor)
+    return stock.checked_stock(ctx.db, ctx.actor)
 
 
 @mutation("stock.fix", output=c.StockFix)
@@ -285,6 +298,11 @@ def _challans_get(ctx: Context, data):
     return challans.get_challan(ctx.db, ctx.actor, data["id"])
 
 
+@mutation("challans.remove", Obj(id=ID))
+def _challans_remove(ctx: Context, data):
+    challans.remove_challan(ctx.db, ctx.actor, data["id"])
+
+
 # -------------------------------------------------------------------- team
 
 DAY = Nullable(Str(refine=(is_iso_date, "Pick a valid day.")))
@@ -298,6 +316,17 @@ def _team_block(ctx: Context, data):
 @mutation("team.remove", Obj(userId=ID))
 def _team_remove(ctx: Context, data):
     auth.remove(ctx.db, ctx.actor, data["userId"])
+
+
+@mutation("team.resetCode", Obj(userId=ID), str)
+def _team_reset_code(ctx: Context, data):
+    """A code for a member who forgot their password. Returned this once only."""
+    return auth.reset_code_for(ctx.db, ctx.actor, data["userId"])
+
+
+@query("team.storage", output=c.Storage)
+def _team_storage(ctx: Context, _):
+    return backup.storage(ctx.db, ctx.actor)
 
 
 @query("team.activity", Obj(userId=Optional(Nullable(ID)), day=Optional(DAY), before=Optional(Nullable(ID))), c.ActivityPage)
@@ -353,6 +382,11 @@ def _dispatch_remove_item(ctx: Context, data):
 @mutation("dispatch.confirm", Obj(challanId=ID))
 def _dispatch_confirm(ctx: Context, data):
     dispatch.confirm(ctx.db, ctx.actor, data["challanId"])
+
+
+@mutation("dispatch.markSent", Obj(challanIds=List(ID, max=(100, "Mark 100 challans at most in one go."))), int)
+def _dispatch_mark_sent(ctx: Context, data):
+    return dispatch.mark_sent(ctx.db, ctx.actor, data["challanIds"])
 
 
 @mutation("dispatch.undo", Obj(challanId=ID))

@@ -1,5 +1,5 @@
 import { Check, ImageOff, Minus, Plus, RotateCw, SquareDashedMousePointer } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onPhoto } from "../ocr/boxCount";
 import type { LabelRect } from "../ocr/labelFinder";
 import { roundQty, suggestTotal, UNIT, type PerBoxSource } from "../rules/quantity";
@@ -8,7 +8,7 @@ import { api, messageOf, refreshAll, trpc, type Batch, type Item } from "../api"
 import { skipReading, startLabelReading, useReading } from "../readings";
 import { FileView } from "./FileView";
 import { toast } from "./toast";
-import { amount, ConfirmButton, Field, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "./ui";
+import { amount, ConfirmButton, Field, nextOnEnter, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "./ui";
 
 const lineName = (l: { productCode: string; description: string }) => l.productCode || l.description;
 
@@ -169,11 +169,13 @@ function Voided({ item }: { item: Item }) {
   );
 }
 
+const NO_LINES: NonNullable<Batch["invoice"]>["lines"] = [];
+
 function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: LabelRect[] | null }) {
-  const lines = batch.invoice?.lines ?? [];
+  const lines = batch.invoice?.lines ?? NO_LINES;
   // Invoices often list one product on several lines; they are received as one choice.
-  const groups = groupLines(lines);
-  const exact = groups.filter((g) => compareLine(g, item.productCode) === "exact");
+  const groups = useMemo(() => groupLines(lines), [lines]);
+  const exact = useMemo(() => groups.filter((g) => compareLine(g, item.productCode) === "exact"), [groups, item.productCode]);
   const firstLineId = item.invoiceLineId ?? (exact.length === 1 ? exact[0]!.id : item.suggestedLineId);
   const [text, setText] = useState({
     productCode: item.productCode,
@@ -267,6 +269,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
         e.preventDefault();
         void submit("confirm");
       }}
+      onKeyDown={nextOnEnter}
     >
       {item.duplicate && (
         <div className="notice">

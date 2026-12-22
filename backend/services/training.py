@@ -3,12 +3,14 @@ Photos whose box count a person corrected by hand, with the boxes they marked, e
 YOLO format a detection model trains on. See training/README.md.
 """
 
-import io
+import os
+import tempfile
 import zipfile
 
 from ..core import Actor, iso
 from .cleanup import KEEP_CORRECTED_PHOTOS
 from .files import FileStore
+from .pictures import jpeg_of
 
 
 def _corrected_photos(db, actor: Actor) -> list[tuple[dict, str]]:
@@ -31,42 +33,46 @@ def training_stats(db, actor: Actor) -> dict:
 
 def _csv(value) -> str:
     text = str(value)
-    return '"' + text.replace('"', '""') + '"' if any(c in text for c in '",\n') else text
+    # Excel runs a cell that starts with one of these as a formula. The mark in front keeps it as text.
+    if text[:1] in ("=", "+", "-", "@") and not text[1:].replace(".", "", 1).isdigit():
+        text = f"'{text}"
+    return '"' + text.replace('"', '""') + '"' if any(c in text for c in '",\n\r') else text
 
 
-def training_zip(db, store: FileStore, actor: Actor) -> tuple[bytes, int]:
-    from PIL import Image, ImageOps
-
-    out = io.BytesIO()
+def training_zip(db, store: FileStore, actor: Actor) -> tuple[str, int]:
+    """Writes the zip to a file on disk, since the photos together can be larger than the memory. Returns (path, photos)."""
     rows = [",".join(["photo_id", "image", "boxes_marked", "boxes_found_by_app", "found_by", "product_code", "uploaded_at"])]
     count = 0
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as zip:
-        for photo, storage_key in _corrected_photos(db, actor):
-            try:
-                # Turned upright as people see it, which is how the marks were drawn.
-                image = ImageOps.exif_transpose(Image.open(io.BytesIO(store.get(storage_key)))).convert("RGB")
-                jpeg = io.BytesIO()
-                image.save(jpeg, "JPEG", quality=92)
-            except Exception:  # noqa: BLE001 - unreadable or already deleted: left out
-                continue
-            id = str(photo["_id"])
-            marks = (photo.get("boxesSeen") or {}).get("spots") or []
-            # One class, 0 = carton label: centre x, centre y, width, height, all 0 to 1.
-            labels = [" ".join(["0", *(f"{v:.6f}" for v in (m["x"] + m["w"] / 2, m["y"] + m["h"] / 2, m["w"], m["h"]))]) for m in marks]
-            zip.writestr(f"images/{id}.jpg", jpeg.getvalue())
-            zip.writestr(f"labels/{id}.txt", "\n".join(labels) + ("\n" if labels else ""))
-            auto = photo.get("autoSeen") or {}
-            rows.append(
-                ",".join(
-                    _csv(v)
-                    for v in (id, f"images/{id}.jpg", len(marks), auto.get("count", ""), auto.get("by", ""), photo.get("productCode") or "", iso(photo["fileId"].generation_time))
+    fd, path = tempfile.mkstemp(suffix=".zip", prefix="stockroom-")
+    try:
+        with os.fdopen(fd, "wb") as out, zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as zip:
+            for photo, storage_key in _corrected_photos(db, actor):
+                try:
+                    # Turned upright as people see it, which is how the marks were drawn.
+                    jpeg, _, _ = jpeg_of(store.get(storage_key), 2000, quality=92)
+                except Exception:  # noqa: BLE001 - unreadable or already deleted: left out
+                    continue
+                id = str(photo["_id"])
+                marks = (photo.get("boxesSeen") or {}).get("spots") or []
+                # One class, 0 = carton label: centre x, centre y, width, height, all 0 to 1.
+                labels = [" ".join(["0", *(f"{v:.6f}" for v in (m["x"] + m["w"] / 2, m["y"] + m["h"] / 2, m["w"], m["h"]))]) for m in marks]
+                zip.writestr(f"images/{id}.jpg", jpeg)
+                zip.writestr(f"labels/{id}.txt", "\n".join(labels) + ("\n" if labels else ""))
+                auto = photo.get("autoSeen") or {}
+                rows.append(
+                    ",".join(
+                        _csv(v)
+                        for v in (id, f"images/{id}.jpg", len(marks), auto.get("count", ""), auto.get("by", ""), photo.get("productCode") or "", iso(photo["fileId"].generation_time))
+                    )
                 )
+                count += 1
+            zip.writestr("photos.csv", "\n".join(rows) + "\n")
+            zip.writestr("classes.txt", "label\n")
+            zip.writestr(
+                "README.txt",
+                "Stockroom box-count training data.\nimages/: photos whose box count a person corrected. labels/: the boxes they marked, YOLO format (class cx cy w h, 0 to 1).\nphotos.csv: the marked count and what the app found by itself, to compare a trained model with the app.\nTrain with the training/ folder in the Stockroom repository.\n",
             )
-            count += 1
-        zip.writestr("photos.csv", "\n".join(rows) + "\n")
-        zip.writestr("classes.txt", "label\n")
-        zip.writestr(
-            "README.txt",
-            "Stockroom box-count training data.\nimages/: photos whose box count a person corrected. labels/: the boxes they marked, YOLO format (class cx cy w h, 0 to 1).\nphotos.csv: the marked count and what the app found by itself, to compare a trained model with the app.\nTrain with the training/ folder in the Stockroom repository.\n",
-        )
-    return out.getvalue(), count
+    except BaseException:
+        os.unlink(path)
+        raise
+    return path, count

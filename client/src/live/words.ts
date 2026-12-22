@@ -229,9 +229,15 @@ export function tableIn(looks: Look[], page: number, level: (w: Word) => number,
 /** Long enough and with enough digits to be an invoice number, and not a stray piece of an address. */
 const isNumber = (s: string) => strict(s).length >= 5 && s.replace(/\D/g, "").length >= 3;
 
+/** A long number, or one with its separators ("PTPL-T1234/26-27"), is more likely the whole of it than a short run ("5QF17"). */
+const numberWorth = (s: string) => (!isNumber(s) ? 0 : /[/-]/.test(s) || strict(s).length >= 8 ? 1 : 0.6);
+
+/** A name that starts with a stray letter ("I Technologies Pvt. Ltd.") lost the word that says whose it is. */
+const supplierWorth = (s: string) => (!s ? 0 : /^\W*[A-Z0-9&.]{2,}/i.test(s) ? 1 : 0.6);
+
 /** How good an answer is, to tell when a new reading made it worse. A line without its code or quantity is likely not a line. */
 export function worth(found: Found): number {
-  return (found.supplier ? 1 : 0) + (isNumber(found.invoiceNumber) ? 1 : 0) + (found.invoiceDate ? 1 : 0) + found.lines.reduce((t, l) => t + ((l.productCode || l.description) && l.orderedQty !== null ? 1 : -0.5), 0);
+  return supplierWorth(found.supplier) + numberWorth(found.invoiceNumber) + (found.invoiceDate ? 1 : 0) + found.lines.reduce((t, l) => t + ((l.productCode || l.description) && l.orderedQty !== null ? 1 : -0.5), 0);
 }
 
 /** Where the invoice number is printed, from its label, for when the number itself can't be made out. */
@@ -281,16 +287,19 @@ export function check(found: Found, looks: Look[]): Checked {
   else if (times("date") >= 2 && sure.has("number")) sure.add("date");
   else if (times("date") < 2) doubt("date");
 
+  // The invoice's own total proves the quantities at once. One the rows don't add up to means a row is missing or misread.
+  const added = values.lines.reduce((t, l) => t + (l.orderedQty ?? 0), 0);
+  const proven = found.total !== null && values.lines.length > 0 && Math.abs(added - found.total) < 0.001;
   const lines = values.lines.map((l) => {
     const code = l.productCode ? settled(`code:${l.id}`, l.productCode) : times(`desc:${l.id}`) >= 2;
     const serials = l.serials.length === 0 || l.orderedQty === null || l.serials.length === l.orderedQty;
-    const quantity = l.orderedQty !== null && times(`qty:${l.id}`) >= 2;
+    const quantity = l.orderedQty !== null && (proven || times(`qty:${l.id}`) >= 2);
     if (!code) doubt(l.productCode ? `code:${l.id}` : `desc:${l.id}`);
     if (!quantity) doubt(`qty:${l.id}`);
     if (!serials) doubt(`serials:${l.id}`);
     return code && quantity && serials;
   });
   if (lines.length === 0) missing.add("lines");
-  else if (lines.every(Boolean)) sure.add("lines");
+  else if (lines.every(Boolean) && (proven || found.total === null)) sure.add("lines");
   return { findings, sure, missing, doubts, fixes };
 }

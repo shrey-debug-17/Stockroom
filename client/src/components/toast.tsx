@@ -21,6 +21,13 @@ export function toast(text: string, kind: Toast["kind"] = "done"): void {
   setTimeout(() => dismiss(id), kind === "error" ? 9000 : 3500);
 }
 
+/** A notice that stays until the function it returns is called. */
+export function notice(text: string): () => void {
+  const id = nextId++;
+  set([...toasts.filter((t) => t.text !== text).slice(-2), { id, text, kind: "done" }]);
+  return () => dismiss(id);
+}
+
 export function Toasts() {
   const shown = useSyncExternalStore(
     (l) => (listeners.add(l), () => void listeners.delete(l)),

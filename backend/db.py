@@ -129,7 +129,10 @@ class Database:
 
     def __init__(self, uri: str, db_name: str):
         self.db_name = db_name
-        self.client: MongoClient = MongoClient(uri, serverSelectionTimeoutMS=5000, appname="stockroom", tz_aware=True)
+        # Without the last three, a database that stops answering would hold every request for ever.
+        self.client: MongoClient = MongoClient(
+            uri, appname="stockroom", tz_aware=True, serverSelectionTimeoutMS=5000, connectTimeoutMS=10_000, socketTimeoutMS=45_000, waitQueueTimeoutMS=15_000
+        )
         self.collections = Collections(self.client, db_name)
         self._ready = False
         self._lock = threading.Lock()

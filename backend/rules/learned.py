@@ -51,7 +51,7 @@ def known_supplier(found: str, text: str, known: list[str]) -> str:
 
 
 def shape_of(number: str) -> str:
-    """A99/99-99 for "T1710/26-27": letters as A, digits as 9, the rest kept."""
+    """A99/99-99 for "T1234/26-27": letters as A, digits as 9, the rest kept."""
     return re.sub(r"\d", "9", re.sub(r"[A-Z]", "A", number.upper()))
 
 
@@ -83,8 +83,8 @@ def _same_letters(fitted: str, examples: list[str]) -> bool:
 
 def known_number(found: str, tokens: list[str], examples: list[str]) -> str:
     """
-    The invoice number in the shape this supplier always uses. "PTPL-TI710126-27" becomes
-    "PTPL-T1710/26-27" once an earlier invoice taught that its numbers look like "PTPL-T1696/26-27".
+    The invoice number in the shape this supplier always uses. "PTPL-TI234126-27" becomes
+    "PTPL-T1234/26-27" once an earlier invoice taught that its numbers look like "PTPL-T1200/26-27".
     """
     if not examples:
         return found

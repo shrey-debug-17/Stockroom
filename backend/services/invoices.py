@@ -1,5 +1,7 @@
 """Supplier invoices: drafts read from a document, confirmed, reopened and balanced against receipts."""
 
+import unicodedata
+
 from bson import ObjectId
 from bson.regex import Regex
 
@@ -11,24 +13,32 @@ from ..rules.js import re
 from ..rules.quantity import UNIT, round_qty
 from ..rules.reconcile import balance_of, progress_of
 from ..rules.supplier import supplier_key
+from . import stock
 from .files import FileStore
 
 LIST_LIMIT = 100
+MAX_INVOICES = 5000
+"""The most invoices added up for the suppliers and the reports."""
+MAX_LINES = 500
 
 
 def _fold(s: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", s.lower())
+    # Letters of another script (Gujarati, Hindi) are kept: without them, every such name would be
+    # the same empty text, and two suppliers' invoice 101 would look like one invoice.
+    others = "".join(ch for ch in unicodedata.normalize("NFC", s) if ord(ch) > 0x2FF and unicodedata.category(ch)[0] in "LMN")
+    return re.sub(r"[^a-z0-9]", "", s.lower()) + others
 
 
 def identity_of(supplier: str, number: str) -> str:
     return f"{_fold(supplier)}|{_fold(number)}"
 
 
-def received_by_line(db, actor: Actor, invoice_ids: list[ObjectId], session=None) -> dict[str, float]:
-    """Confirmed quantities per invoice line, always added up from the receipts themselves."""
+def received_by_line(db, actor: Actor, invoice_ids: list[ObjectId] | None, session=None) -> dict[str, float]:
+    """Confirmed quantities per invoice line, always added up from the receipts themselves. None means every invoice."""
+    of = {} if invoice_ids is None else {"invoiceId": {"$in": invoice_ids}}
     sums = db.receipts.aggregate(
         [
-            {"$match": {"teamId": actor.team_id, "invoiceId": {"$in": invoice_ids}, "status": "confirmed"}},
+            {"$match": {"teamId": actor.team_id, **of, "status": "confirmed"}},
             # Receipts made before splitting existed hold the whole total on their one line.
             {"$project": {"parts": {"$ifNull": ["$allocations", [{"invoiceLineId": "$invoiceLineId", "qty": "$total"}]]}}},
             {"$unwind": "$parts"},
@@ -63,7 +73,7 @@ def find_invoice(db, actor: Actor, id: ObjectId) -> dict:
 
 def summarise(invoice: dict, received: dict[str, float]) -> dict:
     """One row of an invoice list, with its totals across all lines."""
-    balances = [l["balance"] for l in line_views(invoice, received)]
+    balances = [balance_of(l["orderedQty"] or 0, received.get(str(l["_id"]), 0)) for l in invoice["lines"]]
 
     def total(key: str) -> float:
         return round_qty(sum(b[key] for b in balances))
@@ -82,13 +92,24 @@ def summarise(invoice: dict, received: dict[str, float]) -> dict:
     }
 
 
+# What a row of the invoice list needs. The lists open often, so the lines' text and what was read stay in the database.
+SUMMARY = dict.fromkeys(("status", "supplier", "invoiceNumber", "invoiceDate", "source.kind", "lines._id", "lines.orderedQty"), 1)
+
+
+def all_summaries(db, actor: Actor) -> list[dict]:
+    """Every invoice with its totals, the last changed first."""
+    invoices = db.invoices.find({"teamId": actor.team_id, "status": {"$in": ["draft", "confirmed"]}}, SUMMARY).sort("updatedAt", -1).limit(MAX_INVOICES)
+    received = received_by_line(db, actor, None)
+    return [summarise(i, received) for i in invoices]
+
+
 def list_invoices(db, actor: Actor, search: str) -> dict:
     term = search.strip()
     query: dict = {"teamId": actor.team_id, "status": {"$in": ["draft", "confirmed"]}}
     if term:
         pattern = Regex(re.escape(term), "i")
         query["$or"] = [{"invoiceNumber": pattern}, {"supplier": pattern}, {"lines.productCode": pattern}, {"lines.description": pattern}]
-    invoices = list(db.invoices.find(query, {"reading": 0}).sort("updatedAt", -1).limit(LIST_LIMIT + 1))
+    invoices = list(db.invoices.find(query, SUMMARY).sort("updatedAt", -1).limit(LIST_LIMIT + 1))
     shown = invoices[:LIST_LIMIT]
     received = received_by_line(db, actor, [i["_id"] for i in shown])
     return {"more": len(invoices) > LIST_LIMIT, "invoices": [summarise(i, received) for i in shown]}
@@ -119,6 +140,7 @@ def get_invoice(db, actor: Actor, id: ObjectId) -> dict:
                 {"lineId": str(l["lineId"]), "productCode": l["productCode"], "orderedQty": l["orderedQty"], "printed": l.get("printed")}
                 for l in reading["lines"]
             ],
+            "total": reading.get("total"),
             "text": reading["text"],
         }
         if reading
@@ -135,7 +157,7 @@ def _other_invoice_with_file(db, actor: Actor, invoice: dict, sha256: str) -> di
 
 
 def create_invoice(db, actor: Actor, file_id: ObjectId | None, source: dict | None = None) -> str:
-    if file_id and not db.files.find_one({"_id": file_id, "teamId": actor.team_id}):
+    if file_id and not db.files.find_one({"_id": file_id, "teamId": actor.team_id, "removedAt": {"$exists": False}}):
         raise not_found("The uploaded file wasn't found. Upload it again.")
     doc = {
         "_id": ObjectId(),
@@ -187,14 +209,35 @@ def learn_from_history(db, actor: Actor, found: dict, text: dict) -> dict:
     return found
 
 
+def _read(db, actor: Actor, text: dict) -> dict:
+    """
+    A text read into fields, no longer than the form takes. Without this, a badly garbled page
+    could give a value that nobody could save.
+    """
+    found = learn_from_history(db, actor, parse_invoice(text), text)
+
+    def line(l: dict) -> dict:
+        qty = l["orderedQty"]
+        return {
+            **l,
+            "productCode": l["productCode"][:80].strip(),
+            "description": l["description"][:300].strip(),
+            "orderedQty": qty if qty is not None and 0 < qty <= 10_000_000 else None,
+            "serials": (l.get("serials") or [])[:2000],
+        }
+
+    return {**found, "supplier": found["supplier"][:200].strip(), "invoiceNumber": found["invoiceNumber"][:80].strip(), "lines": [line(l) for l in found["lines"][:MAX_LINES]]}
+
+
 def try_invoice_reading(db, actor: Actor, text: dict) -> dict:
     """What a text would be read as. The live scan asks this while the camera is still over the paper."""
-    found = learn_from_history(db, actor, parse_invoice(text), text)
+    found = _read(db, actor, text)
     return {
         "supplier": found["supplier"],
         "invoiceNumber": found["invoiceNumber"],
         "invoiceDate": found["invoiceDate"],
-        "lines": [{"productCode": l["productCode"], "description": l["description"], "orderedQty": l["orderedQty"], "serials": l.get("serials") or []} for l in found["lines"]],
+        "lines": [{k: l[k] for k in ("productCode", "description", "orderedQty", "serials")} for l in found["lines"]],
+        "total": found["total"],
     }
 
 
@@ -206,7 +249,7 @@ def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: b
     invoice = find_invoice(db, actor, id)
     if invoice["status"] != "draft":
         raise conflict("This invoice is already confirmed. Reopen it before reading the document again.")
-    found = learn_from_history(db, actor, parse_invoice(text), text)
+    found = _read(db, actor, text)
     supplier = (found["supplier"] or invoice["supplier"]) if replace else (invoice["supplier"] or found["supplier"])
     invoice_number = (found["invoiceNumber"] or invoice["invoiceNumber"]) if replace else (invoice["invoiceNumber"] or found["invoiceNumber"])
     has_receipts = len(lines_with_receipts(db, actor, id)) > 0
@@ -252,6 +295,7 @@ def apply_invoice_reading(db, actor: Actor, id: ObjectId, text: dict, replace: b
                     "invoiceNumber": found["invoiceNumber"],
                     "invoiceDate": found["invoiceDate"],
                     "lines": reading_lines,
+                    "total": found["total"],
                     "text": text["full"][:20_000],
                     "at": now(),
                 },
@@ -319,15 +363,21 @@ def save_invoice(db, actor: Actor, data: dict, confirm: bool) -> None:
         },
         "$inc": {"version": 1},
     }
+    by = stamp(actor)
     if confirm:
         update["$set"]["status"] = "confirmed"
-        update["$push"] = {"history": {"action": "confirmed", **stamp(actor)}}
-    try:
-        result = db.invoices.update_one({"_id": data["id"], "teamId": actor.team_id, "status": "draft", "version": data["version"]}, update)
+        update["$push"] = {"history": {"action": "confirmed", **by}}
+
+    def work(session) -> None:
+        result = db.invoices.update_one({"_id": data["id"], "teamId": actor.team_id, "status": "draft", "version": data["version"]}, update, session=session)
         if result.matched_count == 0:
             raise _stale()
-    except AppError:
-        raise
+        if confirm:
+            # A product corrected after some of it was received: those units move to the right product.
+            stock.follow_invoice(db, session, {**current, "supplier": data["supplier"], "lines": lines}, by)
+
+    try:
+        db.transaction(work)
     except Exception as error:
         if is_duplicate_key(error, "one_confirmed_copy_per_invoice"):
             raise conflict(
@@ -372,12 +422,21 @@ def discard_invoice(db, store: FileStore, actor: Actor, id: ObjectId) -> None:
     invoice = find_invoice(db, actor, id)
     if invoice["status"] != "draft":
         raise conflict("Only an unconfirmed invoice can be removed.")
-    if db.batches.find_one({"teamId": actor.team_id, "invoiceId": id}):
-        raise conflict("A receiving batch is linked to this invoice. Unlink the batch first.")
-    db.invoices.update_one(
-        {"_id": id, "teamId": actor.team_id, "status": "draft"},
-        {"$set": {"status": "discarded", "updatedAt": now()}, "$inc": {"version": 1}, "$push": {"history": {"action": "discarded", **stamp(actor)}}},
-    )
+
+    # The invoice is changed first and the deliveries looked at after, in one transaction. Linking a
+    # delivery touches the invoice too, so the two can't pass each other.
+    def work(session) -> None:
+        gone = db.invoices.update_one(
+            {"_id": id, "teamId": actor.team_id, "status": "draft"},
+            {"$set": {"status": "discarded", "updatedAt": now()}, "$inc": {"version": 1}, "$push": {"history": {"action": "discarded", **stamp(actor)}}},
+            session=session,
+        )
+        if gone.matched_count == 0:
+            raise _stale()
+        if db.batches.find_one({"teamId": actor.team_id, "invoiceId": id}, session=session):
+            raise conflict("A delivery is linked to this invoice. Open the delivery and unlink it first.")
+
+    db.transaction(work)
     if invoice.get("fileId"):
         still_used = db.invoices.find_one({"teamId": actor.team_id, "fileId": invoice["fileId"], "status": {"$ne": "discarded"}}, {"_id": 1})
         photo = db.photos.find_one({"teamId": actor.team_id, "fileId": invoice["fileId"]}, {"_id": 1})

@@ -4,24 +4,28 @@ small enough to email and the server stays within a small host's memory.
 """
 
 import io
+import logging
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from ..core import Actor, now
+from ..core import INDIA, Actor, AppError, now
 from ..rules.dates import format_day
 from ..rules.js import re
+from ..rules.pdf_text import unlocked_pdf
 from .files import FileStore, read_file_for
-from .invoices import list_invoices
+from .invoices import all_summaries
+from .pictures import jpeg_of
 from .reports import products
 
+log = logging.getLogger("stockroom")
+
 MAX_PHOTOS = 80
-_IST = timezone(timedelta(hours=5, minutes=30))
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
 def when(d: datetime) -> str:
     """"19 Dec 2026, 3:15 pm", in India's time, as the browser writes it for en-IN."""
-    local = (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(_IST)
+    local = (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(INDIA)
     hour = local.hour % 12 or 12
     return f"{local.day} {_MONTHS[local.month - 1]} {local.year}, {hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
 
@@ -58,17 +62,6 @@ def report_name(invoice_number: str, extension: str) -> str:
     return f"Stockroom {base}.{extension}"
 
 
-def _shrink(data: bytes, long_side: int) -> tuple[bytes, int, int]:
-    """A JPEG no longer than `long_side`, turned upright. Returns (bytes, width, height)."""
-    from PIL import Image, ImageOps
-
-    image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-    image.thumbnail((long_side, long_side))
-    out = io.BytesIO()
-    image.save(out, "JPEG", quality=72, optimize=True)
-    return out.getvalue(), image.width, image.height
-
-
 def _file_bytes(db, store: FileStore, actor: Actor, id) -> dict | None:
     if not id:
         return None
@@ -94,6 +87,16 @@ def _rgb(r: float, g: float, b: float):
     from reportlab.lib.colors import Color
 
     return Color(r, g, b)
+
+
+def _canvas(out, size: tuple[float, float] | None = None):
+    from reportlab import rl_config
+    from reportlab.pdfgen.canvas import Canvas
+
+    # Photos go in as they are. By default they are spelled out in plain letters, for mail systems of
+    # long ago, which makes the file a quarter larger and was half the work of a report with photos.
+    rl_config.useA85 = 0
+    return Canvas(out, pagesize=size or (_Writer.width, _Writer.height))
 
 
 class _Writer:
@@ -247,6 +250,19 @@ def _draw_chart(w: _Writer, items: list[dict]) -> None:
 
 
 def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
+    """The receiving report, with the invoice's own pages and the photos after it."""
+    try:
+        return _invoice_pdf(db, store, actor, report, join=True)
+    except AppError:
+        raise
+    except Exception:  # noqa: BLE001
+        # Suppliers' PDFs come from all kinds of programs, and a fault inside one may only show
+        # while its pages are being copied. The report matters more than those pages.
+        log.exception("[stockroom] The PDF of invoice %s couldn't be joined to its report", report["invoice"]["id"])
+        return _invoice_pdf(db, store, actor, report, join=False)
+
+
+def _invoice_pdf(db, store: FileStore, actor: Actor, report: dict, join: bool) -> bytes:
     from pypdf import PdfReader, PdfWriter
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen.canvas import Canvas
@@ -258,7 +274,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
 
     # The report itself.
     body_out = io.BytesIO()
-    canvas = Canvas(body_out, pagesize=(_Writer.width, _Writer.height))
+    canvas = _canvas(body_out)
     canvas.setTitle(_plain(f"Receiving report {invoice['invoiceNumber']}"))
     canvas.setCreator("Stockroom")
     w = _Writer(canvas)
@@ -273,7 +289,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
     w.text(f"Invoice date {format_day(invoice['invoiceDate']) or 'not set'}   -   {status}", w.margin, 9, color=w.SOFT)
     w.y -= 13
     w.text(f"Made {when(now())} by {actor.name}", w.margin, 9, color=w.SOFT)
-    w.y -= 26
+    w.y -= 38
     figures = [("Ordered", total("ordered"), w.INK), ("Received", total("received"), w.GREEN), ("Pending", total("pending"), w.INK), ("Excess", total("excess"), w.RED if total("excess") > 0 else w.INK)]
     for i, (name, value, color) in enumerate(figures):
         x = w.margin + i * w.inner / 4
@@ -281,7 +297,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         w.draw(qty(value), x, w.y - 8, 20, bold=True, color=color)
     w.y -= 24
     w.text("All quantities are in units.", w.margin, 8.5, color=w.SOFT)
-    w.y -= 10
+    w.y -= 20
 
     w.heading("Ordered against received")
     _draw_chart(w, report["products"])
@@ -316,9 +332,13 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
     invoice_pages = None
     if original and original["mime"] == "application/pdf":
         try:
-            invoice_pages = PdfReader(io.BytesIO(original["bytes"]))
-            if invoice_pages.is_encrypted:
-                invoice_pages.decrypt("")
+            if not join:
+                raise ValueError("Its pages can't be copied")
+            data = original["bytes"]
+            # Every encrypted PDF names its encryption in the clear.
+            if b"/Encrypt" in data:
+                data = unlocked_pdf(data)
+            invoice_pages = PdfReader(io.BytesIO(data))
             _ = len(invoice_pages.pages)
         except Exception:  # noqa: BLE001
             invoice_pages = None
@@ -326,7 +346,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
             w.paragraph("The uploaded invoice PDF couldn't be added to this report. Open it in Stockroom instead.", 10, w.SOFT)
     elif original:
         try:
-            data, iw, ih = _shrink(original["bytes"], 1600)
+            data, iw, ih = jpeg_of(original["bytes"], 1600)
             w.new_page()
             w.heading("Invoice document")
             scale = min(w.inner / iw, (w.y - w.margin) / ih)
@@ -340,7 +360,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         canvas.save()
         body_pages_before_photos = body_out.getvalue()
         photo_out = io.BytesIO()
-        canvas = Canvas(photo_out, pagesize=(_Writer.width, _Writer.height))
+        canvas = _canvas(photo_out)
         w = _Writer(canvas)
         fresh = True
     else:
@@ -360,7 +380,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         for r in with_photos:
             file = _file_bytes(db, store, actor, r["fileId"])
             try:
-                data, iw, ih = _shrink(file["bytes"], 900) if file else (None, 0, 0)
+                data, iw, ih = jpeg_of(file["bytes"], 900) if file else (None, 0, 0)
             except Exception:  # noqa: BLE001
                 data = None
             if not data:
@@ -410,7 +430,7 @@ def invoice_pdf(db, store: FileStore, actor: Actor, report: dict) -> bytes:
     for i, page in enumerate(writer.pages):
         stamp_out = io.BytesIO()
         width, height = float(page.mediabox.width), float(page.mediabox.height)
-        overlay = Canvas(stamp_out, pagesize=(width, height))
+        overlay = _canvas(stamp_out, (width, height))
         overlay.setFont("Helvetica", 7.5)
         overlay.setFillColor(_rgb(0.32, 0.376, 0.478))
         overlay.drawString(_Writer.margin, 22, _plain(f"{invoice['invoiceNumber']}   Page {i + 1} of {count}"))
@@ -463,6 +483,21 @@ def add_page(writer, page) -> None:
     writer.add_page(page)
 
 
+_UNPRINTABLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def _add_row(sheet, values: list) -> None:
+    """
+    Adds a row in which text stays text. A product code or name that starts with "=" would
+    otherwise become a formula, run by Excel on whoever's computer opens the report.
+    """
+    sheet.append([_UNPRINTABLE.sub(" ", v)[:32_000] if isinstance(v, str) else v for v in values])
+    for cell in sheet[sheet.max_row]:
+        if cell.data_type == "f":
+            cell.data_type = "s"
+            cell.quotePrefix = True
+
+
 def _book():
     from openpyxl import Workbook
 
@@ -473,12 +508,21 @@ def _book():
 
 
 def _save(book) -> bytes:
+    for sheet in book.worksheets:
+        # Printed, a sheet is one A4 page wide and as many long as it needs, with its headings on each.
+        sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+        sheet.page_setup.orientation = "landscape" if sheet.max_column > 6 else "portrait"
+        sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        if sheet.freeze_panes == "A2":
+            sheet.print_title_rows = "1:1"
     out = io.BytesIO()
     book.save(out)
     return _prefixed_drawings(out.getvalue())
 
 
 _DRAWING = re.compile(r"^xl/drawings/drawing\d+\.xml$")
+_PLACEMENT = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
 
 
 def _prefixed_drawings(data: bytes) -> bytes:
@@ -495,7 +539,9 @@ def _prefixed_drawings(data: bytes) -> bytes:
             if _DRAWING.match(info.filename):
                 text = body.decode("utf-8")
                 text = re.sub(r"<(/?)([A-Za-z]\w*)(?=[\s/>])", r"<\1xdr:\2", text)
-                text = text.replace('<xdr:wsDr xmlns="', '<xdr:wsDr xmlns:xdr="', 1)
+                # Where the declaration stands among the others depends on the machine's XML writer
+                # (openpyxl uses lxml when it's installed), so it is found by its address.
+                text = text.replace(f' xmlns="{_PLACEMENT}"', f' xmlns:xdr="{_PLACEMENT}"', 1)
                 body = text.encode("utf-8")
             target.writestr(info, body)
     return out.getvalue()
@@ -525,14 +571,14 @@ def invoice_workbook(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         ("Excess (units)", total("excess")),
         ("Report made", f"{when(now())} by {actor.name}"),
     ]:
-        summary.append([k, v])
+        _add_row(summary, [k, v])
         summary.cell(row=summary.max_row, column=1).font = Font(bold=True)
 
     product_sheet = book.create_sheet("Products")
     _columns(product_sheet, [("Product code", 18), ("Description", 34), ("Invoice lines", 13), ("Ordered", 11), ("Received", 11), ("Pending", 11), ("Excess", 11), ("Received share", 16)])
     for p in report["products"]:
         b = p["balance"]
-        product_sheet.append([p["productCode"], p["description"], p["lineCount"], b["ordered"], b["received"], b["pending"], b["excess"], min(b["received"] / b["ordered"], 1) if b["ordered"] else 0])
+        _add_row(product_sheet, [p["productCode"], p["description"], p["lineCount"], b["ordered"], b["received"], b["pending"], b["excess"], min(b["received"] / b["ordered"], 1) if b["ordered"] else 0])
         product_sheet.cell(row=product_sheet.max_row, column=8).number_format = "0%"
     _style_header(product_sheet)
     _add_progress_bars(product_sheet, "H", len(report["products"]))
@@ -541,7 +587,7 @@ def invoice_workbook(db, store: FileStore, actor: Actor, report: dict) -> bytes:
     _columns(line_sheet, [("#", 5), ("Product code", 18), ("Description", 34), ("Ordered", 11), ("Received", 11), ("Pending", 11), ("Excess", 11)])
     for l in lines:
         b = l["balance"]
-        line_sheet.append([l["number"], l["productCode"], l["description"], b["ordered"], b["received"], b["pending"], b["excess"]])
+        _add_row(line_sheet, [l["number"], l["productCode"], l["description"], b["ordered"], b["received"], b["pending"], b["excess"]])
     _style_header(line_sheet)
 
     receipt_sheet = book.create_sheet("Receipts")
@@ -553,7 +599,8 @@ def invoice_workbook(db, store: FileStore, actor: Actor, report: dict) -> bytes:
     _style_header(receipt_sheet)
     photos = 0
     for r in receipts:
-        receipt_sheet.append(
+        _add_row(
+            receipt_sheet,
             [
                 None, when(r["confirmedAt"]), r["confirmedBy"], r["delivery"], r["productCode"], r["productName"], r["boxes"], r["unitsPerBox"], r["total"],
                 _split_text(r), r["batchCode"], r["barcode"], f"Undone by {r['voided']['by']}: {r['voided']['reason']}" if r["voided"] else "Counted",
@@ -563,7 +610,7 @@ def invoice_workbook(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         file = _file_bytes(db, store, actor, r["fileId"]) if photos < MAX_PHOTOS else None
         if file and file["mime"].startswith("image/"):
             try:
-                data, iw, ih = _shrink(file["bytes"], 320)
+                data, iw, ih = jpeg_of(file["bytes"], 320)
                 image = SheetImage(io.BytesIO(data))
                 image.height = 96
                 image.width = min(round(iw / ih * 96), 140)
@@ -578,14 +625,14 @@ def invoice_workbook(db, store: FileStore, actor: Actor, report: dict) -> bytes:
         sheet = book.create_sheet("Invoice document")
         if original and original["mime"].startswith("image/"):
             try:
-                data, iw, ih = _shrink(original["bytes"], 1400)
+                data, iw, ih = jpeg_of(original["bytes"], 1400)
                 image = SheetImage(io.BytesIO(data))
                 image.width, image.height = 700, round(ih / iw * 700)
                 sheet.add_image(image, "A1")
             except Exception:  # noqa: BLE001
-                sheet.append(["The invoice image couldn't be read. Open it in Stockroom instead."])
+                _add_row(sheet, ["The invoice image couldn't be read. Open it in Stockroom instead."])
         elif original:
-            sheet.append(["The invoice was uploaded as a PDF. Its pages are in the PDF report."])
+            _add_row(sheet, ["The invoice was uploaded as a PDF. Its pages are in the PDF report."])
     return _save(book)
 
 
@@ -595,12 +642,13 @@ PROGRESS = {"not-started": "Nothing received yet", "partial": "Partly received",
 def summary_workbook(db, actor: Actor) -> bytes:
     """Every invoice and every product in one workbook, without photos."""
     book = _book()
-    invoices = list_invoices(db, actor, "")["invoices"]
+    invoices = all_summaries(db, actor)
     sheet = book.create_sheet("Invoices")
     _columns(sheet, [("Invoice number", 20), ("Supplier", 34), ("Invoice date", 13), ("Status", 20), ("Ordered", 11), ("Received", 11), ("Pending", 11), ("Excess", 11), ("Received share", 16)])
     for i in invoices:
         t = i["totals"]
-        sheet.append(
+        _add_row(
+            sheet,
             [i["invoiceNumber"], i["supplier"], format_day(i["invoiceDate"]), "Needs review" if i["status"] == "draft" else PROGRESS[i["progress"]],
              t["ordered"], t["received"], t["pending"], t["excess"], min(t["received"] / t["ordered"], 1) if t["ordered"] else 0]
         )
@@ -611,7 +659,7 @@ def summary_workbook(db, actor: Actor) -> bytes:
     product_sheet = book.create_sheet("Products")
     _columns(product_sheet, [("Product code", 18), ("Description", 34), ("Invoices", 10), ("Ordered", 11), ("Received", 11), ("Pending", 11), ("Excess", 11)])
     for p in products(db, actor):
-        product_sheet.append([p["productCode"], p["description"], p["invoiceCount"], p["ordered"], p["received"], p["pending"], p["excess"]])
+        _add_row(product_sheet, [p["productCode"], p["description"], p["invoiceCount"], p["ordered"], p["received"], p["pending"], p["excess"]])
     _style_header(product_sheet)
     return _save(book)
 
@@ -635,7 +683,7 @@ def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None
         return None
     c = get_challan(db, actor, challan_id)
     out = io.BytesIO()
-    canvas = Canvas(out, pagesize=(_Writer.width, _Writer.height))
+    canvas = _canvas(out)
     canvas.setTitle(_plain(f"Packing slip {c['number']}"))
     canvas.setCreator("Stockroom")
     w = _Writer(canvas)
@@ -701,7 +749,7 @@ def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None
         for i, p in shown:
             file = _file_bytes(db, store, actor, p["fileId"])
             try:
-                data, iw, ih = _shrink(file["bytes"], 1000) if file else (None, 0, 0)
+                data, iw, ih = jpeg_of(file["bytes"], 1000) if file else (None, 0, 0)
             except Exception:  # noqa: BLE001
                 data = None
             if not data:

@@ -8,6 +8,7 @@ export interface Account {
   role: "owner" | "member";
   teamName: string;
   inviteCode: string | null;
+  inviteExpires: string | null;
   emailIntake: EmailIntake | null;
   members: Member[];
 }
@@ -102,6 +103,7 @@ export interface Challan {
   salesPerson: string;
   updated: StampView;
   dispatch: "register" | "waiting" | "packing" | "dispatched";
+  changes: string[];
   lines: ChallanLine[];
 }
 
@@ -122,7 +124,8 @@ export interface ChallanLine {
   rows: number[];
   note: string;
   productKey: string | null;
-  stock: "out" | "on-trial" | "awaiting-dispatch" | "not-received" | "before-stock" | "unclear";
+  stock: "out" | "on-trial" | "came-back" | "awaiting-dispatch" | "not-received" | "before-stock" | "unclear" | "not-packed";
+  sent: number | null;
   name: string;
   supplier: string;
   supplierKey: string;
@@ -149,6 +152,8 @@ export interface ChallanRow {
   unclear: number;
   models: string;
   dispatch: "register" | "waiting" | "packing" | "dispatched";
+  changed: boolean;
+  cameBack: boolean;
 }
 
 export interface Company {
@@ -191,6 +196,9 @@ export interface Dispatch {
   started: StampView | null;
   confirmed: StampView | null;
   undone: DispatchUndo[];
+  trial: boolean;
+  changes: string[];
+  markedSent: StampView | null;
 }
 
 export interface DispatchBox {
@@ -250,6 +258,7 @@ export interface Found {
   invoiceNumber: string;
   invoiceDate: string | null;
   lines: FoundLine[];
+  total: number | null;
 }
 
 export interface FoundLine {
@@ -436,6 +445,7 @@ export interface Reading {
   invoiceNumber: string;
   invoiceDate: string | null;
   lines: ReadingLine[];
+  total: number | null;
   text: string;
 }
 
@@ -471,7 +481,7 @@ export interface SignInEntry {
   userId: string;
   name: string;
   email: string;
-  event: "signed_in" | "wrong_password" | "blocked" | "signed_out" | "joined";
+  event: "signed_in" | "wrong_password" | "blocked" | "signed_out" | "joined" | "password_changed" | "password_reset";
   ip: string;
   device: string;
 }
@@ -509,7 +519,7 @@ export interface StockList {
 
 export interface StockMove {
   id: string;
-  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed" | "dispatch_undone";
+  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed" | "dispatch_undone" | "challan_removed";
   qty: number;
   at: StampView;
   day: string | null;
@@ -535,6 +545,12 @@ export interface StockRow {
   logo: string | null;
   unitsPerBox: number;
   lastReceivedAt: string;
+}
+
+export interface Storage {
+  used: number;
+  limit: number;
+  photos: number;
 }
 
 export interface TrainingStats {
@@ -598,22 +614,26 @@ export interface Voided {
 
 export interface Procedures {
   "auth.account": { kind: "query"; input: void; output: Account };
+  "auth.changePassword": { kind: "mutation"; input: { current: string; password: string }; output: null };
   "auth.createEmailKey": { kind: "mutation"; input: void; output: string };
   "auth.login": { kind: "mutation"; input: { email: string; password: string }; output: null };
   "auth.logout": { kind: "mutation"; input: void; output: null };
   "auth.me": { kind: "query"; input: void; output: Me | null };
   "auth.register": { kind: "mutation"; input: { name: string; email: string; password: string; teamName: string; inviteCode: string; signupCode?: string }; output: null };
   "auth.replaceInviteCode": { kind: "mutation"; input: void; output: null };
+  "auth.resetPassword": { kind: "mutation"; input: { email: string; code: string; password: string }; output: null };
   "auth.signup": { kind: "query"; input: void; output: Signup };
   "auth.turnOffEmail": { kind: "mutation"; input: void; output: null };
   "challans.get": { kind: "query"; input: { id: string }; output: Challan };
   "challans.list": { kind: "query"; input: void; output: ChallanList };
+  "challans.remove": { kind: "mutation"; input: { id: string }; output: null };
   "challans.trials": { kind: "query"; input: void; output: TrialList };
   "dispatch.addBox": { kind: "mutation"; input: { challanId: string; photoId: string }; output: string };
   "dispatch.addItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string; qty: number }; output: null };
   "dispatch.addPhoto": { kind: "mutation"; input: { challanId: string; fileId: string }; output: string };
   "dispatch.confirm": { kind: "mutation"; input: { challanId: string }; output: null };
   "dispatch.get": { kind: "query"; input: { challanId: string }; output: Dispatch };
+  "dispatch.markSent": { kind: "mutation"; input: { challanIds: string[] }; output: number };
   "dispatch.removeBox": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string }; output: null };
   "dispatch.removeItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string }; output: null };
   "dispatch.removePhoto": { kind: "mutation"; input: { challanId: string; photoId: string }; output: null };
@@ -652,5 +672,7 @@ export interface Procedures {
   "team.activity": { kind: "query"; input: { userId?: string | null; day?: string | null; before?: string | null }; output: ActivityPage };
   "team.block": { kind: "mutation"; input: { userId: string; blocked: boolean }; output: null };
   "team.remove": { kind: "mutation"; input: { userId: string }; output: null };
+  "team.resetCode": { kind: "mutation"; input: { userId: string }; output: string };
   "team.signins": { kind: "query"; input: { userId?: string | null; day?: string | null }; output: SignInPage };
+  "team.storage": { kind: "query"; input: void; output: Storage };
 }

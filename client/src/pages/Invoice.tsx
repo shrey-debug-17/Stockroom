@@ -1,5 +1,5 @@
 import { Mail, PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { formatDay } from "../rules/dates";
 import { UNIT } from "../rules/quantity";
@@ -7,7 +7,7 @@ import { api, messageOf, refreshAll, trpc, type Invoice } from "../api";
 import { FileView } from "../components/FileView";
 import { InvoiceScan } from "../components/InvoiceScan";
 import { toast } from "../components/toast";
-import { amount, ConfirmButton, Field, LoadBar, LoadError, Loading, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "../components/ui";
+import { amount, ConfirmButton, Field, LoadBar, LoadError, Loading, nextOnEnter, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "../components/ui";
 import { placeOnPdf, skipReading, startInvoiceReading, useReading, useScan } from "../readings";
 import { BatchRows } from "./Receiving";
 import { Downloads } from "./Reports";
@@ -45,7 +45,7 @@ export function InvoicePage({ id }: { id: string }) {
   }, [scanning]);
 
   if (query.isPending) return <Loading what="invoice" />;
-  if (query.isError || !invoice) return <LoadError error={query.error} retry={() => void query.refetch()} />;
+  if (query.isError || !invoice) return <LoadError title="Invoice" back={{ href: "/invoices", label: "All invoices" }} error={query.error} retry={() => void query.refetch()} />;
 
   const skip = () => void skipReading("invoice", id).catch((e: unknown) => toast(messageOf(e), "error"));
   const boxes = scan?.phase === "done" && scan.turns === turns && invoice.status === "draft" ? scan : null;
@@ -152,6 +152,10 @@ interface LineForm {
   oldUnit: string | null;
 }
 
+type LineField = "productCode" | "description" | "orderedQty";
+type ReadLine = NonNullable<Invoice["reading"]>["lines"][number];
+const NO_SERIALS: string[] = [];
+
 const blankLine = (): LineForm => ({ key: crypto.getRandomValues(new Uint32Array(2)).join("-"), productCode: "", description: "", orderedQty: "", oldUnit: null });
 
 function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) => void }) {
@@ -163,13 +167,13 @@ function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) =
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState("");
 
-  const edit = (change: () => void) => {
+  const edit = useCallback((change: () => void) => {
     change();
     setDirty(true);
     setProblem("");
-  };
-  const setLine = (key: string, field: "productCode" | "description" | "orderedQty") => (value: string) =>
-    edit(() => setLines((all) => all.map((l) => (l.key === key ? { ...l, [field]: value } : l))));
+  }, []);
+  const setLine = useCallback((key: string, field: LineField, value: string) => edit(() => setLines((all) => all.map((l) => (l.key === key ? { ...l, [field]: value } : l)))), [edit]);
+  const removeLine = useCallback((key: string) => edit(() => setLines((all) => all.filter((l) => l.key !== key))), [edit]);
 
   const payload = () => ({
     id: invoice.id,
@@ -208,24 +212,9 @@ function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) =
   };
 
   const read = invoice.reading;
-  const hint = (value: string, found: string | null | undefined) => {
-    if (!read) return null;
-    if (!value) return { kind: "missing" as const, text: "Couldn't be read. Type it in." };
-    return value === found ? { kind: "check" as const, text: "Read from the document. Check it." } : null;
-  };
-
-  const readLine = (line: LineForm) => read?.lines.find((l) => l.lineId === line.id);
-
-  const quantityHint = (line: LineForm) => {
-    const found = readLine(line);
-    if (line.oldUnit) return { kind: "missing" as const, text: `This was saved in ${line.oldUnit}. Enter the number of single units.` };
-    if (found?.printed) {
-      const text = `The invoice says ${amount(found.printed.quantity, found.printed.unit)}. Enter how many single units that is.`;
-      return { kind: line.orderedQty ? ("note" as const) : ("missing" as const), text };
-    }
-    if (!line.orderedQty) return { kind: "missing" as const, text: "Enter the quantity on the invoice." };
-    return found && hint(line.orderedQty, String(found.orderedQty));
-  };
+  const hint = (value: string, found: string | null | undefined) => (read ? readHint(value, found) : null);
+  const readLines = useMemo(() => new Map(read?.lines.map((l) => [l.lineId, l])), [read]);
+  const serials = useMemo(() => new Map(invoice.lines.map((l) => [l.id, l.serials])), [invoice.lines]);
 
   return (
     <form
@@ -233,6 +222,7 @@ function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) =
         e.preventDefault();
         void submit("confirm");
       }}
+      onKeyDown={nextOnEnter}
       onFocus={(e) => {
         const key = e.target.closest<HTMLElement>("[data-find]")?.dataset["find"];
         if (key) onLook(key);
@@ -249,22 +239,10 @@ function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) =
       {lines.length === 0 && <p className="quiet">{read ? "No order lines could be read. Add them from the document." : "Add each product on the invoice."}</p>}
       <ol className="line-forms">
         {lines.map((line, i) => (
-          <li key={line.key}>
-            <div className="line-head">
-              <h3>Line {i + 1}</h3>
-              <button type="button" className="icon-button" aria-label={`Remove line ${i + 1}`} onClick={() => edit(() => setLines(lines.filter((l) => l.key !== line.key)))}>
-                <Trash2 aria-hidden />
-              </button>
-            </div>
-            <div data-find={`code:${line.id}`}><Field label="Product code" code value={line.productCode} onChange={setLine(line.key, "productCode")} hint={readLine(line) && hint(line.productCode, readLine(line)!.productCode)} /></div>
-            <div data-find={`qty:${line.id}`}><Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={setLine(line.key, "orderedQty")} hint={quantityHint(line)} /></div>
-            <div data-find={`desc:${line.id}`}><Field label="Description" value={line.description} onChange={setLine(line.key, "description")} /></div>
-            <div data-find={`serials:${line.id}`}>
-              <Serials serials={invoice.lines.find((l) => l.id === line.id)?.serials ?? []} qty={parseNumber(line.orderedQty)} />
-            </div>
-          </li>
+          <LineCard key={line.key} n={i + 1} line={line} found={readLines.get(line.id ?? "")} serials={serials.get(line.id ?? "") ?? NO_SERIALS} onEdit={setLine} onRemove={removeLine} />
         ))}
       </ol>
+      {read?.total != null && lines.length > 0 && <AddsUp total={read.total} lines={lines} />}
       <button type="button" className="button" onClick={() => edit(() => setLines([...lines, blankLine()]))}>
         <Plus aria-hidden /> Add line
       </button>
@@ -315,6 +293,59 @@ function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) =
     </form>
   );
 }
+
+/** Holds the lines against the total quantity printed on the invoice, which shows a line that is missing or misread. */
+function AddsUp({ total, lines }: { total: number; lines: LineForm[] }) {
+  const added = lines.reduce((sum, l) => sum + (parseNumber(l.orderedQty) ?? 0), 0);
+  if (Math.abs(added - total) < 0.001) return <p className="quiet adds-up">These lines add up to the invoice's total, {amount(total, UNIT)}.</p>;
+  return (
+    <p className="notice adds-up" role="status">
+      The invoice's own total is {amount(total, UNIT)}, but these lines add up to {show(added)}. Check for a missing line or a wrong quantity.
+    </p>
+  );
+}
+
+function readHint(value: string, found: string | null | undefined) {
+  if (!value) return { kind: "missing" as const, text: "Couldn't be read. Type it in." };
+  return value === found ? { kind: "check" as const, text: "Read from the document. Check it." } : null;
+}
+
+function quantityHint(line: LineForm, found: ReadLine | undefined) {
+  if (line.oldUnit) return { kind: "missing" as const, text: `This was saved in ${line.oldUnit}. Enter the number of single units.` };
+  if (found?.printed) {
+    const text = `The invoice says ${amount(found.printed.quantity, found.printed.unit)}. Enter how many single units that is.`;
+    return { kind: line.orderedQty ? ("note" as const) : ("missing" as const), text };
+  }
+  if (!line.orderedQty) return { kind: "missing" as const, text: "Enter the quantity on the invoice." };
+  return found && readHint(line.orderedQty, String(found.orderedQty));
+}
+
+/** One order line. Drawn again only when that line changes, so typing stays quick on a long invoice. */
+const LineCard = memo(function LineCard({ n, line, found, serials, onEdit, onRemove }: { n: number; line: LineForm; found: ReadLine | undefined; serials: string[]; onEdit: (key: string, field: LineField, value: string) => void; onRemove: (key: string) => void }) {
+  const set = (field: LineField) => (value: string) => onEdit(line.key, field, value);
+  return (
+    <li>
+      <div className="line-head">
+        <h3>Line {n}</h3>
+        <button type="button" className="icon-button" aria-label={`Remove line ${n}`} onClick={() => onRemove(line.key)}>
+          <Trash2 aria-hidden />
+        </button>
+      </div>
+      <div data-find={`code:${line.id}`}>
+        <Field label="Product code" code value={line.productCode} onChange={set("productCode")} hint={found && readHint(line.productCode, found.productCode)} />
+      </div>
+      <div data-find={`qty:${line.id}`}>
+        <Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={set("orderedQty")} hint={quantityHint(line, found)} />
+      </div>
+      <div data-find={`desc:${line.id}`}>
+        <Field label="Description" value={line.description} onChange={set("description")} />
+      </div>
+      <div data-find={`serials:${line.id}`}>
+        <Serials serials={serials} qty={parseNumber(line.orderedQty)} />
+      </div>
+    </li>
+  );
+});
 
 /* -------------------------------------------------------------- confirmed */
 

@@ -36,8 +36,15 @@ def _cells(value):
     return value
 
 
+def _invoice_as_recorded(text):
+    """Everything a reading had when these were recorded. The invoice's own total came later, see test_photo_rows.py."""
+    found = parse_invoice(text)
+    found.pop("total")
+    return found
+
+
 FUNCTIONS = {
-    "parseInvoice": lambda text: parse_invoice(text),
+    "parseInvoice": _invoice_as_recorded,
     "checkInvoice": lambda text: check_invoice(text),
     "parseLabel": lambda text: parse_label(text),
     "parseRegister": lambda rows: parse_register(_cells(rows)),

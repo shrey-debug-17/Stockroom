@@ -19,6 +19,7 @@ class Env:
     signup_code: str | None
     cookie_secure: bool
     trust_proxy: int
+    ip_header: str | None
     app_origin: str | None
 
 
@@ -81,5 +82,8 @@ def load_env() -> Env:
         cookie_secure=cookie_secure == "true" if cookie_secure is not None else production,
         # Production is expected behind one HTTPS proxy, as on Render.
         trust_proxy=int(trust_proxy) if trust_proxy is not None else (1 if production else 0),
+        # Render's visitors come through Cloudflare, which writes each one's address in this header.
+        # The forwarded header there ends in Render's own addresses, shared by everybody.
+        ip_header="cf-connecting-ip" if get("RENDER") == "true" else None,
         app_origin=origin,
     )

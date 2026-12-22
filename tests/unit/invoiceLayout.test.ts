@@ -20,19 +20,19 @@ function parseInvoice(text: { full: string; heading?: string }): Found {
 /**
  * Regression for an invoice whose rows carry the buyer's PO number, a pick slip and a slip number
  * under each product, with "PC" printed under the quantity. Each PO line used to become a
- * product line of its own ("697-10/LADDER"). Built as a real PDF and read back with PDF.js, the
+ * product line of its own ("222-10/SAMPLE"). Built as a real PDF and read back with PDF.js, the
  * way the phone reads a digital invoice, then read into fields by the server.
  */
 type Row = [sl: string, code: string, model: string, qty: string, po: string];
 const ROWS: Row[] = [
-  ["1", "3G3M3231H", "3G3MX2-A4007-V2-", "1.000", "785/LADDER 10-Dec-2026"],
-  ["2", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-09/LADDER 10-Dec-2026"],
-  ["3", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-10/LADDER"],
-  ["4", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-11/LADDER"],
-  ["5", "3G3M3231H", "3G3MX2-A4007-V2-", "6.000", "697-12/LADDER 10-Dec-2026"],
-  ["6", "3G3M3235M", "3G3MX2-A4040-V2-", "4.000", "785/LADDER 10-Dec-2026"],
-  ["7", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "104.000", "574/LADDER/01OCT_PROMO 24-Sep-2026"],
-  ["8", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "22.000", "574/LADDER/01OCT_PROMO 24-Sep-2026"],
+  ["1", "3G3M3231H", "3G3MX2-A4007-V2-", "1.000", "111/SAMPLE 10-Dec-2026"],
+  ["2", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-09/SAMPLE 10-Dec-2026"],
+  ["3", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-10/SAMPLE"],
+  ["4", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-11/SAMPLE"],
+  ["5", "3G3M3231H", "3G3MX2-A4007-V2-", "6.000", "222-12/SAMPLE 10-Dec-2026"],
+  ["6", "3G3M3235M", "3G3MX2-A4040-V2-", "4.000", "111/SAMPLE 10-Dec-2026"],
+  ["7", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "104.000", "333/SAMPLE/01OCT_PROMO 24-Sep-2026"],
+  ["8", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "22.000", "333/SAMPLE/01OCT_PROMO 24-Sep-2026"],
 ];
 
 async function invoicePdf(header: string[], options: { charges?: boolean; unitBelow?: boolean } = {}) {
@@ -62,7 +62,7 @@ async function invoicePdf(header: string[], options: { charges?: boolean; unitBe
     if (options.unitBelow !== false) put("PC", 330, y - 10);
     put(amount, 470, y - 10);
     put(`PO No./Date.: ${po}`, 55, y - 20, 7);
-    put("Pick Slip No.- 81310270", 55, y - 29, 7);
+    put("Pick Slip No.- 81000270", 55, y - 29, 7);
     put(`Slip No.- 6120${sl}2922`, 55, y - 38, 7);
     y -= 52;
   }
@@ -89,7 +89,7 @@ describe("invoice with PO and slip numbers under each product", () => {
   it("lists only the products, with their quantities and model numbers", async () => {
     const found = parseInvoice(await invoicePdf(["Invoice No. Dated", "SAS/26-27/1182 11-Dec-2026"]));
     expect(found.lines.map((l) => [l.productCode, l.orderedQty, l.description])).toEqual(EXPECTED);
-    expect(found.lines.some((l) => /LADDER|PO No/i.test(l.productCode + l.description))).toBe(false);
+    expect(found.lines.some((l) => /SAMPLE|PO No/i.test(l.productCode + l.description))).toBe(false);
   });
 
   it("reads the same rows when the unit is printed beside the quantity", async () => {
@@ -112,15 +112,15 @@ describe("invoice with PO and slip numbers under each product", () => {
 describe("invoice number and order number", () => {
   it("prefers the invoice number when both are printed", async () => {
     const found = parseInvoice(
-      await invoicePdf(["Invoice No. Dated Buyer's Order No. Dated", "SAS/26-27/1182 11-Dec-2026 785/LADDER 10-Dec-2026"]),
+      await invoicePdf(["Invoice No. Dated Buyer's Order No. Dated", "SAS/26-27/1182 11-Dec-2026 111/SAMPLE 10-Dec-2026"]),
     );
     expect(found.invoiceNumber).toBe("SAS/26-27/1182");
     expect(found.invoiceDate).toBe("2026-12-11");
   });
 
   it("uses the order number when there is no invoice number", async () => {
-    const found = parseInvoice(await invoicePdf(["Order No.: 785/LADDER Dated 10-Dec-2026"]));
-    expect(found.invoiceNumber).toBe("785/LADDER");
+    const found = parseInvoice(await invoicePdf(["Order No.: 111/SAMPLE Dated 10-Dec-2026"]));
+    expect(found.invoiceNumber).toBe("111/SAMPLE");
   });
 
   it("never takes an order number from the product rows", async () => {

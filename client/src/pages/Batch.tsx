@@ -31,7 +31,7 @@ export function BatchPage({ id }: { id: string }) {
   };
 
   if (query.isPending) return <Loading what="delivery" />;
-  if (query.isError) return <LoadError error={query.error} retry={() => void query.refetch()} />;
+  if (query.isError) return <LoadError title="Delivery" back={{ href: "/receiving", label: "All deliveries" }} error={query.error} retry={() => void query.refetch()} />;
   const batch = query.data;
 
   return (

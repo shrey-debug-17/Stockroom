@@ -1,12 +1,14 @@
 import { ArrowLeft, FileUp, Search } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { formatDay } from "../rules/dates";
 import { looseCode } from "../rules/lines";
-import { messageOf, refreshAll, trpc, type ChallanImport } from "../api";
+import { messageOf, refreshAll, refuseLarge, trpc, type ChallanImport } from "../api";
+import { ChangedSince } from "../components/Dispatch";
 import { toast } from "../components/toast";
 import { Nameplate } from "../components/Nameplate";
-import { LoadError, Loading, show, when } from "../components/ui";
+import { productPath } from "../links";
+import { ConfirmButton, LoadError, Loading, show, when } from "../components/ui";
 import { StockTabs } from "./Stock";
 
 const STATUS: Record<string, { label: string; tone: string } | undefined> = {
@@ -74,9 +76,10 @@ export function ChallansPage() {
                           </span>
                           {c.out > 0 && <span>{show(c.out)} taken from stock</span>}
                           {c.onTrial > 0 && <span className="trial-note">{show(c.onTrial)} on trial</span>}
-                          {c.dispatch === "waiting" && <span className="dispatch-note">Waiting for dispatch</span>}
+                          {c.dispatch === "waiting" && !c.cameBack && <span className="dispatch-note">Waiting for dispatch</span>}
                           {c.dispatch === "packing" && <span className="dispatch-note">Being packed</span>}
                           {c.dispatch === "dispatched" && <span>Dispatched</span>}
+                          {c.changed && <span className="trial-note">Register changed after dispatch</span>}
                         </span>
                         <span className="challan-status">
                           {c.unclear > 0 ? (
@@ -111,6 +114,7 @@ function UploadRegister({ lastImport }: { lastImport: ChallanImport | null }) {
     setProblem("");
     setResult(null);
     try {
+      refuseLarge(file, 10);
       const response = await fetch("/api/challans/register", { method: "POST", body: file, headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) } });
       const body = (await response.json()) as { message?: string; challans: number; added: number; changed: number; problems: string[] };
       if (!response.ok) throw new Error(body.message ?? "The register wasn't uploaded. Try again.");
@@ -140,7 +144,7 @@ function UploadRegister({ lastImport }: { lastImport: ChallanImport | null }) {
       {problems.length > 0 && (
         <details className="notice">
           <summary>
-            {problems.length} {problems.length === 1 ? "row was" : "rows were"} skipped
+            {problems.length} {problems.length === 1 ? "thing" : "things"} to check in the register
           </summary>
           <ul className="problems">
             {problems.slice(0, 30).map((p) => (
@@ -169,6 +173,8 @@ function UploadRegister({ lastImport }: { lastImport: ChallanImport | null }) {
 
 const EFFECT = {
   out: "Taken out of stock",
+  "came-back": "Came back from trial: counted in stock",
+  "not-packed": "Added to the register after the dispatch: it wasn't packed",
   "awaiting-dispatch": "Still in stock: goes out when the dispatch is confirmed",
   "on-trial": "On trial: still counted in stock until it's billed",
   "not-received": "Not in stock: never received through Stockroom",
@@ -178,6 +184,15 @@ const EFFECT = {
 
 export function ChallanPage({ id }: { id: string }) {
   const challan = trpc.challans.get.useQuery({ id });
+  const me = trpc.auth.me.useQuery();
+  const [, go] = useLocation();
+  const remove = trpc.challans.remove.useMutation({
+    onSuccess: () => {
+      toast("Challan removed");
+      go("/stock/challans");
+      void refreshAll();
+    },
+  });
   return (
     <>
       <p className="back">
@@ -186,7 +201,7 @@ export function ChallanPage({ id }: { id: string }) {
         </Link>
       </p>
       {challan.isPending && <Loading what="challan" />}
-      {challan.isError && <LoadError error={challan.error} retry={() => void challan.refetch()} />}
+      {challan.isError && <LoadError title="Challan" error={challan.error} retry={() => void challan.refetch()} />}
       {challan.data && (
         <>
           <div className="page-head">
@@ -217,7 +232,7 @@ export function ChallanPage({ id }: { id: string }) {
             )}
           </dl>
           {challan.data.dispatch !== "register" && (
-            <p className="notice dispatch-link">
+            <p className={`notice dispatch-link ${challan.data.dispatch === "dispatched" ? "notice-good" : ""}`}>
               <span>
                 {challan.data.dispatch === "dispatched" ? "Dispatched." : challan.data.dispatch === "packing" ? "Being packed in the store." : "Waiting to be packed in the store."}
               </span>
@@ -226,6 +241,7 @@ export function ChallanPage({ id }: { id: string }) {
               </Link>
             </p>
           )}
+          <ChangedSince changes={challan.data.changes} />
           <section className="block">
             <h2>Products</h2>
             <ul className="rows">
@@ -242,7 +258,7 @@ export function ChallanPage({ id }: { id: string }) {
                     {l.name && <span>{l.name}</span>}
                     {l.serials.length > 0 && <span>Lot or serial: {l.serials.join(", ")}</span>}
                     <span>
-                      {l.stock === "out" && l.productKey ? <Link href={`/stock/${encodeURIComponent(l.productKey)}`}>{EFFECT.out}</Link> : EFFECT[l.stock]}
+                      {l.stock === "out" && l.productKey ? <Link href={productPath(l.productKey)}>{EFFECT.out}</Link> : EFFECT[l.stock]}
                     </span>
                     {l.note && <span className="line-note">{l.note}</span>}
                     <span>Sheet {l.rows.length === 1 ? `row ${l.rows[0]}` : `rows ${l.rows.join(", ")}`}</span>
@@ -255,6 +271,14 @@ export function ChallanPage({ id }: { id: string }) {
           <p className="quiet">
             Last changed by an upload from {challan.data.updated.name}, {when(challan.data.updated.at)}. To correct it, fix the register and upload it again.
           </p>
+          {me.data?.role === "owner" && challan.data.dispatch !== "dispatched" && (
+            <ConfirmButton
+              label="Remove this challan"
+              question="Remove this challan from Stockroom? Units it took out of stock go back in. Take it out of the register too, or the next upload adds it again."
+              confirmLabel="Remove challan"
+              onConfirm={() => remove.mutate({ id })}
+            />
+          )}
         </>
       )}
     </>

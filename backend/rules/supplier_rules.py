@@ -12,6 +12,7 @@ from typing import Callable
 from .dates import find_dates
 from .js import re
 from .quantity import COUNT_UNIT_PATTERN, UNIT as UNIT_WORD, normalise_unit, round_qty
+from .reconcile import loose_code
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,8 @@ class SupplierRule:
     date: Callable[[list[str], str], "str | None"]
     rows: Callable[[list[str]], list[dict]]
     """Product rows in one pass of text, or none when the layout wasn't recognised."""
+    code: Callable[[str], str] = str
+    """Puts right what a photo makes of this supplier's codes, where their shape says what they must be."""
     service: "re.Pattern[str] | None" = None
     """Lines for a service rather than goods. Nothing arrives, so there's nothing to receive."""
 
@@ -59,7 +62,12 @@ def _date_beside(lines: list[str], number: str) -> str | None:
     if not number:
         return None
     key = re.sub(r"[^A-Z0-9]", "", number, flags=re.I).upper()
-    at = next((i for i, l in enumerate(lines) if key in re.sub(r"[^A-Z0-9]", "", l, flags=re.I).upper()), -1)
+    plain = [re.sub(r"[^A-Z0-9]", "", l, flags=re.I).upper() for l in lines]
+    at = next((i for i, l in enumerate(plain) if key in l), -1)
+    serial = re.search(r"\d{6,}$", key)
+    if at < 0 and serial:
+        # The letters before a long serial can be misread: "T1-80000001".
+        at = next((i for i, l in enumerate(plain) if serial[0] in l), -1)
     if at < 0:
         return None
     line = lines[at]
@@ -133,10 +141,13 @@ def _is_hsn(s: str) -> bool:
 
 
 UNIT = f"(?:{COUNT_UNIT_PATTERN})"
+ROW_NUMBER = r"^\W*(\d{1,3})(?:\s*[|\[\](){}/\\]\s*|\s+)"
+"""The number a row starts with. The table's line after it often comes back as a |, a bracket or a slash."""
 
 
-def _line(code: str, description: str, qty: float | None, unit: str) -> dict:
-    return {"productCode": code, "description": description, "orderedQty": qty, "unit": unit}
+def _line(code: str, description: str, qty: float | None, unit: str, row: str | None = None) -> dict:
+    """`row` is the number printed before the row, which tells the same row apart in two readings of a page."""
+    return {"productCode": code, "description": description, "orderedQty": qty, "unit": unit, "row": int(row) if row else None}
 
 
 # ---------------------------------------------------------------- Autonics
@@ -171,6 +182,7 @@ def _autonics_rows(lines: list[str]) -> list[dict]:
         tail = _AUTONICS_TAIL.search(line)
         if not tail:
             continue
+        number = re.match(r"^\W*(\d{1,3})(?=\W)", line)
         head = _words(re.sub(r"^\W*\d{1,3}(?=\W)\W*", "", line[: tail.start()], count=1).strip())
         # The HSN column, however OCR read it ("85311090", "es3t1oe0").
         last = head[-1]
@@ -179,7 +191,7 @@ def _autonics_rows(lines: list[str]) -> list[dict]:
         found = autonics_model(" ".join(head))
         if not is_code(found["model"]):
             continue
-        rows.append(_line(found["model"], found["options"], round_qty(_num(tail[1])), UNIT_WORD))
+        rows.append(_line(found["model"], found["options"], round_qty(_num(tail[1])), UNIT_WORD, number and number[1]))
     return rows
 
 
@@ -193,8 +205,35 @@ AUTONICS = SupplierRule(
 
 # ------------------------------------------------------------------- Omron
 
-_OMRON_ROW = re.compile(r"^\W*\d{1,3}\s+([A-Z0-9][A-Z0-9\-/. ]*?[A-Z0-9])\s+(?:(\S{6,9})\s+)?(\d[\d,]*\.\d{3})(?!\d)", re.I)
+_OMRON_ROW = re.compile(ROW_NUMBER + r"\W*([A-Z0-9][A-Z0-9\-/. ]*?[A-Z0-9])\s+(?:(\S{6,9})\s+)?(\d[\d,]*\.\d{3})(?!\d)", re.I)
 _OMRON_UNIT_TAIL = re.compile(rf"\s+(?:{UNIT})\b.*$", re.I)
+
+
+_OMRON_CODE = re.compile(r"[A-Z0-9]{3}[A-Z0-9 ][\dOISBZG]{4}[A-Z\d]", re.I)
+_TO_DIGIT = str.maketrans("OISBZG", "015826")
+_TO_LETTER = str.maketrans("8604", "BGDA")
+
+
+def _omron_series(code: str) -> str:
+    """Series easily misread as ones that don't exist: E2B as E28, 3G3 as 363 or 3GI, S8 as SB, R8 as RB."""
+    code = re.sub(r"^\W*[£€](?=2[B8])", "E", code)
+    code = re.sub(r"^E28(?=[ \-])", "E2B", code, flags=re.I)
+    code = re.sub(r"^SB(?=[A-Z]{2}\w)", "S8", code, flags=re.I)
+    code = re.sub(r"^R[BE](?=8?[DM]\d)", "R8", code, flags=re.I)
+    return re.sub(r"^3(?:63|G[I1l]|6[I1l])(?=M)", "3G3", code, flags=re.I)
+
+
+def omron_code(code: str) -> str:
+    """
+    Omron's item codes are four characters, four digits and a letter ("E3X 7007B"), so a digit read
+    as the last one is a letter, and one character short means the space was lost.
+    """
+    code = re.sub(r"^(E[2-9][A-Z8])(?=[\dOISBZG]{4}[A-Z\d]$)", r"\1 ", code, flags=re.I)
+    code = _omron_series(code)
+    if not _OMRON_CODE.fullmatch(code):
+        return code
+    code = code.upper()
+    return code[:4] + code[4:8].translate(_TO_DIGIT) + code[8].translate(_TO_LETTER)
 
 
 def omron_model(text: str) -> str:
@@ -206,7 +245,7 @@ def omron_model(text: str) -> str:
     text = re.sub(r"\s+\d[\d,]*\.\d{2}.*$", "", text, count=1)
     text = re.sub(r"(?:\s+BY)?\s+OM[A-Z]{0,2}-?$", "", text, count=1, flags=re.I)
     text = re.sub(r"[-\s]+$", "", text, count=1)
-    return text.strip()
+    return _omron_series(text.strip())
 
 
 def _omron_number(text: str) -> str:
@@ -214,19 +253,70 @@ def _omron_number(text: str) -> str:
     return f"TI-{m[1]}" if m else ""
 
 
+def _money(word: str) -> float | None:
+    """A price, also one that lost its point ("2314800"). One ending in 000 could be a quantity, so that isn't guessed."""
+    if re.fullmatch(r"\d{4,8}[1-9]00", word):
+        return int(word) / 100
+    return _num(word) if re.fullmatch(r"\d[\d,]*\.\d{2}", word) else None
+
+
+def _omron_quantity(after: list[str]) -> float | None:
+    """The quantity from what follows a row's HSN code: "7.000 9200.00 64400.00 18.00% ..."."""
+    first = after[0] if after else ""
+    if re.fullmatch(r"\d[\d,]*\.\d{3}", first):
+        return _num(first)
+    taxes = next((i for i, w in enumerate(after) if "%" in w), len(after))
+    # Quantities have three decimals, so without its point "2.000" is "2000". The rate and the
+    # amount come after it: with only one number more, this is the rate and the quantity is missing.
+    if re.fullmatch(r"\d{1,4}000", first) and taxes >= 3:
+        return int(first) / 1000
+    rate, amount = (_money(w) for w in (after + ["", ""])[:2])
+    if rate and amount and amount >= rate and abs(amount / rate - round(amount / rate)) < 0.001:
+        return float(round(amount / rate))
+    return None
+
+
+def _omron_row(line: str) -> tuple[str | None, str, float | None] | None:
+    """
+    (row number, code, quantity) of a product row, found outward from its HSN code: the item code
+    is before it and the quantity after it, whatever specks a photo put between or before them.
+    """
+    line = re.sub(r"(?<!\S)(\d{1,3})/(?=[A-Z0-9]{6})", r"\1 ", line, count=1, flags=re.I)
+    words = [w for w in (re.sub(r"^[^A-Z0-9€£]+", "", w, flags=re.I) for w in re.split(r"[\s|\[\]{}]+", line)) if w]
+    hsn = next((i for i, w in enumerate(words) if re.fullmatch(r"[\dOSBIl]{8}", w) and len(re.findall(r"\d", w)) >= 6), -1)
+    for at in range(hsn - 1, max(hsn - 4, -1), -1):
+        before = words[at - 1] if at > 0 else ""
+        split = re.fullmatch(r"\d{4}[A-Z0-9]", words[at], re.I) and re.fullmatch(r"\W?(?:(?=.*\d)(?=.*[A-Z])[A-Z0-9]{2,3}|28)", before, re.I)
+        code = omron_code(f"{before} {words[at]}" if split else words[at])
+        number = words[at - (2 if split else 1)] if at >= (2 if split else 1) else ""
+        number = number if re.fullmatch(r"\d{1,3}", number) else None
+        # A model on its own line has a price after it, which can look like an HSN code.
+        if is_code(code) and (_OMRON_CODE.fullmatch(code) or (number and at == hsn - 1)):
+            return number, code, _omron_quantity(words[hsn + 1 :])
+    m = _OMRON_ROW.search(line)
+    if not m:
+        return None
+    code = f"{m[2]} {m[3]}" if m[3] and not _is_hsn(m[3]) else m[2]
+    # Digits alone are what was left of a code: the row stands, and its code is still to be read.
+    return m[1], omron_code(code.strip()) if is_code(code) else "", _num(m[4])
+
+
 def _omron_rows(lines: list[str]) -> list[dict]:
     table = _table_lines(lines)
     rows = []
     for i, line in enumerate(table):
-        m = _OMRON_ROW.search(line)
-        if not m:
+        found = _omron_row(line)
+        if not found:
             continue
-        code = m[1]
-        if m[2] and not _is_hsn(m[2]):
-            code = f"{code} {m[2]}"
+        number, code, qty = found
         below = table[i + 1] if i + 1 < len(table) else ""
-        model = "" if re.search(r"\b(?:po|pick|slip)\b", below, re.I) or _OMRON_ROW.search(below) else omron_model(below)
-        rows.append(_line(code.strip(), model if is_code(model) else "", round_qty(_num(m[3])), UNIT_WORD))
+        model = "" if re.search(r"\b(?:po|pick|slip)\b", below, re.I) or _omron_row(below) else omron_model(below)
+        # "28 2076A" over "E2B-S08KN04": the item code starts with the model's series.
+        cut = re.fullmatch(r"([A-Z0-9]{1,2})( \d{4}[A-Z])", code, re.I)
+        series = _words(model)[0].split("-")[0]
+        if cut and re.fullmatch(r"[A-Z0-9]{3}", series, re.I) and loose_code(series).endswith(loose_code(cut[1])):
+            code = series.upper() + cut[2]
+        rows.append(_line(code, model if is_code(model) else "", None if qty is None else round_qty(qty), UNIT_WORD, number))
     return rows
 
 
@@ -236,11 +326,12 @@ OMRON = SupplierRule(
     number=_omron_number,
     date=lambda lines, number: _date_beside(lines, number) or _date_after_label(lines, re.compile(r"\binvoice\s+date\b", re.I)),
     rows=_omron_rows,
+    code=omron_code,
 )
 
 # ------------------------------------------------------------------ Avinya
 
-_TALLY_ROW = re.compile(rf"^\W*\d{{1,3}}\s+(.+?)\s+(\S{{6,9}})\s+(\d[\d,]*(?:\.\d+)?)\s*({UNIT})\b", re.I)
+_TALLY_ROW = re.compile(ROW_NUMBER + rf"(.+?)\s+(\S{{6,9}})\s+(\d[\d,]*(?:\.\d+)?)\s*({UNIT})\b", re.I)
 
 
 def _tally_rows(lines: list[str]) -> list[dict]:
@@ -250,9 +341,9 @@ def _tally_rows(lines: list[str]) -> list[dict]:
         m = _TALLY_ROW.search(line)
         if not m:
             continue
-        words = _words(m[1])
+        words = _words(m[2])
         code = next((w for w in words if is_code(w)), "")
-        rows.append(_line(code, " ".join(w for w in words if w != code), round_qty(_num(m[3])), normalise_unit(m[4])))
+        rows.append(_line(code, " ".join(w for w in words if w != code), round_qty(_num(m[4])), normalise_unit(m[5]), m[1]))
     return rows
 
 
@@ -278,15 +369,16 @@ def _glorious_rows(lines: list[str]) -> list[dict]:
         if re.search(r"\bsku\b", line, re.I):
             continue
         tail = _ZOHO_TAIL.search(line)
-        if not tail or not re.match(r"^\W*\d{1,3}\s", line):
+        number = re.match(ROW_NUMBER, line)
+        if not tail or not number or number.end() > tail.start():
             continue
-        words = _words(re.sub(r"^\W*\d{1,3}\s+", "", line[: tail.start()], count=1).strip())
+        words = _words(line[number.end() : tail.start()].strip())
         hsn = next((i for i, w in enumerate(words) if _is_hsn(w)), -1)
         item = words if hsn < 0 else words[:hsn]
         brand = [] if hsn < 0 else words[hsn + 1 :]
         code = next((w for w in item if is_code(w)), "")
         description = " ".join([*(w for w in item if w != code), *brand])
-        rows.append(_line(code, description, round_qty(_num(tail[1])), normalise_unit(tail[2]) if tail[2] else UNIT_WORD))
+        rows.append(_line(code, description, round_qty(_num(tail[1])), normalise_unit(tail[2]) if tail[2] else UNIT_WORD, number[1]))
     return rows
 
 
@@ -301,6 +393,8 @@ GLORIOUS = SupplierRule(
 # -------------------------------------------------------------------- DICS
 
 _DICS_FIGURES = re.compile(rf"(?:^|\s)(\S{{6,9}})\s+\d{{1,2}}\.\d{{2}}\s+(\d[\d,]*(?:\.\d+)?)\s*({UNIT})?\b", re.I)
+_DICS_QUANTITY = re.compile(rf"(?:^|\s)(\S{{6,9}})\s+(\d[\d,]*\.\d{{2}})\s*(?:({UNIT})|n\w{{0,2}})\b", re.I)
+"""In a photo the GST % can come back on another line, and "Nos" as a single N: "85044029 1.00N"."""
 
 
 def _dics_number(text: str) -> str:
@@ -321,21 +415,26 @@ def _dics_rows(lines: list[str]) -> list[dict]:
     table = _table_lines(lines)
     rows = []
     for i, line in enumerate(table):
-        start = re.match(r"^\W*\d{1,3}\s+([A-Z0-9][A-Z0-9\-/.]*[A-Z0-9])(.*)$", line, re.I)
-        if not start or not is_code(start[1]):
+        start = re.match(ROW_NUMBER + r"([A-Z0-9][A-Z0-9\-/.]*[A-Z0-9])(.*)$", line, re.I)
+        if not start:
             continue
         # The figures are on the row line in a photo, and on the line below in the PDF.
-        figures = _DICS_FIGURES.search(start[2]) or _DICS_FIGURES.search(table[i + 1] if i + 1 < len(table) else "")
+        figures = _DICS_FIGURES.search(start[3]) or _DICS_QUANTITY.search(start[3]) or _DICS_FIGURES.search(table[i + 1] if i + 1 < len(table) else "")
+        # With its HSN code and quantity read it is a row, even when the code itself couldn't be read.
+        code = start[2] if is_code(start[2]) else ""
+        if not code and not (figures and _is_hsn(figures[1])):
+            continue
         after = next(
             (l for l in table[i + 1 : i + 4] if re.search(r"[A-Za-z]{4}", l) and not _DICS_FIGURES.search(l) and not re.match(r"^\W*\d{1,3}\s", l)),
             None,
         )
         rows.append(
             _line(
-                start[1],
-                after.strip() if after else "",
+                code,
+                re.sub(r"\s{3,}.*$", "", after.strip()) if after else "",
                 round_qty(_num(figures[2])) if figures else None,
                 normalise_unit(figures[3]) if figures and figures[3] else UNIT_WORD,
+                start[1],
             )
         )
     return rows

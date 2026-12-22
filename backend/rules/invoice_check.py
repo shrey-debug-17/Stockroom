@@ -6,7 +6,7 @@ sender list in the script.
 """
 
 from .invoice_parser import parse_invoice
-from .js import re
+from .js import bounded, re
 
 _PERSONAL = re.compile(
     r"\b(?:statement\s+of\s+account|account\s+statement|bank\s+statement|card\s+statement|credit\s+card|minimum\s+(?:amount\s+)?due|total\s+amount\s+due|payment\s+due\s+date|loan\s+account|emi\s+schedule|salary\s+slip|pay\s?slip|policy\s+(?:number|no|schedule)|premium\s+receipt|boarding\s+pass|e-?ticket|itinerary|mutual\s+fund|demat|contract\s+note|capital\s+gains)\b",
@@ -19,6 +19,7 @@ _HSN = re.compile(r"\b(?:hsn|sac)\b", re.I)
 
 def check_invoice(text: str) -> dict:
     """{ok: True} or {ok: False, reason}."""
+    text = bounded(text)
     personal = _PERSONAL.search(text)
     if personal:
         return {"ok": False, "reason": f'It looks like a bank or personal document ("{personal[0].strip()}").'}

@@ -3,17 +3,18 @@
 from typing import Callable
 
 from .dates import find_dates
-from .js import re
+from .js import bounded, re
 from .quantity import normalise_unit
 from .reconcile import loose_code
 
 _UNIT = r"units?|ea(?:ch)?|n[o0]s|pcs|pce?|pieces?|sets?|pairs?|rolls?|mtrs?|kgs?"
 _VALUE = r"[:.#\-\s]*"
 
+# "Type" in small print comes back as "Tyee" or "Tvpe".
 # A code can be a short prefix and a number with a space between, as on importer stickers
 # ("Code : E2B 2076A").
 _CODE_LABEL = re.compile(
-    rf"\b(?:model|type|part|item|product|cat(?:alogue|alog)?|order|art(?:icle)?|material|p/n|sku|code)\b\.?\s*(?:n[o0]|number|code|name)?\b{_VALUE}((?:[A-Z0-9]{{2,3}} (?=\d))?[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9])",
+    rf"\b(?:model|t[yv][pe]e|part|item|product|cat(?:alogue|alog)?|order|art(?:icle)?|material|p/n|sku|code)\b\.?\s*(?:n[o0]|number|code|name)?\b{_VALUE}((?:[A-Z0-9]{{2,3}} (?=\d))?[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9])",
     re.I,
 )
 _BATCH_LABEL = re.compile(rf"\b(?:batch|lot|b\.?\s?n[o0])\b\.?\s*(?:n[o0]|number|code)?\b{_VALUE}([A-Z0-9][A-Z0-9\-/]*[A-Z0-9])", re.I)
@@ -26,6 +27,8 @@ _MAKER_LABEL = re.compile(r"\b(?:mfg\.?\s*by|manufactured\s*by|manufacturer|make
 _QTY_LABEL = re.compile(rf"\b(?:q'?\s?ty|quantity|contents?|pack(?:ing)?\s*(?:qty|size)?|net\s*qty)\b{_VALUE}(\d{{1,6}}(?:\.\d+)?)\s*({_UNIT})?\b", re.I)
 _QTY_UNIT = re.compile(rf"(?<![\w.\-/])(\d{{1,6}}(?:\.\d+)?)\s*({_UNIT})\b", re.I)
 _TOKEN = re.compile(r"[A-Z0-9][A-Z0-9\-/.+]*[A-Z0-9]", re.I)
+_CERTIFICATE = re.compile(r"\b(?:msip|kcc?)\b|-000\d{2}$", re.I)
+"""Radio certificates printed on cartons, "MSIP-REM-OMR-NX-00062", often broken over two lines."""
 
 _ADDRESS = re.compile(
     r"\b(?:plot|sector|floor|block|tower|road|street|nagar|estate|complex|industrial|vihar|district|importer|packer|marketed|address|consumer|complaints?|grievance|telephone|phone|email)\b|\bn[o0]\.?\s*\d",
@@ -40,6 +43,7 @@ def _is_code(token: str) -> bool:
         and re.search(r"[A-Z]", token, re.I) is not None
         and re.search(r"\d", token) is not None
         and not find_dates(token)
+        and not _CERTIFICATE.search(token)
         and not re.match(r"^\d+(?:\.\d+)?(?:v|vdc|vac|a|ma|w|hz|mm|cm|m|kg|g|ml|ea|pcs|nos|units?)$", token, re.I)
     )
 
@@ -68,7 +72,9 @@ def _without_repeat(name: str) -> str:
 
 def parse_label(text: str) -> dict:
     """{productCode, productName, manufacturer, batchCode, printed: {quantity, unit} | None}"""
-    text = re.sub(r"[‐‑‒–—]", "-", text)
+    text = re.sub(r"[‐‑‒–—]", "-", bounded(text))
+    # A hyphen in a code comes back as "=" or "=-" when the print is small: "NX=-TC2405".
+    text = re.sub(r"(?<=[A-Z0-9])(?:-?=+-?)(?=[A-Z0-9])", "-", text, flags=re.I)
     lines = [l for l in (re.sub(r"\s+", " ", l).strip() for l in re.split(r"\r?\n", text)) if re.search(r"[A-Za-z0-9]{2}", l)]
 
     def first(pattern: "re.Pattern[str]"):

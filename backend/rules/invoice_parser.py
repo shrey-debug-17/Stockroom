@@ -7,9 +7,9 @@ import math
 from typing import TypedDict
 
 from .dates import find_dates
-from .js import re
+from .js import bounded, first_word, re
 from .quantity import COUNT_UNIT_PATTERN, normalise_unit, round_qty
-from .reconcile import loose_code
+from .reconcile import loose_code, strict
 from .supplier_rules import PAGE_BREAK, SupplierRule, rule_for
 
 
@@ -72,6 +72,11 @@ GENERIC = set(
     "india indian private pvt automation industries industrial technologies technology solutions enterprises systems international trading engineering electricals electronics products services controls group the and & co of".split()
 )
 """If only these words precede "Pvt. Ltd.", the real name started on the line above."""
+
+
+def _says_who(name: str) -> bool:
+    """Whether a name has a word of its own. "I Technologies Pvt. Ltd." lost the one that says whose it is."""
+    return any(re.search(r"[A-Za-z]", w) and w.lower() not in GENERIC for w in re.findall(r"[A-Za-z0-9&]{2,}", SUFFIX.sub(" ", name)))
 
 
 def _name_like(line: str) -> bool:
@@ -173,6 +178,8 @@ def _supplier_candidates(lines: list[str]) -> list[dict]:
             score -= 6
         if re.search(r"\b(?:bank|declaration|jurisdiction|insurance)\b", name, re.I):
             score -= 12
+        if not _says_who(name):
+            score -= 8
         out.append({"name": name, "score": score})
     return out
 
@@ -220,7 +227,7 @@ def _supplier_from_heading(heading: str) -> str:
 
 def find_supplier(passes: list[list[str]], heading: str = "") -> str:
     from_heading = _supplier_from_heading(heading)
-    if from_heading and SUFFIX.search(from_heading):
+    if from_heading and SUFFIX.search(from_heading) and _says_who(from_heading):
         return from_heading
     for lines in passes:
         for l in lines:
@@ -260,7 +267,7 @@ INVOICE_LABEL = re.compile(
     r"(?<!way\s)(?<!proforma\s)\b(?:[il1|]nv(?:[o0][il1|]ce)?|bill)\s*\.?\s*(?:n[o0]\b|n[o0](?=[.:])|num(?:ber)?\b|#|№|(?<=[o0][il1|]ce\s)n(?=\s{2,}|\s*$))\s*\.?", re.I
 )
 OTHER_REF_LABEL = re.compile(
-    r"\b(?:e-?\s?way\s*bill|ack|order|p\.?o\.?|reference|ref|delivery\s*note|challan|dispatch(?:ed)?|despatch(?:ed)?|lr|rr|vehicle|a/?c|account|ifsc|hsn|sac|irn|gstin|cin|pan|phone|mobile|quotation|contract|serial)\b[^A-Za-z0-9]*(?:doc\w*\s*)?(?:n[o0]s?|num(?:ber)?|#)?\b",
+    r"\b(?:e-?\s?way\s*bill|ack|order|p\.?o\.?|reference|ref|delivery\s*note|challan|dispatch(?:ed)?|despatch(?:ed)?|lr|rr|vehicle|a/?c|account|ifsc|hsn|sac|irn|gstin|cin|pan|phone|mobile|quotation|contract|serial|transit|pol(?:icy)?)\b[^A-Za-z0-9]*(?:doc\w*\s*)?(?:n[o0]s?|num(?:ber)?|#)?\b",
     re.I,
 )
 
@@ -418,8 +425,10 @@ def has_invoice_label(line: str) -> bool:
 
 def find_invoice_date(passes: list[list[str]], invoice_number: str) -> str | None:
     scores: dict[str, float] = {}
+    newest = max((d.iso[:4] for lines in passes for line in lines for d in find_dates(line)), default="")
     for lines in passes:
         first_label = next((i for i, l in enumerate(lines) if has_invoice_label(l)), -1)
+        table = next((i for i, l in enumerate(lines) if is_table_header(l)), len(lines))
         for i, line in enumerate(lines):
             for date in find_dates(line):
                 lead = line[: date.index]
@@ -439,6 +448,13 @@ def find_invoice_date(passes: list[list[str]], invoice_number: str) -> str | Non
                     score -= 9
                 elif above[0] and re.search(r"\b(?:order|delivery|ack|due|challan)\b", above[0], re.I) and not has_invoice_label(above[0]):
                     score -= 4
+                # An order's or a policy's own date: "PO No./Date.: 111/SAMPLE 10-Dec-2026", "Date: 01/01/2020, Transit Pol No".
+                if re.match(r"^\W*(?:p\.?\s?[o0]\.?|order|pick|slip)\b", line, re.I) or re.match(r"\W*(?:transit|pol(?:icy)?)\b", line[date.index + date.length :], re.I):
+                    score -= 9
+                if i > table:
+                    score -= 4  # among the products, not in the heading
+                if int(newest) - int(date.iso[:4]) > 1:
+                    score -= 6  # years older than another date on the page
                 scores[date.iso] = max(scores.get(date.iso, -math.inf), score)
     ranked = sorted(scores.items(), key=lambda kv: -kv[1])
     return ranked[0][0] if ranked and ranked[0][1] > 0 else None
@@ -451,9 +467,16 @@ REFERENCE = re.compile(
     re.I,
 )
 """
-Lines inside a product row that only refer to other documents: "PO No./Date.: 697-10/LADDER",
-"Pick Slip No.- 81310270", "Batch: B23". Their numbers look like product codes but aren't.
+Lines inside a product row that only refer to other documents: "PO No./Date.: 222-10/SAMPLE",
+"Pick Slip No.- 81000270", "Batch: B23". Their numbers look like product codes but aren't.
 """
+
+SLIP_NUMBER = re.compile(r"(?:^|\s)\W*(?:p\w{0,3}\s+)?s(?!r\b|l\b|erial)\w{1,4}\s*n[o0]s?\W{1,4}[a-z]?\d{6,}", re.I)
+""""Slip No.- 612000022" as a photo gives it: "SipNo-612000022", "SWNO-G1200022", "Pk Shp No 81000270"."""
+_HASH = re.compile(r"[0-9a-f]{14,}", re.I)
+"""A piece of the e-invoice reference (IRN), which is one long hexadecimal number."""
+_AFTER_ROW_NUMBER = re.compile(r"^\W*(\d{1,3})\s*[|\[\]/\\]\s*(?=(\S+))")
+"""A row number run into the code by the table's line: "3/3G3M3231H", "1[B2PB-B1D"."""
 
 CHARGE = re.compile(
     r"(?<![\w-])(?:freight|frei?ght|frieght|fright|frt|ferd|fwd|frwd|forwarding|cartage|carriage|courier|postage|octroi|p\s*&\s*f|p\s*and\s*f)(?![\w-])|(?<![\w-])(?:delivery|del|transport(?:ation)?|shipping|packing|packaging|handling|loading|unloading|insurance|service|installation|labou?r|misc(?:ellaneous)?|other|extra)\s+(?:charges?|chgs?|chrgs?|exp(?:enses)?|cost)(?![\w-])|(?<![\w-])(?:discount|tcs|round(?:ing|ed)?\s*off)(?![\w-])",
@@ -472,7 +495,15 @@ THREE_DECIMALS = re.compile(r"(?<![\w.,/-])(\d{1,3}(?:,\d{3})*|\d+)\.\d{3}(?![\d
 _NOT_CODE_RATING = re.compile(
     r"^\d+(?:\.\d+)?(?:v|vdc|vac|a|ma|w|kw|hz|mm|cm|mtrs?|m|kgs?|g|ml|l|nos|n0s|pcs|units?|ea|sets?|box|rolls?|%|x\d+\w*)$", re.I
 )
-_NOT_CODE_LABEL = re.compile(r"^(?:hsn|sac|gst|igst|cgst|sgst|no|sl|sr|rs|inr)\W?\d*$", re.I)
+_NOT_CODE_LABEL = re.compile(r"^(?:hsn|sac|gst|igst|cgst|sgst|no|sl|sr|rs|inr)\W?\d*$|^s[a-z0-9]{1,3}n[o0]$|^\d+\.\d+n[a-z]?$", re.I)
+"""Labels, "Slip No" run together and misread ("SI9NO"), and a quantity whose "Nos" was cut short ("1.00N")."""
+_YEARLY_NUMBER = re.compile(r"(?:^|/)(?:20)?([23]\d)-([23]\d)(?:/|$)")
+
+
+def _is_document_number(token: str) -> bool:
+    """"LL/2026-27/100", "PTPL-T1234/26-27": numbered by financial year, as orders and invoices are, never products."""
+    m = _YEARLY_NUMBER.search(token) or (re.search(r"([23]\d)-([23]\d)$", token) if len(token) >= 10 else None)
+    return m is not None and int(m[1]) + 1 == int(m[2])
 
 
 def is_product_code(token: str) -> bool:
@@ -481,8 +512,8 @@ def is_product_code(token: str) -> bool:
         return False
     if not re.search(r"[A-Z]", token, re.I) or not re.search(r"\d", token):
         return False
-    if looks_like_tax_id(token) or find_dates(token):
-        return False
+    if looks_like_tax_id(token) or find_dates(token) or _is_document_number(token) or re.fullmatch(r"[A-Z]{4,}-\d{6}", token, re.I):
+        return False  # the last is a town and its PIN code, "Ahmedabad-380013"
     if _NOT_CODE_RATING.match(token) or _NOT_CODE_LABEL.match(token):
         return False
     return True
@@ -517,8 +548,8 @@ _SERIAL_LABEL = re.compile(r"\b(?:serial|s\s*/\s*n|sr\.?\s*no|sl\.?\s*no|imei)\b
 def serial_tokens(line: str) -> list[str]:
     """
     Serial numbers printed under a product: one per unit, so they come in runs with a shared start
-    ("HL2620313600669 HL2620313600661"). A serial has a long run of digits, which a model number
-    almost never has. OCR often puts a space after the letters ("HL 2620313600661"); it's joined.
+    ("HL2620000000669 HL2620000000661"). A serial has a long run of digits, which a model number
+    almost never has. OCR often puts a space after the letters ("HL 2620000000661"); it's joined.
     """
     joined = re.sub(r"\b([A-Z]{1,4})\s(?=\d{7,}\b)", r"\1", line, flags=re.I)
     return [m[0].upper() for m in re.finditer(r"\b[A-Z]{0,4}\d{7,}[A-Z0-9]{0,4}\b", joined, re.I) if len(m[0]) >= 9]
@@ -533,6 +564,8 @@ def _only_serials(line: str) -> list[str]:
     rest = _SERIAL_LABEL.sub(" ", rest)
     for serial in serials:
         rest = re.sub(re.escape(serial), " ", rest, flags=re.I)
+    # The start of another one that broke off: "HL262   HL262000000".
+    rest = " ".join(w for w in rest.split() if not (len(w) >= 4 and any(s.startswith(w.upper()) for s in serials)))
     return serials if len(re.sub(r"[^A-Za-z0-9]", "", rest)) <= 2 else []
 
 
@@ -600,7 +633,7 @@ def _plain_numbers(line: str) -> list[float]:
 
 def _quantity_by_arithmetic(line: str) -> float | None:
     """With no unit printed, the quantity is the number where quantity x rate gives the amount."""
-    numbers = _plain_numbers(line)
+    numbers = _plain_numbers(line)[:14]  # a row has about eight, and every three of them are tried
     for q in range(len(numbers)):
         for r in range(q + 1, len(numbers)):
             for a in range(r + 1, len(numbers)):
@@ -638,11 +671,16 @@ def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
             if rows:
                 break
             continue
+        if any(re.search(r"[a-f]", h, re.I) for h in _HASH.findall(raw)):
+            continue
         if CHARGE.search(raw):
             open_row = None  # what follows a charge isn't part of the product above it
             continue
+        number = _AFTER_ROW_NUMBER.match(raw)
+        if number and abs(int(number[1]) - len(rows) - 1) <= 3 and is_product_code(number[2]):
+            raw = raw[number.end() :]
         # A reference to another document ends the useful part of a line; at its start, the whole line.
-        ref = REFERENCE.search(raw)
+        ref = REFERENCE.search(raw) or SLIP_NUMBER.search(raw)
         line = raw[: ref.start()].strip() if ref else raw
         if len(re.sub(r"[^A-Za-z0-9]", "", line)) < 2:
             since_code += 1
@@ -659,7 +697,9 @@ def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
 
         unit_match = QTY_WITH_UNIT.search(line)
         decimals = [m[0] for m in THREE_DECIMALS.finditer(line)]
+        # A serial number is a product code's last resort: they are printed beside each other.
         codes = code_tokens(line)
+        codes = [c for c in codes if serial_tokens(c) != [c.upper()]] or codes
         if unit_match:
             qty: float | None = _number(unit_match[1])
             if qty == 0:
@@ -710,6 +750,17 @@ def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
             # The maker's model number, printed under the seller's item code.
             elif code and loose_code(code) != loose_code(open_row["productCode"]):
                 open_row["description"] = _describe(line, "", unit_match[0] if unit_match else None) or code
+    for row in rows:
+        # With others like it below, what stood in for the code was the first of the row's serial numbers.
+        code = row["productCode"].upper()
+        serials = row.get("serials") or []
+        if serial_tokens(code) == [code] and any(s[:6] == code[:6] and s != code for s in serials):
+            row["serials"] = list(dict.fromkeys([code, *serials]))  # type: ignore[typeddict-unknown-key]
+            row["productCode"] = ""
+    if header < 0:
+        # With no column headings to start from, what comes before the first full row is the letterhead.
+        first = next((i for i, r in enumerate(rows) if r["orderedQty"] is not None), 0)
+        rows = rows[first:]
     return [r for r in rows if r["productCode"] or r["orderedQty"] is not None]
 
 
@@ -732,6 +783,164 @@ def _describe(line: str, code: str, quantity: str | None) -> str:
     return words if re.search(r"[A-Za-z]{3}", words) else ""
 
 
+_CODES_REFERENCE = re.compile(r"^\W*(?:p\.?\s?[o0]\.?|p\w{0,3}\s+s\w{0,3}|s\w{0,3})\s*n[o0]?\s*[./:\-]", re.I)
+"""An order or slip number in the codes pass, which only knows capitals: "PO N./D. 111/SAMPLE", "P S N.- 8100"."""
+_CLOSE_CODES = 60
+"""Codes compared by how close they are, at most: beyond that a page isn't an invoice."""
+
+
+def _focused_codes(text: str) -> list[str]:
+    """Product codes from the pass that looks for nothing but capitals and digits, in the order they are printed."""
+    out: list[str] = []
+    for line in to_lines(text):
+        if not _CODES_REFERENCE.search(line):
+            serials = set(serial_tokens(line))
+            # "24-Sep-2026" without its small letters is "24-S-2026".
+            out += [c.upper() for c in code_tokens(line) if c.upper() not in serials and not re.fullmatch(r"\d{1,2}-[A-Z]{1,3}-\d{2,4}", c, re.I)]
+    return out
+
+
+def _apart(a: str, b: str, most: int) -> int:
+    """How many characters have to change to turn one code into the other, or most + 1 when it is more than that."""
+    if abs(len(a) - len(b)) > most:
+        return most + 1
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        before, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            before, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, before + (x != y))
+        if min(row) > most:
+            return most + 1
+    return row[-1]
+
+
+def _garbled(code: str) -> bool:
+    """Capitals and small letters mixed in one code ("s8Vk-Gas024"): codes are printed in one or the other."""
+    return re.search(r"[a-z]", code) is not None and re.search(r"[A-Z]", code) is not None
+
+
+def _same_row(a: SuggestedLine, b: SuggestedLine) -> bool:
+    """Whether two readings can be of one row: the code is the same or nearly, or one of them couldn't read it."""
+    if not a["productCode"] or not b["productCode"]:
+        return a["orderedQty"] == b["orderedQty"]
+    x, y = loose_code(a["productCode"]), loose_code(b["productCode"])
+    return x.startswith(y) or y.startswith(x) or _apart(x, y, 2) <= 2
+
+
+def _add_rows_missed(rows: list[SuggestedLine], other: list[SuggestedLine]) -> list[SuggestedLine]:
+    """Rows only the other reading saw, known by the number printed before them, go in at their place."""
+    numbers = {r.get("row") for r in rows} - {None}
+    theirs = {o.get("row") for o in other}
+    alone = [r for r in rows if r.get("row") not in theirs or r.get("row") is None][:_CLOSE_CODES]
+    out = list(rows)
+    for o in other:
+        if not o.get("row") or o["row"] in numbers:
+            continue
+        # The number itself can be what was misread: then this row is already here under another one.
+        twin = next((r for r in alone if r["orderedQty"] == o["orderedQty"] and _same_row(r, o)), None)
+        if twin:
+            alone.remove(twin)
+            continue
+        numbers.add(o["row"])
+        at = next((i for i, r in enumerate(out) if (r.get("row") or 0) > o["row"]), len(out))
+        out.insert(at, dict(o))  # type: ignore[arg-type]
+    return out
+
+
+def _fill_from(row: SuggestedLine, twin: SuggestedLine) -> None:
+    """What one reading of a row missed, taken from the other reading of the same row."""
+    if row["orderedQty"] is None and twin["orderedQty"] is not None:
+        row["orderedQty"], row["unit"] = twin["orderedQty"], twin["unit"]
+    row["productCode"] = row["productCode"] or twin["productCode"]
+    # One reading saw where the code ends ("PSQ-C1C-RC1/8^12-24VDC") and the other ran on into its options.
+    ends_sooner = len(twin["productCode"]) < len(row["productCode"]) and twin["description"]
+    if ends_sooner and loose_code(row["productCode"] + row["description"]) == loose_code(twin["productCode"] + twin["description"]):
+        row["productCode"], row["description"] = twin["productCode"], twin["description"]
+    row["description"] = row["description"] or twin["description"]
+    if not row.get("serials") and twin.get("serials"):
+        row["serials"] = list(twin["serials"])  # type: ignore[typeddict-unknown-key]
+
+
+def _series(description: str) -> str:
+    """The series a maker's model starts with, when a row's second line gives it: "E2B" of "E2B-S08KN04"."""
+    head = strict(first_word(description).split("-")[0])
+    return head if len(head) >= 3 and re.search(r"[A-Z]", head) and re.search(r"\d", head) else ""
+
+
+def _settle_codes(rows: list[SuggestedLine], readings: list[SuggestedLine], focused: list[str], pages: list[str]) -> None:
+    """
+    Picks each code's spelling from every reading of it. B and 8, O and 0 are easily swapped, so the
+    pass made for codes counts twice, and a model on the line below counts for the spelling it shares.
+    `pages` is the text of the other passes, folded like the codes.
+    """
+    weight: dict[str, int] = {}
+    for r in readings:
+        if r["productCode"]:
+            weight[r["productCode"].upper()] = weight.get(r["productCode"].upper(), 0) + 1
+    for c in focused:
+        weight[c] = weight.get(c, 0) + 2
+    alike: dict[str, list[str]] = {}
+    for spelling in weight:
+        alike.setdefault(loose_code(spelling), []).append(spelling)
+    for r in readings:
+        series = _series(r["description"])
+        for spelling in alike.get(loose_code(r["productCode"]), []) if series and r["productCode"] else []:
+            if strict(spelling).startswith(series):
+                weight[spelling] += 1
+
+    spellings: dict[str, set[str]] = {}
+    for row in rows:
+        spellings.setdefault(loose_code(row["productCode"]), set()).add(row["productCode"].upper())
+    seen = {loose_code(c) for c in focused}
+    models = {loose_code(first_word(r["description"])) for r in readings if r["description"]}
+    # Codes the focused pass saw that no row has: each may be the right reading of a row's code.
+    spare = [c for c in dict.fromkeys(focused) if loose_code(c) not in spellings and loose_code(c) not in models][:_CLOSE_CODES]
+
+    def nearest(code: str) -> str:
+        """The spare code this one is a misreading of, if it is close and better supported."""
+        loose = loose_code(code)
+        most = max(1, len(loose) // 5)
+        close = sorted((_apart(loose, loose_code(c), most), -weight[c], c) for c in spare)
+        support = max(sum(weight[x] for x in alike.get(loose, [])), sum(1 for page in pages if loose in page))
+        return close[0][2] if close and close[0][0] <= most and weight[close[0][2]] > support else ""
+
+    unread: list[SuggestedLine] = []
+    for row in rows[:_CLOSE_CODES] if spare else []:
+        code = row["productCode"]
+        if not code or (_garbled(code) and loose_code(code) not in seen):
+            unread.append(row)
+        elif loose_code(code) not in seen and (better := nearest(code)):
+            row["productCode"] = better
+            spare.remove(better)
+    # Rows whose code couldn't be read, and as many codes that belong to no row: they go together in order.
+    if unread and len(unread) == len(spare):
+        for row, code in zip(unread, spare):
+            row["productCode"] = code
+    for row in rows:
+        # A zero read twice, as O and as 0 ("TWO01B" for "TW01B"), when another reading has it once.
+        once = re.sub(r"O(?=0)|(?<=0)O", "", row["productCode"], flags=re.I)
+        other = next((r["productCode"] for r in readings if r["productCode"] and loose_code(r["productCode"]) == loose_code(once)), "") if once != row["productCode"] else ""
+        row["productCode"] = other or row["productCode"]
+        loose = loose_code(row["productCode"])
+        # Two rows that differ only by a look-alike character are two products, not one misread.
+        if loose and len(spellings.get(loose, ())) <= 1 and loose in alike:
+            row["productCode"] = max(alike[loose], key=lambda x: (weight[x], x == row["productCode"].upper()))
+
+
+def _settle_models(rows: list[SuggestedLine], focused: list[str]) -> None:
+    """The maker's model that leads a description is a code too, and a challan may use it: spelled as the codes pass read it."""
+    codes = list(dict.fromkeys(focused))[:_CLOSE_CODES]
+    for row in rows[:_CLOSE_CODES] if codes else []:
+        model = first_word(row["description"])
+        loose = loose_code(model)
+        if len(loose) < 6 or not re.search(r"\d", model) or model.upper() in codes:
+            continue
+        most = len(loose) // 8
+        close = sorted((_apart(loose, loose_code(c), most), -focused.count(c), c) for c in codes)
+        if close[0][0] <= most:
+            row["description"] = row["description"].replace(model, close[0][2], 1)
+
+
 def _find_lines(text: InvoiceText, rule: SupplierRule | None) -> list[SuggestedLine]:
     # The supplier's own rule reads its rows; the general reader steps in if it finds none.
     def by_rule(lines: list[str]) -> list[SuggestedLine]:
@@ -741,57 +950,80 @@ def _find_lines(text: InvoiceText, rule: SupplierRule | None) -> list[SuggestedL
     found = any(ruled)
     from_full = ruled[0] if found else _read_rows(to_lines(text["full"]), True)
     from_items = ruled[1] if found else (_read_rows(to_lines(text["items"]), False) if text.get("items") else [])
-    code_votes: dict[str, dict[str, int]] = {}
-
-    def vote(code: str) -> None:
-        if not code:
-            return
-        votes = code_votes.setdefault(loose_code(code), {})
-        votes[code.upper()] = votes.get(code.upper(), 0) + 1
-
-    for row in [*from_full, *from_items]:
-        vote(row["productCode"])
-    focused = [c for l in to_lines(text["codes"]) for c in code_tokens(l)] if text.get("codes") else []
-    for c in focused:
-        vote(c)
+    focused = [rule.code(c) if rule else c for c in _focused_codes(text["codes"])] if text.get("codes") else []
 
     # The pass that read more complete rows leads; the other fills in what it missed.
     def complete(rows: list[SuggestedLine]) -> int:
         return sum(1 for r in rows if r["productCode"] and r["orderedQty"] is not None)
 
     lead, other = (from_items, from_full) if complete(from_items) > complete(from_full) else (from_full, from_items)
-    rows = [dict(r) for r in (lead if lead else other)]
+    readings = [dict(r) for r in [*from_full, *from_items]]
+    rows: list[SuggestedLine] = _add_rows_missed([dict(r) for r in lead], other) if lead else [dict(r) for r in other]  # type: ignore[misc]
+
+    def times(of: list[SuggestedLine]) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for r in of:
+            out[loose_code(r["productCode"])] = out.get(loose_code(r["productCode"]), 0) + 1
+        return out
+
+    here, there = times(rows), times(other)
+    by_number = {o["row"]: o for o in other if o.get("row")}
+    by_code = {loose_code(o["productCode"]): o for o in reversed(other)}
     for row in rows:
-        twin = next((o for o in other if loose_code(o["productCode"]) == loose_code(row["productCode"])), None) if row["productCode"] else None
+        code = loose_code(row["productCode"])
+        twin = by_number.get(row.get("row")) if row.get("row") else None
+        if twin is None or not _same_row(row, twin):
+            # Without its number a row is known by its code, as long as that is on the invoice only once.
+            twin = by_code.get(code) if code and here[code] == 1 and there.get(code) == 1 else None
         if twin:
-            if row["orderedQty"] is None and twin["orderedQty"] is not None:
-                row["orderedQty"], row["unit"] = twin["orderedQty"], twin["unit"]
-            row["description"] = row["description"] or twin["description"]
-            if not row.get("serials") and twin.get("serials"):
-                row["serials"] = list(twin["serials"])
-        votes = code_votes.get(loose_code(row["productCode"]))
-        # Two rows that only differ by a look-alike character are two products, not one misread.
-        look_alikes = sum(1 for r in rows if loose_code(r["productCode"]) == loose_code(row["productCode"]))
-        if votes and look_alikes == 1:
-            row["productCode"] = sorted(votes.items(), key=lambda kv: -kv[1])[0][0]
+            _fill_from(row, twin)
+    _settle_codes(rows, readings, focused, [loose_code(text["full"]), loose_code(text.get("items") or "")])  # type: ignore[arg-type]
+    _settle_models(rows, focused)
     for row in rows:
+        row.pop("row", None)  # type: ignore[typeddict-item]
         if row.get("serials"):
-            row["serials"] = tidy_serials(row["serials"])
-    # One row without a code and one code seen only by the focused pass belong together.
-    unread = [r for r in rows if not r["productCode"]]
-    known = {loose_code(r["productCode"]) for r in rows}
-    spare = [c for c in dict.fromkeys(c.upper() for c in focused) if loose_code(c) not in known]
-    if len(unread) == 1 and len(spare) == 1:
-        unread[0]["productCode"] = spare[0]
-    return rows  # type: ignore[return-value]
+            row["serials"] = tidy_serials(row["serials"])  # type: ignore[typeddict-unknown-key,typeddict-item]
+    return rows
+
+
+# ------------------------------------------------------------------- total
+
+_TOTAL = re.compile(r"^\W*(?:grand\s+)?total\b(.*)$", re.I)
+_TOTAL_WITH_UNIT = re.compile(rf"\W*(\d[\d,]*(?:\.\d+)?)\s*({COUNT_UNIT_PATTERN})\b", re.I)
+_TOTAL_PLAIN = re.compile(r"\W*(?:(\d[\d,]*\.\d{3})(?!\d)|(\d{1,3}(?:,\d{2,3})+|\d{1,6})\s+\W*\d[\d,]*\.\d{2}(?!\d))")
+
+
+def find_total(passes: list[list[str]], lines: list[SuggestedLine]) -> float | None:
+    """
+    How many units the invoice itself says it has: "Total 25 56,050.00", "Total 1.00 nos". Held
+    against its rows, it shows when a row is missing or a quantity was misread.
+    """
+    totals: list[float] = []
+    for text in passes:
+        for line in text:
+            m = _TOTAL.match(line)
+            if not m:
+                continue
+            unit, plain = _TOTAL_WITH_UNIT.match(m[1]), _TOTAL_PLAIN.match(m[1])
+            if unit and normalise_unit(unit[2]) != "units":
+                break  # counted in boxes or metres: nothing to hold single units against
+            if unit or plain:
+                totals.append(round_qty(_number(unit[1] if unit else plain[1] or plain[2])))
+                break
+    if not totals or not lines or any(l["unit"] != "units" for l in lines):
+        return None
+    added = round_qty(sum(l["orderedQty"] or 0 for l in lines))
+    # Two readings can differ on the total too: one that agrees with the rows is right.
+    total = added if added in totals else totals[0]
+    return total if 0 < total <= 1_000_000 else None
 
 
 # --------------------------------------------------------------------- all
 
 
 def parse_invoice(text: InvoiceText) -> dict:
-    """{supplier, invoiceNumber, invoiceDate, lines, services?}"""
-    text = {"full": "", **text}
+    """{supplier, invoiceNumber, invoiceDate, lines, total, services?}"""
+    text = {k: bounded(v or "") for k, v in {"full": "", **text}.items()}
     passes = [l for l in (to_lines(text["full"]), to_lines(text.get("header") or "")) if l]
     rule = rule_for("\n".join([text.get("heading") or "", text["full"], text.get("header") or ""]))
     invoice_number = (next((n for n in (rule.number("\n".join(lines)) for lines in passes) if n), "") if rule else "") or find_invoice_number(passes)
@@ -805,6 +1037,7 @@ def parse_invoice(text: InvoiceText) -> dict:
         "invoiceNumber": invoice_number,
         "invoiceDate": invoice_date,
         "lines": [l for l in lines if not any(l is s for s in services)],
+        "total": None if services else find_total([to_lines(text["full"]), to_lines(text.get("items") or "")], lines),
     }
     if services:
         found["services"] = [l["description"] or l["productCode"] for l in services]

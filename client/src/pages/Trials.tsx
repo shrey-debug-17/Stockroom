@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { formatDay } from "../rules/dates";
 import { trpc } from "../api";
+import { productPath } from "../links";
 import { LoadError, Loading, show } from "../components/ui";
 import { StockTabs } from "./Stock";
 
@@ -44,7 +45,7 @@ export function TrialsPage() {
                       {c.lines.map((l, i) => (
                         <span key={i} className="trial-line">
                           {l.productKey ? (
-                            <Link href={`/stock/${encodeURIComponent(l.productKey)}`} className="code">
+                            <Link href={productPath(l.productKey)} className="code">
                               {l.model}
                             </Link>
                           ) : (

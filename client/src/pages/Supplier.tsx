@@ -10,7 +10,7 @@ import { Field, Loading, LoadError, show } from "../components/ui";
 export function SupplierPage({ supplierKey }: { supplierKey: string }) {
   const supplier = trpc.suppliers.get.useQuery({ key: supplierKey });
   if (supplier.isPending) return <Loading what="supplier" />;
-  if (supplier.isError) return <LoadError error={supplier.error} retry={() => void supplier.refetch()} />;
+  if (supplier.isError) return <LoadError title="Supplier" back={{ href: "/invoices", label: "All suppliers" }} error={supplier.error} retry={() => void supplier.refetch()} />;
   const s = supplier.data;
   const figures = [
     ["Invoices", show(s.invoiceCount)],

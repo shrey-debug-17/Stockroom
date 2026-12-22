@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Link } from "wouter";
 import type { Balance } from "../rules/lines";
 import { messageOf } from "../api";
 import type { Reading } from "../readings";
@@ -24,6 +25,7 @@ interface FieldProps {
   /** "check" marks a machine reading nobody has changed yet. */
   hint?: { kind: "check" | "missing" | "note"; text: string } | null | undefined;
   type?: "text" | "date" | "email" | "password";
+  minLength?: number;
   number?: boolean;
   code?: boolean;
   disabled?: boolean;
@@ -31,7 +33,7 @@ interface FieldProps {
   autoComplete?: string;
 }
 
-export function Field({ label, value, onChange, hint, type = "text", number, code, disabled, required, autoComplete = "off" }: FieldProps) {
+export function Field({ label, value, onChange, hint, type = "text", number, code, disabled, required, minLength, autoComplete = "off" }: FieldProps) {
   const id = useId();
   return (
     <div className={`field ${hint ? `field-${hint.kind}` : ""}`}>
@@ -49,6 +51,7 @@ export function Field({ label, value, onChange, hint, type = "text", number, cod
         aria-describedby={hint ? `${id}-hint` : undefined}
         disabled={disabled}
         required={required}
+        minLength={minLength}
       />
       {hint && (
         <p className="hint" id={`${id}-hint`}>
@@ -92,8 +95,8 @@ export function LoadBar({ balance, unit }: { balance: Balance; unit: string }) {
           <dt>Excess</dt>
           <dd>{show(excess)}</dd>
         </div>
-        <span className="load-unit">{unit}</span>
       </dl>
+      <span className="load-unit">{unit}</span>
     </div>
   );
 }
@@ -126,21 +129,57 @@ export function ReadingStatus({ reading, onSkip, onRetry }: { reading: Reading; 
 }
 
 export function Loading({ what }: { what: string }) {
+  // The free server sleeps when nobody uses it. Without a word, a minute's wait looks like a fault.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <p className="quiet" role="status">
-      Loading {what}…
+      Loading {what}…{slow && " Stockroom was asleep and is starting up. This can take a minute."}
     </p>
   );
 }
 
-export function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
+/**
+ * Enter in a form of several fields: the phone keyboard's Go, and every scan of a barcode scanner,
+ * press it. It goes to the next field, instead of confirming a form that is only half filled in.
+ */
+export function nextOnEnter(event: KeyboardEvent<HTMLFormElement>): void {
+  const field = event.target;
+  if (event.key !== "Enter" || !(field instanceof HTMLInputElement)) return;
+  event.preventDefault();
+  if (field.type === "radio" || field.type === "checkbox") return field.click();
+  const fields = [...event.currentTarget.querySelectorAll<HTMLInputElement>("input:not([type=radio], [type=checkbox], :disabled)")].filter((f) => f.offsetParent !== null);
+  const next = fields[fields.indexOf(field) + 1];
+  if (next) next.focus();
+  else field.blur();
+}
+
+/**
+ * Something that couldn't be loaded. A page with nothing else to show gives its `title` and a way
+ * `back`. A record that doesn't exist gets no "Try again": trying again can't help.
+ */
+export function LoadError({ error, retry, title, back }: { error: unknown; retry: () => void; title?: string; back?: { href: string; label: string } }) {
+  const code = (error as { data?: { code?: string } } | null)?.data?.code;
   return (
-    <div className="notice notice-bad" role="alert">
-      <p>{messageOf(error)}</p>
-      <button type="button" className="button" onClick={retry}>
-        Try again
-      </button>
-    </div>
+    <>
+      {title && <h1 className="load-title">{title}</h1>}
+      <div className="notice notice-bad" role="alert">
+        <p>{messageOf(error)}</p>
+        {code !== "NOT_FOUND" && code !== "BAD_REQUEST" && (
+          <button type="button" className="button" onClick={retry}>
+            Try again
+          </button>
+        )}
+        {back && (
+          <Link href={back.href} className="button">
+            {back.label}
+          </Link>
+        )}
+      </div>
+    </>
   );
 }
 

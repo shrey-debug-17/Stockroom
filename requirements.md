@@ -13,6 +13,9 @@
 - Nothing becomes an expected quantity until a person confirms the invoice.
 - The same supplier and invoice number can be confirmed only once. The same file uploaded twice is flagged.
 - Search by invoice number, supplier, product code or description.
+- Where the invoice prints a total quantity, say whether the lines add up to it, so a missing line or a misread quantity shows.
+- The first reading of a photo uses the original. The copy that is stored is at most 3,200 pixels on its long side.
+- Correcting a confirmed invoice moves units already received to the product its line now names. It is refused once those units have gone out.
 
 Regression case, which must keep passing: supplier `Autonics Automation India Pvt. Ltd.` (also when
 split as `Autonics Aut` / `omation India Pvt. Ltd,`), number `AUTO/26-27/3316`, date `14-12-2026`
@@ -39,6 +42,7 @@ references are never returned as the invoice number. The original invoice image 
 - Each invoice downloads as a PDF (summary, chart, lines, receipts, the invoice itself and the product photos) or as Excel (summary, products, lines, receipts with photo thumbnails, and the invoice image).
 - A By product table totals every product across confirmed invoices, and downloads with every invoice as one Excel file.
 - Photos are shrunk inside reports, and at most 80 are included per report.
+- Text that starts with "=" stays text in every Excel and CSV file, so it can't run as a formula.
 
 ## Units
 
@@ -53,11 +57,19 @@ references are never returned as the invoice number. The original invoice image 
 - Confirming, reopening, removing and undoing record who did it and when.
 - OCR and barcode reading run in the browser. No image or text goes to an outside service.
 - On a public address, starting a new team needs a setup code chosen by whoever runs the app.
+- An invite code works for 7 days, and changes when someone is blocked or removed.
+- Wrong passwords are limited: 10 per account and address, 40 per address and 100 per account in 15 minutes. Easy passwords are refused.
+- Files are checked by their content, not their name, and pictures, workbooks and PDFs made to exhaust the server are refused.
+- The owner can download a backup of every record. Photos, documents, passwords and keys are left out. It is put back with `python -m backend.restore`.
 - No secrets or customer data in source control, browser code, logs or tests.
 
 ## Dispatch
 
 - A challan from the register waits for dispatch. Its goods stay in stock until the dispatch is confirmed.
+- Once dispatched, stock follows what was packed. If the register changes later, the challan shows what differs, and the owner can undo the dispatch to pack it again.
+- The owner can mark a challan as already sent when its goods left without being packed here, one at a time or everything older than two weeks. Stock then follows the register. This can be undone.
+- The owner can remove a challan entered by mistake. Units it took out go back in.
+- A challan that went for trial and is then marked returned is back in stock and isn't packed again. A return that was never a trial ("material return") goes out, so it is packed like any other.
 - On the challan, the worker photographs what is going out. For each photo: add a box, add products from the challan and their quantities, add more boxes; then another photo, until confirmed.
 - Only the challan's products can be packed. Each product shows how many are packed against the challan.
 - Confirming is blocked until every product's packed quantity matches the challan exactly, every box has products and every photo has boxes.
@@ -77,7 +89,8 @@ references are never returned as the invoice number. The original invoice image 
 - Block: signs the member out of every device and stops sign-in until unblocked. Remove: deletes the account; their records and log lines keep their name.
 - Activity: every change in Stockroom (invoices, receiving, dispatch, register uploads, team changes) with who, when and a link. Filter by person and day. Kept 400 days.
 - Sign-ins: sign-ins, wrong passwords, refused blocked sign-ins, sign-outs, with device and IP. Kept 180 days.
-- Passwords are never shown or stored readable.
+- Passwords are never shown or stored readable. Anyone can change their own. For a member who forgot theirs, the owner makes a reset code: it works once, for 24 hours. An owner who forgot theirs uses `python -m backend.reset_password`.
+- Storage used against the database's limit, with a warning when it is nearly full.
 
 ## Reading invoices: serials and learning
 

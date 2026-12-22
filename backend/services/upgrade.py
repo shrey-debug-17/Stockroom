@@ -11,9 +11,7 @@ from bson import ObjectId
 
 from ..core import Actor
 from .challans import apply_challan, parsed_of
-from .stock import add_earlier_receipts
-
-STOCK_VERSION = 2
+from .stock import STOCK_VERSION, add_earlier_receipts
 
 
 def rebuild_stock(db, team_id: ObjectId) -> dict:
@@ -21,11 +19,20 @@ def rebuild_stock(db, team_id: ObjectId) -> dict:
     db.products.delete_many({"teamId": team_id})
     db.stock.delete_many({"teamId": team_id})
     added = add_earlier_receipts(db, team_id)["added"]
-    challans = list(db.challans.find({"teamId": team_id}).sort([("date", 1), ("_id", 1)]))
-    for c in challans:
-        actor = Actor(user_id=c["updated"]["userId"], team_id=team_id, name=c["updated"]["name"], role="member")
-        parsed = parsed_of(c)
-        db.transaction(lambda session, actor=actor, c=c, parsed=parsed: apply_challan(db, session, actor, c["updated"], parsed, c["importId"]))
+    challans = [c["_id"] for c in db.challans.find({"teamId": team_id}, {"_id": 1}).sort([("date", 1), ("_id", 1)])]
+    for id in challans:
+
+        def work(session, id=id) -> None:
+            # Read here, not before: people may be working while this runs.
+            c = db.challans.find_one({"_id": id}, session=session)
+            if not c:
+                return
+            # Goods packed in the store left when their dispatch was confirmed, not when the register came.
+            by = c["dispatch"]["at"] if (c.get("dispatch") or {}).get("status") == "confirmed" else c["updated"]
+            actor = Actor(user_id=by["userId"], team_id=team_id, name=by["name"], role="member")
+            apply_challan(db, session, actor, by, parsed_of(c), c["importId"], from_upload=False)
+
+        db.transaction(work)
     db.teams.update_one({"_id": team_id}, {"$set": {"stockVersion": STOCK_VERSION}})
     return {"receipts": added, "challans": len(challans)}
 

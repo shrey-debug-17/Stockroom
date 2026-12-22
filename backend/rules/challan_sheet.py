@@ -40,8 +40,13 @@ _HEADINGS = {
 }
 
 
+MAX_TEXT = 300
+"""No name or remark in the register is longer. A cell pasted into by mistake can hold a whole page."""
+MAX_QTY = 10_000_000
+
+
 def _clean(value: str) -> str:
-    return re.sub(r"\s+", " ", value).strip()
+    return re.sub(r"[\s\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+", " ", value).strip()
 
 
 def cell_text(cell: Cell) -> str:
@@ -60,10 +65,9 @@ def cell_text(cell: Cell) -> str:
 
 def sheet_date(cell: Cell) -> str | None:
     """A date from a real date cell, an Excel day number, or text like 02-04-2026, 2/4/26 or 02.04.2026."""
-    if isinstance(cell, datetime):
-        return cell.date().isoformat()
-    if isinstance(cell, date):
-        return cell.isoformat()
+    if isinstance(cell, date):  # a datetime is a date too
+        day = (cell.date() if isinstance(cell, datetime) else cell).isoformat()
+        return day if is_iso_date(day) else None  # a year typed as 0226 or 2206
     if isinstance(cell, (int, float)) and not isinstance(cell, bool):
         if cell < 20000 or cell > 80000:
             return None
@@ -87,10 +91,11 @@ def _whole(n: float) -> float:
 
 def _sheet_qty(cell: Cell) -> float | None:
     if isinstance(cell, (int, float)) and not isinstance(cell, bool):
-        return _whole(cell) if cell > 0 else None
-    match = re.match(r"^\s*(\d+(?:\.\d+)?)", cell_text(cell))
-    n = float(match[1]) if match else 0
-    return _whole(n) if n > 0 else None
+        n = cell
+    else:
+        match = re.match(r"^\s*(\d{1,12}(?:,\d{2,3})*(?:\.\d+)?)", cell_text(cell))
+        n = float(match[1].replace(",", "")) if match else 0
+    return _whole(round(n, 3)) if 0.0005 <= n <= MAX_QTY else None
 
 
 def lots_of(text: str) -> list[dict]:
@@ -106,7 +111,8 @@ def lots_of(text: str) -> list[dict]:
 
 def model_key(model: str) -> str:
     """The model folded for matching stock, leaving out a part number in brackets after it."""
-    return loose_code(re.sub(r"\([^)]*\)", " ", model))
+    # A name with no Latin letter or digit in it is known by the name itself.
+    return loose_code(re.sub(r"\([^)]*\)", " ", model)) or loose_code(model) or "".join(model.upper().split())[:100]
 
 
 _TRIAL = re.compile(
@@ -123,7 +129,7 @@ def status_kind(status: str) -> StatusKind:
         return "billed"
     if _TRIAL.search(status):
         return "trial"
-    if re.search(r"return(?!able)|\brts\b", status, re.I):
+    if re.search(r"return(?!able)|\brts\b|\b(?:came|come|got|received|recd|rcvd|taken)\s+(?:it\s+)?back\b|\bback\s+(?:received|recd|rcvd|in\s+stock)\b", status, re.I):
         return "returned"
     if re.search(r"\bbom\b|panel", status, re.I):
         return "used"
@@ -177,9 +183,9 @@ def parse_register(rows: list[dict]) -> dict:
     last = {"number": "", "date": "", "company": "", "status": "", "sales": "", "rawDate": None}
     for r in rows[header_at + 1 :]:
         n, cells = r["n"], r["cells"]
-        model = cell_text(at(cells, "model"))
+        model = cell_text(at(cells, "model"))[:150]
         qty = _sheet_qty(at(cells, "qty"))
-        number = cell_text(at(cells, "number"))
+        number = cell_text(at(cells, "number"))[:60]
         if not model and qty is None and not number:
             continue
         # Blank cells under a challan's first row belong to that challan.
@@ -188,9 +194,9 @@ def parse_register(rows: list[dict]) -> dict:
         head = {
             "number": number or last["number"],
             "date": (sheet_date(raw_date) or "") if cell_text(raw_date) else ("" if fresh else last["date"]),
-            "company": cell_text(at(cells, "company")) or ("" if fresh else last["company"]),
-            "status": cell_text(at(cells, "status")) or ("" if fresh else last["status"]),
-            "sales": cell_text(at(cells, "sales")) or ("" if fresh else last["sales"]),
+            "company": cell_text(at(cells, "company"))[:MAX_TEXT] or ("" if fresh else last["company"]),
+            "status": cell_text(at(cells, "status"))[:MAX_TEXT] or ("" if fresh else last["status"]),
+            "sales": cell_text(at(cells, "sales"))[:MAX_TEXT] or ("" if fresh else last["sales"]),
             "rawDate": raw_date if cell_text(raw_date) else last["rawDate"],
         }
         last = head
@@ -198,7 +204,7 @@ def parse_register(rows: list[dict]) -> dict:
             problems.append(f"Row {n}: no challan number.")
             continue
         if not head["date"]:
-            problems.append(f'Row {n} (challan {head["number"]}): the date "{cell_text(head["rawDate"])}" couldn\'t be read. Write it like 02-04-2026.')
+            problems.append(f'Row {n} (challan {head["number"]}): the date "{cell_text(head["rawDate"])[:40]}" couldn\'t be read. Write it like 02-04-2026.')
             continue
         if not model:
             problems.append(f"Row {n} (challan {head['number']}): the model is empty.")
@@ -217,7 +223,7 @@ def parse_register(rows: list[dict]) -> dict:
                 "_groups": [],
             }
             challans[key] = challan
-        row = {"n": n, "model": model, "key": model_key(model) or loose_code(model), "lots": lots_of(cell_text(at(cells, "lot"))), "qty": qty}
+        row = {"n": n, "model": model, "key": model_key(model), "lots": lots_of(cell_text(at(cells, "lot"))[:2000]), "qty": qty}
         groups = challan["_groups"]
         if qty is None and groups:
             groups[-1].append(row)

@@ -33,7 +33,7 @@ const STOCKROOM_URL = "{{STOCKROOM_URL}}";
 // 'has:attachment filename:pdf label:invoices' if a Gmail filter labels invoice mails.
 const SEARCH = "has:attachment filename:pdf -in:chats -in:spam -in:trash -category:promotions -category:social -from:bank";
 
-// Your suppliers' addresses or domains, for example ["autonics.com", "billing@avinya.in"].
+// Your suppliers' addresses or domains, for example ["autonics.com", "billing@your-supplier.com"].
 // When this list has entries, only their mails are sent, and scanned invoices from them are taken.
 // Leave it empty to send PDFs from anyone; Stockroom then keeps only the ones that read as
 // product invoices.

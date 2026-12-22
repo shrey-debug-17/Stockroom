@@ -4,8 +4,9 @@ import "./styles.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Boxes, ChartNoAxesColumn, ClipboardList, PackageOpen, UsersRound, Truck } from "lucide-react";
 import { createRoot } from "react-dom/client";
-import { Link, Redirect, Route, Switch, useRoute } from "wouter";
+import { Link, Redirect, Route, Switch, useLocation, useRoute } from "wouter";
 import { queryClient, trpc } from "./api";
+import { Guard, UpdateNotice } from "./components/Guard";
 import { Toasts } from "./components/toast";
 import { Loading, LoadError } from "./components/ui";
 import { AccountPage } from "./pages/Account";
@@ -21,9 +22,11 @@ import { DispatchListPage, DispatchPage } from "./pages/Dispatch";
 import { TrialsPage } from "./pages/Trials";
 import { ActivityPage } from "./pages/Activity";
 import { SupplierPage } from "./pages/Supplier";
+import { productKeyOf } from "./links";
 
 function App() {
   const me = trpc.auth.me.useQuery();
+  const [place] = useLocation();
   if (me.isPending) return <main className="page"><Loading what="Stockroom" /></main>;
 
   if (me.isError) return <main className="page"><LoadError error={me.error} retry={() => void me.refetch()} /></main>;
@@ -45,32 +48,35 @@ function App() {
         </nav>
       </header>
       <main className="page">
-        <Switch>
-          <Route path="/invoices" component={InvoicesPage} />
-          <Route path="/invoices/:id">{({ id }) => <InvoicePage key={id} id={id} />}</Route>
-          <Route path="/suppliers/:key">{({ key }) => <SupplierPage key={key} supplierKey={key} />}</Route>
-          <Route path="/receiving" component={ReceivingPage} />
-          <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
-          <Route path="/stock" component={StockPage} />
-          <Route path="/dispatch" component={DispatchListPage} />
-          <Route path="/dispatch/:id">{({ id }) => <DispatchPage key={id} id={id} />}</Route>
-          <Route path="/stock/trials" component={TrialsPage} />
-          <Route path="/stock/challans" component={ChallansPage} />
-          <Route path="/stock/challans/:id">{({ id }) => <ChallanPage key={id} id={id} />}</Route>
-          <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={decodeURIComponent(key)} />}</Route>
-          <Route path="/reports" component={ReportsPage} />
-          <Route path="/team" component={AccountPage} />
-          <Route path="/team/activity" component={ActivityPage} />
-          <Route path="/">
-            <Redirect to="/invoices" replace />
-          </Route>
-          <Route>
-            <h1>Page not found</h1>
-            <p>
-              <Link href="/invoices">Go to invoices</Link>
-            </p>
-          </Route>
-        </Switch>
+        <UpdateNotice />
+        <Guard place={place}>
+          <Switch>
+            <Route path="/invoices" component={InvoicesPage} />
+            <Route path="/invoices/:id">{({ id }) => <InvoicePage key={id} id={id} />}</Route>
+            <Route path="/suppliers/:key">{({ key }) => <SupplierPage key={key} supplierKey={key} />}</Route>
+            <Route path="/receiving" component={ReceivingPage} />
+            <Route path="/receiving/:id">{({ id }) => <BatchPage key={id} id={id} />}</Route>
+            <Route path="/stock" component={StockPage} />
+            <Route path="/dispatch" component={DispatchListPage} />
+            <Route path="/dispatch/:id">{({ id }) => <DispatchPage key={id} id={id} />}</Route>
+            <Route path="/stock/trials" component={TrialsPage} />
+            <Route path="/stock/challans" component={ChallansPage} />
+            <Route path="/stock/challans/:id">{({ id }) => <ChallanPage key={id} id={id} />}</Route>
+            <Route path="/stock/:key">{({ key }) => <ProductStockPage key={key} productKey={productKeyOf(key)} />}</Route>
+            <Route path="/reports" component={ReportsPage} />
+            <Route path="/team" component={AccountPage} />
+            <Route path="/team/activity" component={ActivityPage} />
+            <Route path="/">
+              <Redirect to="/invoices" replace />
+            </Route>
+            <Route>
+              <h1>Page not found</h1>
+              <p>
+                <Link href="/invoices">Go to invoices</Link>
+              </p>
+            </Route>
+          </Switch>
+        </Guard>
       </main>
     </>
   );
@@ -91,7 +97,9 @@ function NavLink({ to, also, icon, label }: { to: string; also?: string; icon: R
 createRoot(document.getElementById("root")!).render(
   <trpc.Provider queryClient={queryClient}>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <Guard place="">
+        <App />
+      </Guard>
       <Toasts />
     </QueryClientProvider>
   </trpc.Provider>,

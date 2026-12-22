@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { MODE, recognise, type OcrLine } from "../ocr/engine";
-import { clean, unrule, type Region } from "../ocr/image";
+import { clean, resize, unrule, type Region } from "../ocr/image";
 import type { Finding, Rect, Word } from "../ocr/locate";
 import { headingFromOcrLines } from "../ocr/pdfText";
 import type { InvoiceText } from "../ocr/read";
@@ -587,11 +587,19 @@ export class LiveReader {
     const { missing } = this.state;
     const names = { supplier: "the supplier", number: "the invoice number", date: "the date", lines: "the order lines" };
     const gone = [...missing].map((k) => names[k as keyof typeof names]);
+    const { found } = this.state;
+    const added = found?.lines.reduce((t, l) => t + (l.orderedQty ?? 0), 0) ?? 0;
+    const short = found?.total != null && found.lines.length > 0 && Math.abs(added - found.total) > 0.001;
     this.set({
       tone: "done",
       wanted: null,
       reading: null,
-      hint: gone.length > 0 ? `Couldn't find ${gone.join(" or ")}. You can type ${gone.length === 1 ? "it" : "them"} in next` : "Everything is read",
+      hint:
+        gone.length > 0
+          ? `Couldn't find ${gone.join(" or ")}. You can type ${gone.length === 1 ? "it" : "them"} in next`
+          : short
+            ? `The invoice's total is ${found!.total} units, but the lines add up to ${added}. Check them next`
+            : "Everything is read",
     });
   }
 
@@ -690,8 +698,7 @@ function scaled(source: HTMLCanvasElement, long: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [Math.round(source.width * k), Math.round(source.height * k)];
   const pen = canvas.getContext("2d", { willReadFrequently: true })!;
-  pen.imageSmoothingQuality = "high";
-  pen.drawImage(source, 0, 0, canvas.width, canvas.height);
+  resize(pen, source, [0, 0, source.width, source.height], canvas.width, canvas.height);
   return canvas;
 }
 

@@ -96,11 +96,19 @@ def save_file(db, store: FileStore, actor: Actor, data: bytes, original_name: st
         "sha256": hashlib.sha256(data).hexdigest(),
         "mime": mime,
         "size": len(data),
-        "originalName": re.sub(r"[\x00-\x1f]", "", original_name)[:200],
+        "originalName": re.sub(r"[\x00-\x1f\u202a-\u202e\u2066-\u2069]", "", original_name)[:200],
         "uploaded": stamp(actor),
     }
     store.put(file["storageKey"], data)
-    db.files.insert_one(file)
+    try:
+        db.files.insert_one(file)
+    except Exception:
+        # Without its record nobody could reach the contents or clean them up, so they go too.
+        try:
+            store.remove(file["storageKey"])
+        except Exception:  # noqa: BLE001 - the database is likely gone; the first error says why
+            pass
+        raise
     return {"id": str(file["_id"]), "mime": mime}
 
 

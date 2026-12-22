@@ -291,8 +291,15 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(challans.map((c) => [c.number, c.out, c.units, c.dispatch])).toEqual([["CH-1", 3, 4, "dispatched"], ["CH-0", 0, 2, "waiting"]]);
     const ch1 = await owner.api.challans.get.query({ id: challans[0]!.id });
     expect(ch1.lines.map((l) => [l.model, l.stock])).toEqual([["B2PB-B1D", "out"], ["NEVER-RECEIVED-9", "not-received"]]);
-    const ch0 = await owner.api.challans.get.query({ id: challans[1]!.id });
-    expect(ch0.lines[0]!.stock).toBe("before-stock");
+    // An old challan whose goods left long ago isn't packed: the owner marks it as already sent.
+    // It went before Stockroom recorded this product, so nothing is taken out for it.
+    const ch0 = challans[1]!.id;
+    expect((await owner.api.challans.get.query({ id: ch0 })).lines[0]!.stock).toBe("awaiting-dispatch");
+    await expect(member.api.dispatch.markSent.mutate({ challanIds: [ch0] })).rejects.toThrow(/Only the team owner/);
+    expect(await owner.api.dispatch.markSent.mutate({ challanIds: [ch0, challans[0]!.id] })).toBe(1);
+    expect((await owner.api.challans.get.query({ id: ch0 })).lines[0]!.stock).toBe("before-stock");
+    expect(await owner.api.dispatch.get.query({ challanId: ch0 })).toMatchObject({ state: "register", markedSent: { name: expect.any(String) } });
+    expect(await onHand()).toBe(7);
     const history = await owner.api.stock.product.query({ key });
     expect(history.moves[0]).toMatchObject({ kind: "sent_out", qty: -3, party: "ACME CONTROLS", challan: { number: "CH-1" } });
 
@@ -300,18 +307,41 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await upload(owner, sheet(register))).toMatchObject({ status: 200, body: { added: 0, changed: 0, unchanged: 2 } });
     expect(await onHand()).toBe(7);
 
-    // Finance corrects the quantity: only the difference moves.
+    // Finance changes the quantity after the goods left: what was packed is what left, so stock
+    // stays, and the difference is shown.
     register[0] = register[0]!.replace(",3,", ",5,");
     expect(await upload(owner, sheet(register))).toMatchObject({ body: { changed: 1 } });
-    expect(await onHand()).toBe(5);
-    expect((await owner.api.stock.product.query({ key })).moves[0]).toMatchObject({ kind: "sent_out_changed", qty: -2 });
+    expect(await onHand()).toBe(7);
+    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: true, out: 3 });
+    expect((await owner.api.challans.get.query({ id: challans[0]!.id })).changes).toEqual(["B2PB-B1D: the register now says 5, but 3 went out."]);
 
-    // A quantity shared by two models with nothing to split it puts the units back until it's fixed.
-    register[1] = `${today},CH-1,ACME CONTROLS,NEVER-RECEIVED-9,,,BILL DONE,RAVI`;
+    // The same when the register's quantity becomes unclear, or a product is taken off or added.
+    register[1] = `${today},CH-1,ACME CONTROLS,ADDED-LATER-7,,,BILL DONE,RAVI`;
     await upload(owner, sheet(register));
+    expect(await onHand()).toBe(7);
+    const changed = await owner.api.challans.get.query({ id: challans[0]!.id });
+    expect(changed.changes).toEqual([
+      "B2PB-B1D: the register's quantity isn't clear any more. 3 went out.",
+      "ADDED-LATER-7: the register's quantity isn't clear any more. 0 went out.",
+      "NEVER-RECEIVED-9: 1 went out, but it isn't on the register's challan any more.",
+    ]);
+    expect(changed.lines.map((l) => [l.model, l.stock, l.sent])).toEqual([["B2PB-B1D", "out", 3], ["ADDED-LATER-7", "not-received", 0]]);
+    // To follow the register, the owner undoes the dispatch, and it is packed again as it now says.
+    register.splice(0, 2, `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,4,BILL DONE,RAVI`);
+    await upload(owner, sheet(register));
+    await owner.api.dispatch.undo.mutate({ challanId: challans[0]!.id });
     expect(await onHand()).toBe(10);
-    const unclear = await owner.api.challans.get.query({ id: challans[0]!.id });
-    expect(unclear.lines.map((l) => [l.stock, Boolean(l.note)])).toEqual([["unclear", true], ["not-received", true]]);
+    const again = await owner.api.dispatch.get.query({ challanId: challans[0]!.id });
+    expect(again.problems).toEqual(["B2PB-B1D: 3 of 4 packed. 1 more to pack.", "NEVER-RECEIVED-9: 1 packed, but it isn't on this challan any more. Take it out of its box."]);
+    const [photo] = again.photos;
+    const place = { challanId: challans[0]!.id, photoId: photo!.id, boxId: photo!.boxes[0]!.id };
+    await owner.api.dispatch.addItem.mutate({ ...place, key: again.products[0]!.key, qty: 1 });
+    await expect(owner.api.dispatch.confirm.mutate({ challanId: place.challanId })).rejects.toThrow(/isn't on this challan any more/);
+    await owner.api.dispatch.removeItem.mutate({ ...place, key: photo!.boxes[0]!.items[1]!.key });
+    await owner.api.dispatch.confirm.mutate({ challanId: place.challanId });
+    expect(await onHand()).toBe(6);
+    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: false, out: 4 });
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
     // An .xlsx with the quantity merged over two serial rows counts it once.
     const book = new ExcelJS.Workbook();
@@ -324,16 +354,16 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     ws.mergeCells("B2:B3");
     ws.mergeCells("C2:C3");
     expect(await upload(owner, Buffer.from(await book.xlsx.writeBuffer()), "register.xlsx")).toMatchObject({ status: 200, body: { added: 1 } });
-    expect(await onHand()).toBe(10);
+    expect(await onHand()).toBe(6);
     await dispatchChallan(owner, (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-2")!.id);
-    expect(await onHand()).toBe(8);
+    expect(await onHand()).toBe(4);
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
     // Out for trial: still counted, shown as on trial, until the register says it was billed.
     const trial = [...register, `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,FOR TRAIL (WILL GET BACK),ASHA`];
     expect(await upload(owner, sheet(trial))).toMatchObject({ body: { added: 1 } });
-    expect(await onHand()).toBe(8);
-    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 8, onTrial: 2 });
+    expect(await onHand()).toBe(4);
+    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 4, onTrial: 2 });
     const onTrial = await owner.api.stock.product.query({ key });
     expect(onTrial.trials).toMatchObject([{ number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
     const ch3 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-3")!;
@@ -345,10 +375,47 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     // Billed: it leaves stock once the store dispatches it.
     trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
     expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
-    expect(await onHand()).toBe(8);
+    expect(await onHand()).toBe(4);
     await dispatchChallan(owner, ch3.id);
-    expect(await onHand()).toBe(6);
-    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 6, onTrial: 0 });
+    expect(await onHand()).toBe(2);
+    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 2, onTrial: 0 });
+    expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
+
+    // Sent for trial and then returned: the goods are back, so they were never taken out. A challan
+    // that was a return from the start sends somebody's material back to them, and does leave.
+    const back = [...trial, `${today},CH-4,DELTA,B2PB-B1D,,1,FOR TRIAL,ASHA`, `${today},CH-5,OMEGA,B2PB-B1D,,1,YOUR MATERIAL RETURN,ASHA`];
+    await upload(owner, sheet(back));
+    const idOf = async (number: string) => (await owner.api.challans.list.query()).challans.find((c) => c.number === number)!.id;
+    await dispatchChallan(owner, await idOf("CH-4"));
+    expect(await onHand()).toBe(2);
+    back[back.length - 2] = `${today},CH-4,DELTA,B2PB-B1D,,1,MATERIAL RETURNED,ASHA`;
+    for (let i = 0; i < 2; i++) await upload(owner, sheet(back)); // the second upload must not forget it was a trial
+    expect(await onHand()).toBe(2);
+    expect((await owner.api.challans.get.query({ id: await idOf("CH-4") })).lines[0]!.stock).toBe("came-back");
+    await dispatchChallan(owner, await idOf("CH-5"));
+    expect(await onHand()).toBe(1);
+
+    // A date corrected in the register comes in as a new challan. The upload says so, and the owner removes the old one.
+    const earlier = new Date(Date.now() - 9 * 86_400_000).toISOString().slice(0, 10);
+    const typed = earlier.split("-").reverse().join("-");
+    const wrongDate = [...back, `${typed},CH-6,SIGMA,B2PB-B1D,,1,BILL DONE,ASHA`];
+    await upload(owner, sheet(wrongDate));
+    wrongDate[wrongDate.length - 1] = `${today},CH-6,SIGMA,B2PB-B1D,,1,BILL DONE,ASHA`;
+    expect((await upload(owner, sheet(wrongDate))).body.problems).toEqual([expect.stringContaining(`Challan CH-6 is new with the date ${today}, and one dated ${typed} is still in Stockroom.`)]);
+    const old6 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-6" && c.date === earlier)!.id;
+    await expect(member.api.challans.remove.mutate({ id: old6 })).rejects.toThrow(/Only the team owner/);
+    await owner.api.challans.remove.mutate({ id: old6 });
+    expect((await owner.api.challans.list.query()).challans.filter((c) => c.number === "CH-6")).toHaveLength(1);
+    await expect(owner.api.challans.remove.mutate({ id: await idOf("CH-5") })).rejects.toThrow(/Undo the dispatch first/);
+    // One marked as already sent took its units out; removing it puts them back, and history keeps its number.
+    await owner.api.dispatch.markSent.mutate({ challanIds: [await idOf("CH-6")] });
+    expect(await onHand()).toBe(0);
+    await owner.api.dispatch.undo.mutate({ challanId: await idOf("CH-6") });
+    expect(await onHand()).toBe(1);
+    await owner.api.dispatch.markSent.mutate({ challanIds: [await idOf("CH-6")] });
+    await owner.api.challans.remove.mutate({ id: await idOf("CH-6") });
+    expect(await onHand()).toBe(1);
+    expect((await owner.api.stock.product.query({ key })).moves[0]).toMatchObject({ kind: "challan_removed", qty: 1, challan: { id: "", number: "CH-6" } });
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
     const old = await upload(owner, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), "register.xls");
@@ -554,15 +621,15 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
         "Description of Goods   HSN/SAC| GST | Quantity   Rate [per Amount",
         "1 Touch Panel Ethernet,DC   85389000 18 % 3.00 Nos.| 11,000.00 Nos   33,000.00",
         code,
-        "QX2620313600669 QX 2620313600661",
-        "QX2620313600683",
+        "QX2620454500669 QX 2620454500661",
+        "QX2620454500683",
         "SGST 2,970.00",
       ].join("\n");
     const first = await p.api.invoices.create.mutate({ fileId: null });
     await p.api.invoices.applyReading.mutate({ id: first, replace: false, text: { full: page("QRSL-TI234126-27", "PQXET6400WAD") } });
     let read = await p.api.invoices.get.query({ id: first });
     expect(read).toMatchObject({ supplier: "Acme Panels Pvt. Ltd.", invoiceNumber: "QRSL-TI234126-27" });
-    expect(read.lines).toMatchObject([{ productCode: "PQXET6400WAD", orderedQty: 3, serials: ["QX2620313600669", "QX2620313600661", "QX2620313600683"] }]);
+    expect(read.lines).toMatchObject([{ productCode: "PQXET6400WAD", orderedQty: 3, serials: ["QX2620454500669", "QX2620454500661", "QX2620454500683"] }]);
     // The person fixes the number and confirms. Saving keeps the serials.
     const lines = read.lines.map((l) => ({ id: l.id, productCode: l.productCode, description: l.description, orderedQty: l.orderedQty }));
     await p.api.invoices.confirm.mutate({ id: first, version: read.version, supplier: read.supplier, invoiceNumber: "QRSL-T1234/26-27", invoiceDate: read.invoiceDate, lines });
@@ -659,9 +726,9 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const photoId = await p.api.receiving.addItem.mutate({ batchId, fileId: null });
     const send = (change = {}) => p.api.receiving.confirm.mutate({ ...item(photoId, lineId), acceptDuplicate: false, ...change });
     await expect(send({ invoiceLineId: null })).rejects.toThrow(/Choose the invoice line/);
-    await expect(send()).rejects.toThrow(/Link this batch/);
+    await expect(send()).rejects.toThrow(/Link this delivery/);
     await p.api.receiving.linkBatch.mutate({ batchId, invoiceId: invoice.id });
-    await expect(send({ invoiceLineId: other.lines[0]!.id })).rejects.toThrow(/isn't on this batch's invoice/);
+    await expect(send({ invoiceLineId: other.lines[0]!.id })).rejects.toThrow(/isn't on this delivery's invoice/);
     await expect(send({ total: 0 })).rejects.toThrow(/above zero/);
     await p.api.invoices.reopen.mutate({ id: invoice.id });
     await expect(send()).rejects.toThrow(/hasn't been confirmed/);
@@ -684,7 +751,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await expect(save([])).rejects.toThrow(/already has confirmed receipts/);
     await save([{ ...plain, orderedQty: 12 }]);
     expect((await p.api.invoices.get.query({ id: invoice.id })).lines[0]!.balance).toMatchObject({ received: 10, pending: 2 });
-    await expect(p.api.invoices.discard.mutate({ id: invoice.id })).rejects.toThrow(/batch is linked/);
+    await expect(p.api.invoices.discard.mutate({ id: invoice.id })).rejects.toThrow(/delivery is linked/);
   });
 
   it("stores every quantity in units and leaves an invoice printed in boxes for a person to work out", async () => {

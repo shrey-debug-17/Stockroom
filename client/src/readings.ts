@@ -66,6 +66,16 @@ export interface Scan {
   frame: Rect | null;
 }
 
+/**
+ * Invoice photos as they were taken, kept until they are first read. The stored copy is made
+ * smaller, and this way the reading doesn't lose anything by it. A few at most: they are large.
+ */
+const originals = new Map<string, Blob>();
+export function keepOriginal(fileId: string, photo: Blob): void {
+  originals.set(fileId, photo);
+  for (const old of [...originals.keys()].slice(0, -4)) originals.delete(old);
+}
+
 let scans: ReadonlyMap<string, Scan> = new Map();
 
 function show(id: string, change: Partial<Scan> | null): void {
@@ -139,7 +149,7 @@ export function startInvoiceReading(invoiceId: string, fileId: string, options: 
       let page = 1;
       const pictures: Promise<void>[] = [];
       const text = await readInvoice(
-        await fetchFile(fileId),
+        originals.get(fileId) ?? (await fetchFile(fileId)),
         options.quarterTurns ?? 0,
         (step, done) => {
           if (stillWanted()) put(invoiceId, { state: "running", step, done });
@@ -159,6 +169,7 @@ export function startInvoiceReading(invoiceId: string, fileId: string, options: 
       );
       if (!stillWanted()) return;
       await api.invoices.applyReading.mutate({ id: invoiceId, text, replace: options.replace ?? false });
+      originals.delete(fileId);
       // Showing where each value came from is extra: if it fails, the reading still stands.
       try {
         await Promise.all(pictures);

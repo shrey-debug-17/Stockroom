@@ -11,6 +11,8 @@ import { Nameplate } from "../components/Nameplate";
 import { InvoiceRows, PROGRESS, Status } from "../components/status";
 import { toast } from "../components/toast";
 import { Loading, LoadError, show } from "../components/ui";
+import { keepOriginal } from "../readings";
+import { INVOICE_SIDE, shrinkPhoto } from "../shrinkPhoto";
 
 export function InvoicesPage() {
   const [, go] = useLocation();
@@ -25,7 +27,10 @@ export function InvoicesPage() {
     let last = "";
     for (const file of files) {
       try {
-        last = await api.invoices.create.mutate({ fileId: await uploadFile(file) });
+        const smaller = await shrinkPhoto(file, INVOICE_SIDE);
+        const fileId = await uploadFile(smaller);
+        if (smaller !== file) keepOriginal(fileId, file);
+        last = await api.invoices.create.mutate({ fileId });
       } catch (error) {
         toast(`${file.name}: ${messageOf(error)}`, "error");
       }
@@ -65,7 +70,7 @@ export function InvoicesPage() {
 
       <label className="search">
         <Search aria-hidden />
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice number, supplier or product code" aria-label="Search invoices" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice, supplier, code" aria-label="Search invoices" />
       </label>
 
       {term ? <SearchResults term={term} /> : <Suppliers />}

@@ -145,7 +145,7 @@ Total 1,205""") == [
         assert [[l["productCode"], l["orderedQty"]] for l in found] == [["X8-100", 4], ["XB-100", 6]]
 
     def test_returns_nothing_for_unreadable_text(self):
-        assert parse_invoice({"full": "~~ .. |"}) == {"supplier": "", "invoiceNumber": "", "invoiceDate": None, "lines": []}
+        assert parse_invoice({"full": "~~ .. |"}) == {"supplier": "", "invoiceNumber": "", "invoiceDate": None, "lines": [], "total": None}
 
 
 class TestChargesAmongRows:

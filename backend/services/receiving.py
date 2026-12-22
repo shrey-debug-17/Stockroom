@@ -1,6 +1,7 @@
 """Receiving: batches of photographed labels, checked and confirmed against invoice lines."""
 
 from bson import ObjectId
+from pymongo import ReturnDocument
 
 from ..core import Actor, conflict, invalid, iso, not_found, now, stamp, stamp_view
 from ..db import is_duplicate_key
@@ -61,6 +62,23 @@ def _find_batch(db, actor: Actor, id: ObjectId) -> dict:
     return batch
 
 
+def _linked_invoice(db, actor: Actor, batch: dict) -> dict | None:
+    """The invoice a delivery is linked to, or None when it isn't linked or that invoice was deleted."""
+    if not batch.get("invoiceId"):
+        return None
+    return db.invoices.find_one({"_id": batch["invoiceId"], "teamId": actor.team_id, "status": {"$ne": "discarded"}})
+
+
+def _hold_invoice(db, session, actor: Actor, id: ObjectId, at: dict) -> None:
+    """
+    Marks the invoice inside a transaction that relies on it, so deleting it at the same moment
+    can't slip past: one of the two starts again and sees the other.
+    """
+    held = db.invoices.update_one({"_id": id, "teamId": actor.team_id, "status": {"$ne": "discarded"}}, {"$set": {"usedAt": at["at"]}}, session=session)
+    if held.matched_count == 0:
+        raise not_found("This invoice doesn't exist or belongs to another team.")
+
+
 def _invoice_ref(i: dict) -> dict:
     return {"id": str(i["_id"]), "supplier": i["supplier"], "invoiceNumber": i["invoiceNumber"], "status": i["status"]}
 
@@ -76,7 +94,7 @@ def list_batches(db, actor: Actor, invoice_id: ObjectId | None) -> list[dict]:
     def count(rows) -> dict[str, int]:
         return {str(r["_id"]): r["n"] for r in rows}
 
-    invoices = list(db.invoices.find({"teamId": actor.team_id, "_id": {"$in": linked}}))
+    invoices = list(db.invoices.find({"teamId": actor.team_id, "_id": {"$in": linked}}, {"supplier": 1, "invoiceNumber": 1, "status": 1}))
     photos = count(
         db.photos.aggregate(
             [{"$match": {"teamId": actor.team_id, "batchId": {"$in": ids}, "state": {"$ne": "discarded"}}}, {"$group": {"_id": "$batchId", "n": {"$sum": 1}}}]
@@ -109,11 +127,17 @@ def list_batches(db, actor: Actor, invoice_id: ObjectId | None) -> list[dict]:
 
 
 def create_batch(db, actor: Actor, name: str, invoice_id: ObjectId | None) -> str:
-    if invoice_id:
-        find_invoice(db, actor, invoice_id)
     created = stamp(actor)
     _id = ObjectId()
-    db.batches.insert_one({"_id": _id, "teamId": actor.team_id, "name": name, "invoiceId": invoice_id, "sample": False, "created": created, "createdAt": created["at"]})
+
+    def work(session) -> None:
+        if invoice_id:
+            _hold_invoice(db, session, actor, invoice_id, created)
+        db.batches.insert_one(
+            {"_id": _id, "teamId": actor.team_id, "name": name, "invoiceId": invoice_id, "sample": False, "created": created, "createdAt": created["at"]}, session=session
+        )
+
+    db.transaction(work)
     return str(_id)
 
 
@@ -121,15 +145,22 @@ def link_batch(db, actor: Actor, batch_id: ObjectId, invoice_id: ObjectId | None
     batch = _find_batch(db, actor, batch_id)
     if batch["sample"]:
         raise conflict("The sample label stays unlinked so it can't affect a real invoice.")
-    if invoice_id:
-        find_invoice(db, actor, invoice_id)
     if batch.get("invoiceId") == invoice_id:
         return
-    if db.receipts.find_one({"teamId": actor.team_id, "batchId": batch_id, "status": "confirmed"}):
-        raise conflict("Items in this batch are already confirmed against its invoice. Undo those receipts before changing the link.")
-    # Lines belong to one invoice, so old choices are cleared before the link moves.
-    db.photos.update_many({"teamId": actor.team_id, "batchId": batch_id}, {"$set": {"invoiceLineId": None}})
-    db.batches.update_one({"_id": batch_id, "teamId": actor.team_id}, {"$set": {"invoiceId": invoice_id}})
+    at = stamp(actor)
+
+    # The delivery is changed first and its receipts looked at after. Confirming a receipt marks the
+    # delivery too, so an item can't be counted against the old invoice while the link moves.
+    def work(session) -> None:
+        if invoice_id:
+            _hold_invoice(db, session, actor, invoice_id, at)
+        db.batches.update_one({"_id": batch_id, "teamId": actor.team_id}, {"$set": {"invoiceId": invoice_id}}, session=session)
+        if db.receipts.find_one({"teamId": actor.team_id, "batchId": batch_id, "status": "confirmed"}, session=session):
+            raise conflict("Items in this delivery are already confirmed against its invoice. Undo those receipts before changing the link.")
+        # Lines belong to one invoice, so old choices are cleared before the link moves.
+        db.photos.update_many({"teamId": actor.team_id, "batchId": batch_id}, {"$set": {"invoiceLineId": None}}, session=session)
+
+    db.transaction(work)
 
 
 LABEL_FIELDS = ("productCode", "productName", "manufacturer", "batchCode", "barcode", "unitsPerBox", "perBoxSource", "boxes", "total", "unit")
@@ -141,7 +172,7 @@ def _label_fields(d: dict) -> dict:
 
 def get_batch(db, actor: Actor, id: ObjectId) -> dict:
     batch = _find_batch(db, actor, id)
-    invoice = find_invoice(db, actor, batch["invoiceId"]) if batch.get("invoiceId") else None
+    invoice = _linked_invoice(db, actor, batch)
     photos = list(db.photos.find({"teamId": actor.team_id, "batchId": id, "state": {"$ne": "discarded"}}).sort("createdAt", 1))
     receipts = list(db.receipts.find({"teamId": actor.team_id, "batchId": id}).sort("confirmed.at", 1))
     copies = _copies_of(db, actor, photos)
@@ -236,7 +267,7 @@ def add_photo(db, actor: Actor, batch_id: ObjectId, file_id: ObjectId | None) ->
     batch = _find_batch(db, actor, batch_id)
     if batch["sample"]:
         raise conflict("Start a new batch for real deliveries. This one only holds the sample.")
-    file = db.files.find_one({"_id": file_id, "teamId": actor.team_id}) if file_id else None
+    file = db.files.find_one({"_id": file_id, "teamId": actor.team_id, "removedAt": {"$exists": False}}) if file_id else None
     if file_id and not file:
         raise not_found("The uploaded photo wasn't found. Add it again.")
     if file and not file["mime"].startswith("image/"):
@@ -300,10 +331,9 @@ def _spelled_as_invoiced(db, actor: Actor, batch_id: ObjectId, code: str, text: 
     """
     if not code:
         return code
-    batch = _find_batch(db, actor, batch_id)
-    if not batch.get("invoiceId"):
+    invoice = _linked_invoice(db, actor, _find_batch(db, actor, batch_id))
+    if not invoice:
         return code
-    invoice = find_invoice(db, actor, batch["invoiceId"])
     lines = [{"id": str(l["_id"]), "productCode": l["productCode"], "description": l["description"]} for l in invoice["lines"]]
     line_id = line_for_label(lines, code, text)
     line = next((l for l in lines if l["id"] == line_id), None)
@@ -337,27 +367,32 @@ def save_item(db, actor: Actor, data: dict) -> None:
     if data.get("invoiceLineId"):
         _find_line(db, actor, photo, data["invoiceLineId"])
     db.photos.update_one(
-        {"_id": photo["_id"], "teamId": actor.team_id},
+        {"_id": photo["_id"], "teamId": actor.team_id, "state": {"$ne": "discarded"}},
         {"$set": {**_clean_fields(data), **_marked(data, photo), "invoiceLineId": data.get("invoiceLineId"), "state": "edited"}},
     )
 
 
 def _find_line(db, actor: Actor, photo: dict, line_id: ObjectId) -> tuple[dict, dict]:
-    batch = _find_batch(db, actor, photo["batchId"])
-    if not batch.get("invoiceId"):
-        raise invalid("Link this batch to an invoice first.")
-    invoice = find_invoice(db, actor, batch["invoiceId"])
+    invoice = _linked_invoice(db, actor, _find_batch(db, actor, photo["batchId"]))
+    if not invoice:
+        raise invalid("Link this delivery to an invoice first.")
     line = next((l for l in invoice["lines"] if l["_id"] == line_id), None)
     if not line:
-        raise invalid("That line isn't on this batch's invoice. Choose the line again.")
+        raise invalid("That line isn't on this delivery's invoice. Choose the line again.")
     return invoice, line
 
 
 def discard_item(db, actor: Actor, id: ObjectId) -> None:
     photo = _find_photo(db, actor, id)
-    if _active_receipt(db, actor, photo["_id"]):
-        raise conflict("This item is confirmed. Undo the receipt before removing it.")
-    db.photos.update_one({"_id": photo["_id"], "teamId": actor.team_id}, {"$set": {"state": "discarded"}})
+
+    # Removed first and then checked: a receipt confirmed at the same moment changes the item too,
+    # so units can't end up counted for an item nobody can see or undo.
+    def work(session) -> None:
+        db.photos.update_one({"_id": photo["_id"], "teamId": actor.team_id}, {"$set": {"state": "discarded"}}, session=session)
+        if db.receipts.find_one({"teamId": actor.team_id, "photoId": photo["_id"], "status": "confirmed"}, session=session):
+            raise conflict("This item is confirmed. Undo the receipt before removing it.")
+
+    db.transaction(work)
 
 
 # ---------------------------------------------------------------- receipts
@@ -386,41 +421,56 @@ def confirm_receipt(db, actor: Actor, data: dict, accept_duplicate: bool) -> dic
     if not accept_duplicate and (_copies_of(db, actor, [photo])(photo) or {}).get("countedAlready"):
         raise conflict("This exact photo has already been counted. Tick the box to count it again only if it's a separate delivery.")
 
-    # The quantity is shared over every line of this product on the invoice, filling each in turn.
-    def key_of(l: dict) -> str:
-        return product_key({"id": str(l["_id"]), "productCode": l["productCode"], "description": l["description"]})
+    at = stamp(actor)
 
-    key = key_of(line)
-    same_product = [l for l in invoice["lines"] if l["unit"] == UNIT and key_of(l) == key]
-    received = received_by_line(db, actor, [invoice["_id"]])
-    parts = allocate(fields["total"], [{"id": str(l["_id"]), "pending": (l["orderedQty"] or 0) - received.get(str(l["_id"]), 0)} for l in same_product])
+    # The receipt and the units it adds to stock land together, or not at all. The invoice, the
+    # delivery and the item are all marked, so any of them changing at the same moment makes this
+    # start again and see the change, and two receipts never fill the same line's last units.
+    def work(session) -> dict:
+        fresh = db.invoices.find_one_and_update(
+            {"_id": invoice["_id"], "teamId": actor.team_id, "status": "confirmed", "lines._id": line["_id"]},
+            {"$set": {"usedAt": at["at"]}},
+            session=session,
+            return_document=ReturnDocument.AFTER,
+        )
+        linked = db.batches.update_one({"_id": photo["batchId"], "teamId": actor.team_id, "invoiceId": invoice["_id"]}, {"$set": {"countedAt": at["at"]}}, session=session)
+        if not fresh or linked.matched_count == 0:
+            raise conflict("The invoice for this delivery was changed a moment ago. Reload the page and check it again.")
 
-    receipt = {
-        "_id": ObjectId(),
-        "teamId": actor.team_id,
-        "photoId": photo["_id"],
-        "batchId": photo["batchId"],
-        "invoiceId": invoice["_id"],
-        "invoiceLineId": line["_id"],
-        "allocations": [{"invoiceLineId": ObjectId(p["id"]), "qty": p["qty"]} for p in parts],
-        "status": "confirmed",
-        **fields,
-        "confirmed": stamp(actor),
-        "voided": None,
-    }
+        # The quantity is shared over every line of this product on the invoice, filling each in turn.
+        def key_of(l: dict) -> str:
+            return product_key({"id": str(l["_id"]), "productCode": l["productCode"], "description": l["description"]})
 
-    # The receipt and the units it adds to stock land together, or not at all.
-    def work(session):
-        db.receipts.insert_one(dict(receipt), session=session)
-        stock.receive(db, session, receipt, invoice, receipt["confirmed"])
-        db.photos.update_one(
-            {"_id": photo["_id"], "teamId": actor.team_id},
+        key = key_of(next(l for l in fresh["lines"] if l["_id"] == line["_id"]))
+        same_product = [l for l in fresh["lines"] if l["unit"] == UNIT and key_of(l) == key]
+        received = received_by_line(db, actor, [invoice["_id"]], session)
+        parts = allocate(fields["total"], [{"id": str(l["_id"]), "pending": (l["orderedQty"] or 0) - received.get(str(l["_id"]), 0)} for l in same_product])
+        receipt = {
+            "_id": ObjectId(),
+            "teamId": actor.team_id,
+            "photoId": photo["_id"],
+            "batchId": photo["batchId"],
+            "invoiceId": invoice["_id"],
+            "invoiceLineId": line["_id"],
+            "allocations": [{"invoiceLineId": ObjectId(p["id"]), "qty": p["qty"]} for p in parts],
+            "status": "confirmed",
+            **fields,
+            "confirmed": at,
+            "voided": None,
+        }
+        db.receipts.insert_one(receipt, session=session)
+        stock.receive(db, session, receipt, fresh, at)
+        kept = db.photos.update_one(
+            {"_id": photo["_id"], "teamId": actor.team_id, "state": {"$ne": "discarded"}},
             {"$set": {**fields, **_marked(data, photo), "invoiceLineId": line["_id"], "state": "edited"}},
             session=session,
         )
+        if kept.matched_count == 0:
+            raise not_found("This item was removed a moment ago.")
+        return receipt
 
     try:
-        db.transaction(work)
+        receipt = db.transaction(work)
     except Exception as error:
         winner = _active_receipt(db, actor, photo["_id"]) if is_duplicate_key(error) else None
         if not winner:
@@ -434,8 +484,6 @@ def void_receipt(db, actor: Actor, photo_id: ObjectId, reason: str) -> None:
     Takes a receipt back out of the balance and its units out of stock, together. The voided
     record stays as history. Refused when its units are no longer all in stock.
     """
-    from pymongo import ReturnDocument
-
     photo = _find_photo(db, actor, photo_id)
     voided = {**stamp(actor), "reason": reason}
 

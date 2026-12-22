@@ -12,14 +12,14 @@ from backend.rules.invoice_parser import parse_invoice
 from backend.rules.pdf_text import pdf_text
 
 ROWS = [
-    ("1", "3G3M3231H", "3G3MX2-A4007-V2-", "1.000", "785/LADDER 10-Dec-2026"),
-    ("2", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-09/LADDER 10-Dec-2026"),
-    ("3", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-10/LADDER"),
-    ("4", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "697-11/LADDER"),
-    ("5", "3G3M3231H", "3G3MX2-A4007-V2-", "6.000", "697-12/LADDER 10-Dec-2026"),
-    ("6", "3G3M3235M", "3G3MX2-A4040-V2-", "4.000", "785/LADDER 10-Dec-2026"),
-    ("7", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "104.000", "574/LADDER/01OCT_PROMO 24-Sep-2026"),
-    ("8", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "22.000", "574/LADDER/01OCT_PROMO 24-Sep-2026"),
+    ("1", "3G3M3231H", "3G3MX2-A4007-V2-", "1.000", "111/SAMPLE 10-Dec-2026"),
+    ("2", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-09/SAMPLE 10-Dec-2026"),
+    ("3", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-10/SAMPLE"),
+    ("4", "3G3M3231H", "3G3MX2-A4007-V2-", "7.000", "222-11/SAMPLE"),
+    ("5", "3G3M3231H", "3G3MX2-A4007-V2-", "6.000", "222-12/SAMPLE 10-Dec-2026"),
+    ("6", "3G3M3235M", "3G3MX2-A4040-V2-", "4.000", "111/SAMPLE 10-Dec-2026"),
+    ("7", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "104.000", "333/SAMPLE/01OCT_PROMO 24-Sep-2026"),
+    ("8", "E2B 2076A", "E2B-S08KN04-WP-C1 2M OMI-", "22.000", "333/SAMPLE/01OCT_PROMO 24-Sep-2026"),
 ]
 EXPECTED = [[code, float(qty), model.rstrip("-")] for _, code, model, qty, _ in ROWS]
 
@@ -54,7 +54,7 @@ def invoice_pdf(header: list[str], charges: bool = False, unit_below: bool = Tru
             put("PC", 330, y - 10)
         put(amount, 470, y - 10)
         put(f"PO No./Date.: {po}", 55, y - 20, 7)
-        put("Pick Slip No.- 81310270", 55, y - 29, 7)
+        put("Pick Slip No.- 81000270", 55, y - 29, 7)
         put(f"Slip No.- 6120{sl}2922", 55, y - 38, 7)
         y -= 52
     if charges:
@@ -77,7 +77,7 @@ def rows(found: dict) -> list:
 def test_lists_only_the_products_with_quantities_and_models():
     found = parse_invoice(invoice_pdf(HEADER))
     assert rows(found) == EXPECTED
-    assert not any("LADDER" in l["productCode"] + l["description"] or "PO No" in l["description"] for l in found["lines"])
+    assert not any("SAMPLE" in l["productCode"] + l["description"] or "PO No" in l["description"] for l in found["lines"])
 
 
 def test_reads_the_same_rows_with_the_unit_beside_the_quantity():
@@ -96,7 +96,7 @@ def test_takes_the_supplier_from_the_largest_heading_not_the_title():
 
 
 def test_invoice_number_and_order_number():
-    found = parse_invoice(invoice_pdf(["Invoice No. Dated Buyer's Order No. Dated", "SAS/26-27/1182 11-Dec-2026 785/LADDER 10-Dec-2026"]))
+    found = parse_invoice(invoice_pdf(["Invoice No. Dated Buyer's Order No. Dated", "SAS/26-27/1182 11-Dec-2026 111/SAMPLE 10-Dec-2026"]))
     assert (found["invoiceNumber"], found["invoiceDate"]) == ("SAS/26-27/1182", "2026-12-11")
-    assert parse_invoice(invoice_pdf(["Order No.: 785/LADDER Dated 10-Dec-2026"]))["invoiceNumber"] == "785/LADDER"
+    assert parse_invoice(invoice_pdf(["Order No.: 111/SAMPLE Dated 10-Dec-2026"]))["invoiceNumber"] == "111/SAMPLE"
     assert parse_invoice(invoice_pdf(["Dated 11-Dec-2026"]))["invoiceNumber"] == ""

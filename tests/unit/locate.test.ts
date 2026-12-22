@@ -18,7 +18,7 @@ const paper = linesOf(
     [0.05, 0.1, "Example Controls Pvt. Ltd."],
     [0.6, 0.1, "EXC-TI88/26-27"],
     [0.8, 0.1, "17-Dec-26"],
-    [0.6, 0.2, "LADDER 88"],
+    [0.6, 0.2, "SAMPLE 88"],
     [0.8, 0.2, "17-Dec-26"],
     [0.6, 0.4, "Quantity"],
     [0.75, 0.4, "Rate"],

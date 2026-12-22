@@ -1,19 +1,50 @@
 import { ArrowLeft, FileDown } from "lucide-react";
+import { useState } from "react";
 import { Link } from "wouter";
 import { formatDay } from "../rules/dates";
-import { trpc } from "../api";
+import { api, messageOf, refreshAll, trpc } from "../api";
 import { DispatchSection } from "../components/Dispatch";
-import { LoadError, Loading, show } from "../components/ui";
+import { toast } from "../components/toast";
+import { ConfirmButton, LoadError, Loading, show } from "../components/ui";
+import { RpcError } from "../rpc";
+
+/** Waiting longer than this, a challan's goods have most likely left without being packed here. */
+const LONG_AGO = 14;
+
+/** Marked a few at a time, so each request is short and what is done stays done if the signal drops. */
+const AT_ONCE = 20;
 
 /** The store's list: challans to pack, the one being packed first, then oldest first. */
 export function DispatchListPage() {
   const list = trpc.challans.list.useQuery();
+  const me = trpc.auth.me.useQuery();
+  const [marking, setMarking] = useState<{ tried: number; all: number } | null>(null);
   const all = list.data?.challans ?? [];
-  // Goods that came back from a customer aren't packed again.
+  // Goods that came back from a trial aren't packed again. A return of somebody's own material does go out.
   const open = all
-    .filter((c) => (c.dispatch === "waiting" || c.dispatch === "packing") && c.statusKind !== "returned")
+    .filter((c) => (c.dispatch === "waiting" || c.dispatch === "packing") && !c.cameBack)
     .sort((a, b) => Number(b.dispatch === "packing") - Number(a.dispatch === "packing") || a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
   const done = all.filter((c) => c.dispatch === "dispatched").slice(0, 20);
+  const before = new Date(Date.now() - LONG_AGO * 86_400_000).toISOString().slice(0, 10);
+  const old = open.filter((c) => c.dispatch === "waiting" && c.date < before);
+  const markAll = async (ids: string[]) => {
+    let done = 0;
+    let stopped = "";
+    for (let i = 0; i < ids.length && !stopped; i += AT_ONCE) {
+      setMarking({ tried: i, all: ids.length });
+      try {
+        done += await api.dispatch.markSent.mutate({ challanIds: ids.slice(i, i + AT_ONCE) });
+      } catch (error) {
+        // Somebody else marked or packed these in the meantime: go on with the rest.
+        if (!(error instanceof RpcError && error.data.code === "CONFLICT")) stopped = messageOf(error);
+      }
+    }
+    await refreshAll();
+    setMarking(null);
+    const marked = `${done} ${done === 1 ? "challan" : "challans"} marked as already sent`;
+    if (stopped) toast(done > 0 ? `${marked}, then it stopped. ${stopped}` : stopped, "error");
+    else toast(marked);
+  };
   return (
     <>
       <div className="page-head">
@@ -28,22 +59,44 @@ export function DispatchListPage() {
             {open.length === 0 ? (
               <p className="quiet">Nothing to pack. New challans show here when finance uploads the register.</p>
             ) : (
-              <ul className="rows">
-                {open.map((c) => (
-                  <li key={c.id}>
-                    <Link href={`/dispatch/${c.id}`} className="row dispatch-row">
-                      <span className="row-main">
-                        <strong className="code">{c.number}</strong>
-                        <strong>{c.company || "Company not written"}</strong>
-                        <span>
-                          {formatDay(c.date)} · {c.lines} {c.lines === 1 ? "product" : "products"}, {show(c.units)} {c.units === 1 ? "unit" : "units"}
+              <>
+                {me.data?.role === "owner" && old.length > 0 && (
+                  <div className="notice">
+                    <p>
+                      {old.length} {old.length === 1 ? "challan is" : "challans are"} more than two weeks old. If those goods have left already, mark them, so nobody packs them and stock follows the register.
+                    </p>
+                    {marking ? (
+                      <p role="status">
+                        Marking {marking.tried + 1} to {Math.min(marking.tried + AT_ONCE, marking.all)} of {marking.all}. Keep this page open.
+                      </p>
+                    ) : (
+                      <ConfirmButton
+                        label={old.length === 1 ? "Mark it as already sent" : `Mark all ${old.length} as already sent`}
+                        question={`Mark ${old.length === 1 ? "this challan" : `these ${old.length} challans`}, dated before ${formatDay(before)}, as already sent?`}
+                        confirmLabel="Mark as sent"
+                        onConfirm={() => void markAll(old.map((c) => c.id))}
+                      />
+                    )}
+                  </div>
+                )}
+                <ul className="rows">
+                  {open.map((c) => (
+                    <li key={c.id}>
+                      <Link href={`/dispatch/${c.id}`} className="row dispatch-row">
+                        <span className="row-main">
+                          <strong className="code">{c.number}</strong>
+                          <strong>{c.company || "Company not written"}</strong>
+                          <span>
+                            {formatDay(c.date)} · {c.lines} {c.lines === 1 ? "product" : "products"}, {show(c.units)} {c.units === 1 ? "unit" : "units"}
+                            {c.statusKind === "returned" && " · material return"}
+                          </span>
                         </span>
-                      </span>
-                      <span className={`tag ${c.dispatch === "packing" ? "tag-wait" : ""}`}>{c.dispatch === "packing" ? "Being packed" : "To pack"}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+                        <span className={`tag ${c.dispatch === "packing" ? "tag-wait" : ""}`}>{c.dispatch === "packing" ? "Being packed" : "To pack"}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </section>
           {done.length > 0 && (
@@ -55,6 +108,7 @@ export function DispatchListPage() {
                     <Link href={`/dispatch/${c.id}`} className="row-main">
                       <strong className="code">{c.number}</strong>
                       <span>{c.company || "Company not written"}</span>
+                      {c.changed && <span className="trial-note">Register changed after dispatch</span>}
                     </Link>
                     <a className="link" href={`/api/dispatch/${c.id}/slip.pdf`}>
                       <FileDown aria-hidden /> Packing slip
@@ -81,7 +135,7 @@ export function DispatchPage({ id }: { id: string }) {
         </Link>
       </p>
       {challan.isPending && <Loading what="challan" />}
-      {challan.isError && <LoadError error={challan.error} retry={() => void challan.refetch()} />}
+      {challan.isError && <LoadError title="Challan" error={challan.error} retry={() => void challan.refetch()} />}
       {challan.data && (
         <>
           <div className="page-head">
@@ -97,11 +151,7 @@ export function DispatchPage({ id }: { id: string }) {
               <Link href={`/stock/challans/${id}`}>Challan details</Link>
             </span>
           </p>
-          {challan.data.dispatch === "register" ? (
-            <p className="quiet">This challan's stock went out when the register was uploaded, before dispatch was used. It has nothing to pack.</p>
-          ) : (
-            <DispatchSection challanId={id} />
-          )}
+          <DispatchSection challanId={id} />
         </>
       )}
     </>

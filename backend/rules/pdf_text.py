@@ -1,12 +1,21 @@
 """The text of a digital PDF, rebuilt into printed lines, left to right and top to bottom."""
 
+import io
 import math
+import threading
 from dataclasses import dataclass
+from itertools import islice
 
 from .js import re
 
 MIN_PAGE_TEXT = 40
 """A page with fewer letters and digits than this is treated as a scan, not as digital text."""
+MAX_PIECES = 20_000
+MAX_TEXT = 200_000
+"""A full page has a few hundred pieces of text. A damaged or hostile PDF can claim millions."""
+
+_ONE_AT_A_TIME = threading.Lock()
+"""PDFium can't be used by two threads at once, not even for two different files."""
 
 
 def has_text(text: str) -> bool:
@@ -95,7 +104,7 @@ def _pieces(page) -> list[Piece]:
 
     textpage = page.get_textpage()
     pieces: list[Piece] = []
-    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT], max_depth=8):
+    for obj in islice(page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT], max_depth=8), MAX_PIECES):
         text = _object_text(obj, textpage)
         if not text.strip():
             continue
@@ -109,6 +118,30 @@ def _pieces(page) -> list[Piece]:
 
 def pdf_text(data: bytes, max_pages: int = 20) -> tuple[str, str]:
     """(text, heading) of a digital PDF. Pages that are scans add nothing."""
+    with _ONE_AT_A_TIME:
+        return _pdf_text(data, max_pages)
+
+
+def unlocked_pdf(data: bytes) -> bytes:
+    """
+    The same PDF without encryption. An invoice locked against editing opens without a password but
+    is still encrypted, and pypdf, which joins PDFs, can't read AES without one more package.
+    Raises when a password is needed to open it.
+    """
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    out = io.BytesIO()
+    with _ONE_AT_A_TIME:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            pdf.save(out, flags=raw.FPDF_REMOVE_SECURITY)
+        finally:
+            pdf.close()
+    return out.getvalue()
+
+
+def _pdf_text(data: bytes, max_pages: int) -> tuple[str, str]:
     import pypdfium2 as pdfium
 
     text, heading = "", ""
@@ -123,6 +156,8 @@ def pdf_text(data: bytes, max_pages: int = 20) -> tuple[str, str]:
             if n == 0:
                 heading = heading_from_rows(rows, page.get_height())
             page.close()
+            if len(text) > MAX_TEXT:
+                break
     finally:
         pdf.close()
     return text, heading

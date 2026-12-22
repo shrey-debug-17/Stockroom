@@ -75,6 +75,7 @@ export function ReceivingPage() {
       {batches.isPending && <Loading what="deliveries" />}
       {batches.isError && <LoadError error={batches.error} retry={() => void batches.refetch()} />}
       {batches.data && <BatchRows batches={batches.data} showInvoice />}
+      {batches.data && batches.data.length >= 200 && <p className="quiet">Showing the latest 200 deliveries. Older ones are listed on their invoice.</p>}
     </>
   );
 }

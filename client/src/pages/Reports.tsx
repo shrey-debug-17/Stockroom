@@ -99,7 +99,7 @@ function InvoiceReports() {
       <p>Open an invoice to see each product, or download its full report with the invoice and product photos.</p>
       <label className="search">
         <Search aria-hidden />
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice number, supplier or product code" aria-label="Find an invoice" />
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Invoice, supplier, code" aria-label="Find an invoice" />
       </label>
       {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
       {list.data && confirmed.length === 0 && <p className="quiet">{term ? `No confirmed invoice matches “${term}”.` : "No confirmed invoices yet."}</p>}
@@ -122,6 +122,7 @@ function InvoiceReports() {
           </li>
         ))}
       </ul>
+      {list.data?.more && <p className="quiet">Showing the {term ? "100 most recent matches" : "latest ones"}. Search by number, supplier or product to find others.</p>}
     </section>
   );
 }

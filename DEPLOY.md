@@ -6,7 +6,7 @@ This uses Render to run the app and MongoDB Atlas for the records and photos. Bo
 
 1. Create a free cluster, in Mumbai or Singapore if offered.
 2. Under Database Access, add a database user with the role "Read and write to any database" and a long generated password.
-3. Under Network Access, add `0.0.0.0/0`. The app on Render doesn't have one fixed address of its own, so the password is what protects the database. Keep it long and private.
+3. Under Network Access, add `0.0.0.0/0` for now. The password is what protects the database, so keep it long and private. Once the app runs, you can tighten this: in Render, open the service, choose Connect, then Outbound, add each address range listed there to Network Access, and delete `0.0.0.0/0`. If the app then can't reach MongoDB, add `0.0.0.0/0` back.
 4. Choose Connect, then Drivers, and copy the connection string. Put the password in place of `<db_password>`.
 
 ## 2. Code: GitHub
@@ -45,8 +45,32 @@ string or the Network Access setting is wrong.
 ## Limits of the free plans
 
 - The app sleeps after 15 minutes without visitors, and the next visit waits about a minute.
-- Atlas stores 512 MB, photos included. That is roughly 150 to 250 phone photos at 2 to 3 MB each. After that, uploads are refused with a clear message, and nothing already saved is lost.
-- Free clusters have no backups. Before depending on this for real stock, move to a paid cluster with backups.
+  If the app was already open, it says the server is waking up and sends the tap or photo once it's awake.
+- Atlas stores 512 MB, photos included. Invoice photos take up to about 1 MB each and are kept; box photos are deleted after 72 hours. The Team page shows how much is used. When it is full, uploads are refused with a clear message, and nothing already saved is lost.
+- Free clusters have no backups of their own. On the Team page the owner can download one: do it every week, and before each update.
+
+## Backups
+
+The owner downloads a zip of every record from the Team page: invoices, receipts, stock, challans,
+dispatches and the activity log. Photos, invoice documents and passwords are not in it, so keep the
+invoice PDFs too. To put a backup back, run this on a computer with the project and an **empty** database:
+
+```
+MONGODB_URI="…" MONGODB_DB=stockroom FILE_STORE=mongodb python -m backend.restore stockroom-backup.zip
+```
+
+It prints a reset code for the owner, who signs in with it and then makes codes for the others on the
+Team page.
+
+## An owner who forgot the password
+
+Members ask the owner for a reset code. An owner needs someone who can reach the database:
+
+```
+MONGODB_URI="…" python -m backend.reset_password owner@example.com
+```
+
+It prints a code that works once, for 24 hours, under Forgot your password? on the sign-in page.
 
 ## Update later
 

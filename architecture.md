@@ -15,7 +15,7 @@ rpc.ts  /api/rpc/<name>              services/   rules and queries -> MongoDB (P
 | Folder | Contents |
 | --- | --- |
 | `backend/rules/` | Pure functions: invoice and label reading, supplier rules, quantities, dates, balances, challan registers |
-| `backend/services/` | Sign-in, invoices, receiving, stock, challans, reports, files, clean-up |
+| `backend/services/` | Sign-in, invoices, receiving, stock, challans, dispatch, reports, files, backups, clean-up |
 | `backend/api/` | Every API call (`procedures.py`), input checks (`check.py`), output shapes (`contract.py`) |
 | `client/` | Screens, the API client, and the in-browser OCR |
 | `tests/` | `backend/tests` (pytest) for the server; `tests/unit` for the phone's photo reading; `tests/integration` for the API on a real MongoDB |
@@ -116,7 +116,9 @@ their goods stay counted. In the store, the worker opens the challan, photograph
 and adds the boxes in each photo and the products and quantities in each box (`services/dispatch.py`,
 one `dispatches` document per challan, every tap saved at once). Confirming is blocked until the
 packed quantities match the challan exactly, product by product; then the challan's lines leave stock
-in one transaction. Later register changes to a dispatched challan move only the difference. Trial
+in one transaction. What was packed is kept on the challan, and stock follows it from then on: a
+later change in the register is shown as a difference, never applied by itself. A challan whose goods
+left without being packed here is marked as sent by the owner, and follows the register. Trial
 challans are dispatched too, but stay counted until billed. Challans uploaded before dispatch existed
 are marked `{"by": "register"}`: their stock already went out on upload, so they need no dispatch.
 The packing slip (`documents.packing_slip`) is built on request from the confirmed dispatch.
@@ -127,6 +129,32 @@ teammates join with their invite code.
 **A receipt can cover several lines of one product.** Lines match on product code (ignoring case and
 punctuation), or on description when there is no code. A confirmed receipt stores `allocations`, the units it
 put on each line. Receipts saved before this existed have none, and count fully on their one line.
+
+**Records that depend on each other are changed together.** Starting a delivery touches its invoice,
+confirming a receipt touches its delivery, and so on (`usedAt`, `countedAt`), so two people changing
+both at the same moment conflict and one is retried, instead of leaving a receipt on a deleted invoice.
+
+**Stock rules have a version** (`STOCK_VERSION` in `services/stock.py`), kept on each team from the
+moment it is made. Raising it rebuilds every team's stock once, at the next start, from its receipts
+and challans. Raise it only when the rules for working stock out change: the rebuild drops undone
+moves from the history, and numbers are incomplete while it runs.
+
+**Password checks are limited in number.** Each takes 32 MB on purpose. Two run at once and ten wait;
+more are asked to try again. `main.py` tells the C library to give that memory back straight away,
+since by default every thread that ever checked a password keeps its 32 MB.
+
+**Lists fetch only the fields they show**, and the stock check keeps a good result until stock changes,
+because Atlas's free plan limits how much can be read in a week.
+
+**A photo is read three times, and the readings correct each other** (`_find_lines` in
+`rules/invoice_parser.py`). Rows are matched by the number printed before them. The pass that looks
+only for codes counts twice when a code is spelled differently, unless two other readings agree. The
+invoice's own total is held against the rows. A supplier rule can also put its own codes right where
+their shape is fixed, as Omron's is.
+
+**Pictures are prepared in our own code, not by the browser** (`client/src/ocr/image.ts`). Browsers
+shrink pictures differently: in Safari's engine the old way rubbed out print. Test photo reading in
+WebKit as well as Chrome after any change there.
 
 **Reports are built on request** in `backend/services/documents.py`: PDF with ReportLab and pypdf (an
 uploaded invoice PDF's own pages are copied in), Excel with openpyxl, and photos shrunk with Pillow. They are served only to the
@@ -146,9 +174,9 @@ of the three counts wins.
 ## Known limits
 
 - The limits on wrong passwords and codes are per visitor address. Behind a proxy that address comes from its forwarded header (`TRUST_PROXY`). They are also kept in memory, so they are per server process.
-- There is no password reset by email, because no mail service is set up.
+- There is no password reset by email, because no mail service is set up. The owner gives a member a one-time code instead, and an owner uses `python -m backend.reset_password` on the server.
 - Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
-- The Needs attention lists look at the 100 most recently changed invoices.
+- Totals, reports and Needs attention cover the 5,000 most recently changed invoices. The challan list shows the newest 1,000, plus up to 1,000 older ones still waiting.
 - A live scan (`client/src/live/`) reads on the phone and asks the server what the text says with `invoices.tryReading`, which saves nothing. `follow.ts` tracks the paper between pictures, `flat.ts` levels folds, `words.ts` settles each word from all the readings, and `reader.ts` decides what to read next. Its speed depends on the phone, and its sharpness on the live picture the browser gives: many browsers give less than the camera app does, so "Take photo" stays.
 - The boxes on an invoice are worked out in the browser (`client/src/ocr/locate.ts`) by matching the read values to the words' positions. They are not stored: after the app is reloaded, a photo shows them again only once "Read again" is used. A digital PDF always shows them.
 - OCR can misread characters such as B/8 and O/0. Look-alike product codes trigger a warning, but the review step is the real safeguard.

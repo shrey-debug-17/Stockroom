@@ -126,7 +126,7 @@ describe("several readings of one page", () => {
 });
 
 describe("checking an answer", () => {
-  const found: Found = { supplier: "Example Controls", invoiceNumber: "EX-8841", invoiceDate: "2026-12-17", lines: [{ productCode: "PX-4100", description: "Panel", orderedQty: 5, serials: [] }] };
+  const found: Found = { supplier: "Example Controls", invoiceNumber: "EX-8841", invoiceDate: "2026-12-17", lines: [{ productCode: "PX-4100", description: "Panel", orderedQty: 5, serials: [] }], total: null };
   const page = [line(0.1, 0.1, "Example Controls"), line(0.6, 0.1, "EX-8841"), line(0.8, 0.1, "17-Dec-26"), line(0.6, 0.4, "Quantity"), line(0.1, 0.43, "Panel"), line(0.6, 0.43, "5.00"), line(0.1, 0.45, "PX-4100")];
 
   it("is sure only of what several pictures show", () => {
@@ -150,6 +150,22 @@ describe("checking an answer", () => {
     const checked = check(blank, [look("whole", line(0.6, 0.08, "Invoice No."), ...page)]);
     expect(checked.missing.has("number")).toBe(true);
     expect(checked.doubts.some((d) => Math.abs(d.rect.x - 0.6) < 0.001 && d.rect.y < 0.1)).toBe(true);
+  });
+  it("lets the invoice's own total prove the quantities, or show that a row is missing", () => {
+    // The quantity was seen once only, everything else twice.
+    const blurred = page.map((l) => l.filter((w) => w.text !== "5.00"));
+    const looks = [look("whole", ...page), look("header", ...blurred), look("close", ...blurred)];
+    expect(check(found, looks).sure.has("lines")).toBe(false);
+    expect(check({ ...found, total: 5 }, looks).sure.has("lines")).toBe(true);
+    const seen = [look("whole", ...page), look("header", ...page), look("close", ...page)];
+    expect(check({ ...found, total: 5 }, seen).sure.has("lines")).toBe(true);
+    expect(check({ ...found, total: 12 }, seen).sure.has("lines")).toBe(false);
+  });
+  it("doesn't trade a whole invoice number or supplier for a scrap of one", () => {
+    const full = { ...found, supplier: "Example Technologies Pvt. Ltd.", invoiceNumber: "PX-T1234/26-27" };
+    expect(worth(full)).toBeGreaterThan(worth({ ...full, invoiceNumber: "5QF17" }));
+    expect(worth(full)).toBeGreaterThan(worth({ ...full, supplier: "I Technologies Pvt. Ltd." }));
+    expect(worth({ ...full, invoiceNumber: "260000009" })).toBe(worth(full));
   });
   it("ranks an answer with complete lines above one with scraps", () => {
     expect(worth(found)).toBeGreaterThan(worth({ ...found, lines: [{ ...found.lines[0]!, orderedQty: null }, { ...found.lines[0]!, orderedQty: null }] }));

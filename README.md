@@ -10,7 +10,7 @@ found, upload a logo instead.
 Box counts come from the labels found in a photo. If one is missed or extra, tap Fix the box
 count and tap the photo to add or remove boxes.
 
-Box photos are made smaller on the phone before upload (about 300 KB). To keep the free 512 MB
+Box photos are made smaller on the phone before upload (about 300 KB), and invoice photos too (up to about 1 MB). To keep the free 512 MB
 database from filling up, each box photo is deleted 72 hours after upload, or once its item is
 confirmed or removed, whichever is later. What was counted from it stays. Invoice files are
 never deleted. The server checks for old photos when it starts and then every hour.
@@ -89,10 +89,12 @@ anyone who finds the address can start a team. If the server's disk doesn't surv
 | `npm run check` | Type-check the screens, and check `client/src/api-contract.ts` is up to date |
 | `npm run contract` | Rewrite `client/src/api-contract.ts` after changing what the API takes or returns |
 | `npm test` | All tests: Python, then TypeScript |
-| `npm run test:python` | The server's tests (`pytest backend/tests`), no database needed |
+| `npm run test:python` | The server's tests (`pytest backend/tests`). Those for the reading rules need no database; those for sign-in, access, stock and files need `TEST_MONGODB_URI` and are skipped without it |
 | `npm run test:client` | The phone's photo reading, and the API tests against the Python server |
 | `npm run build` | Build the screens into `dist/client`, which the Python server serves |
 | `npm run db:init` | Check the connection and create indexes |
+| `python -m backend.reset_password <email>` | A one-time reset code for an owner who forgot the password |
+| `python -m backend.restore <backup.zip>` | Put a downloaded backup into an empty database |
 | `python -m backend.rules parseInvoice` | Run one reading rule on JSON from standard input |
 
 ## Where things are
@@ -102,14 +104,21 @@ anyone who finds the address can start a team. If the server's disk doesn't surv
 | `backend/rules/` | Reading invoices, labels and challan registers; one rule per supplier in `supplier_rules.py` |
 | `backend/services/` | Invoices, receiving, stock, challans, reports, sign-in |
 | `backend/api/` | The API: `procedures.py` lists every call, `check.py` checks what comes in, `contract.py` says what goes out |
-| `client/src/` | The screens. `rpc.ts` calls the API, typed from `api-contract.ts`, which is made from `contract.py` |
+| `client/src/` | The screens. `rpc.ts` calls the API, typed from `api-contract.ts`, which is made from `contract.py`. `awake.ts` waits for a sleeping server and sends the request again |
 | `client/src/ocr/` | Reading photos and PDFs on the phone |
 | `client/src/rules/` | The few rules the phone shows while typing. `tests/unit/sameAsServer.test.ts` keeps them the same as Python's |
+
+`backend/tests/test_api_*.py` run the whole server in the test's own process: who may do what, sign-in and
+passwords, stock under many people at once, and files made to break things.
 
 The API tests (`tests/integration`) start the Python server and need a real MongoDB. They use `TEST_MONGODB_URI` if it is set, otherwise they start
 a temporary server. They never use `MONGODB_URI`, and they delete the database they create. If
 no server can start, they are skipped with a warning, so check for "skipped" in the summary.
 Stock changes run as transactions, so `TEST_MONGODB_URI` must be a replica set. Atlas always is.
+
+The Python tests refuse any package that `requirements.txt` doesn't bring in, even when it is installed on your computer. The
+server doesn't have it either, and some libraries work differently when it's there. When you add or update a package, pin what it
+brings in too.
 For a local `mongod`, start it with `--replSet rs0` and run `rs.initiate()` once in `mongosh`.
 
 See `requirements.md` for what the app must do and `architecture.md` for how it works.

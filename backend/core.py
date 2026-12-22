@@ -1,7 +1,7 @@
 """What every service shares: who is acting, how they're recorded, and the errors people see."""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 
@@ -57,6 +57,14 @@ def now() -> datetime:
     """Now, to the millisecond, as MongoDB keeps it."""
     t = datetime.now(timezone.utc)
     return t.replace(microsecond=t.microsecond // 1000 * 1000)
+
+
+INDIA = timezone(timedelta(hours=5, minutes=30))
+
+
+def indian_day(moment: datetime) -> str:
+    """The calendar day in India at a moment, as 2026-12-14. Servers run on UTC, where the day changes at 5:30 am."""
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(INDIA).date().isoformat()
 
 
 def stamp(actor: Actor) -> dict:

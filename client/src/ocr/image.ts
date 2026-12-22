@@ -19,19 +19,34 @@ function canvasOf(width: number, height: number) {
   return { canvas, context };
 }
 
+/**
+ * Draws part of a picture at another size. Under half its size it is halved step by step, since not
+ * every browser looks at all the pixels when it makes a picture much smaller.
+ */
+export function resize(to: CanvasRenderingContext2D, source: Source, [x, y, w, h]: [number, number, number, number], width: number, height: number): void {
+  let from: Source = source;
+  let area = [x, y, w, h] as const;
+  while (area[2] > width * 2 && area[3] > height * 2) {
+    const half = canvasOf(area[2] / 2, area[3] / 2);
+    half.context.imageSmoothingQuality = "high";
+    half.context.drawImage(from, ...area, 0, 0, half.canvas.width, half.canvas.height);
+    if (from !== source) (from as HTMLCanvasElement).width = 0;
+    from = half.canvas;
+    area = [0, 0, half.canvas.width, half.canvas.height];
+  }
+  to.imageSmoothingQuality = "high";
+  to.drawImage(from, ...area, 0, 0, width, height);
+}
+
 /** Applies the phone's own rotation tag, plus any quarter turns the person added. */
 export async function openImage(blob: Blob, quarterTurns = 0): Promise<HTMLCanvasElement> {
   const bitmap = await createImageBitmap(blob, { imageOrientation: "from-image" });
-  const sideways = quarterTurns % 2 !== 0;
   // Phone photos can be 50 megapixels; iOS refuses canvases that big and OCR gains nothing.
   const scale = Math.min(1, 3200 / Math.max(bitmap.width, bitmap.height));
-  const [w, h] = [bitmap.width * scale, bitmap.height * scale];
-  const { canvas, context } = canvasOf(sideways ? h : w, sideways ? w : h);
-  context.translate(canvas.width / 2, canvas.height / 2);
-  context.rotate((quarterTurns * Math.PI) / 2);
-  context.drawImage(bitmap, -w / 2, -h / 2, w, h);
+  const { canvas, context } = canvasOf(bitmap.width * scale, bitmap.height * scale);
+  resize(context, bitmap, [0, 0, bitmap.width, bitmap.height], canvas.width, canvas.height);
   bitmap.close();
-  return canvas;
+  return quarterTurns % 4 === 0 ? canvas : turn(canvas, quarterTurns);
 }
 
 /** Crops a region and scales its long side to about `size` pixels. */
@@ -42,8 +57,7 @@ export function crop(source: HTMLCanvasElement, region: Region, size: number): H
   const sh = Math.max(1, (region.bottom - region.top) * source.height);
   const scale = Math.min(3, size / Math.max(sw, sh));
   const { canvas, context } = canvasOf(sw * scale, sh * scale);
-  context.imageSmoothingQuality = "high";
-  context.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  resize(context, source, [sx, sy, sw, sh], canvas.width, canvas.height);
   return canvas;
 }
 
@@ -72,29 +86,58 @@ export function turn(source: HTMLCanvasElement, quarterTurns: number): HTMLCanva
   return canvas;
 }
 
-/** Greyscale, with shadows and uneven warehouse lighting divided out. */
+/** Light is measured over blocks of about this many pixels, larger than any print. */
+const BLOCK = 40;
+
+/**
+ * Greyscale, with shadows and uneven warehouse lighting divided out. The light on each part of the
+ * page is averaged here rather than by letting the browser shrink the picture: browsers do that
+ * differently, and Safari's way picked out single pixels and rubbed out print.
+ */
 export function clean(source: HTMLCanvasElement): HTMLCanvasElement {
   const { canvas, context } = canvasOf(source.width, source.height);
   context.drawImage(source, 0, 0);
-
-  const small = canvasOf(source.width / 40, source.height / 40);
-  small.context.imageSmoothingQuality = "high";
-  small.context.drawImage(source, 0, 0, small.canvas.width, small.canvas.height);
-  const light = canvasOf(source.width, source.height);
-  light.context.imageSmoothingQuality = "high";
-  light.context.drawImage(small.canvas, 0, 0, light.canvas.width, light.canvas.height);
-
-  const page = context.getImageData(0, 0, canvas.width, canvas.height);
-  const lighting = light.context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const { width: w, height: h } = canvas;
+  const page = context.getImageData(0, 0, w, h);
   const px = page.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const grey = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!;
-    const around = 0.299 * lighting[i]! + 0.587 * lighting[i + 1]! + 0.114 * lighting[i + 2]!;
-    // Dark surroundings (a black header band) are left alone instead of being blown out.
-    const flat = around > 60 ? (grey / around) * 235 : grey;
-    const value = (flat - 128) * 1.25 + 136;
-    px[i] = px[i + 1] = px[i + 2] = value;
-    px[i + 3] = 255;
+
+  const across = Math.max(1, Math.round(w / BLOCK));
+  const down = Math.max(1, Math.round(h / BLOCK));
+  const light = new Float32Array(across * down);
+  const count = new Uint32Array(across * down);
+  const grey = new Uint8ClampedArray(w * h);
+  const block = Uint16Array.from({ length: w }, (_, x) => Math.min(across - 1, Math.floor((x * across) / w)));
+  for (let y = 0, i = 0; y < h; y++) {
+    const row = Math.min(down - 1, Math.floor((y * down) / h)) * across;
+    for (let x = 0; x < w; x++, i++) {
+      const value = 0.299 * px[i * 4]! + 0.587 * px[i * 4 + 1]! + 0.114 * px[i * 4 + 2]!;
+      grey[i] = value;
+      const at = row + block[x]!;
+      light[at]! += value;
+      count[at]!++;
+    }
+  }
+  for (let i = 0; i < light.length; i++) light[i]! /= Math.max(1, count[i]!);
+
+  // Between the middles of two blocks the light changes evenly from one to the other.
+  const place = (at: number, blocks: number, size: number) => Math.max(0, Math.min(blocks - 1, ((at + 0.5) * blocks) / size - 0.5));
+  const left = Uint16Array.from({ length: w }, (_, x) => Math.floor(place(x, across, w)));
+  const part = Float32Array.from({ length: w }, (_, x) => place(x, across, w) - left[x]!);
+  const row = new Float32Array(across + 1);
+  for (let y = 0, i = 0; y < h; y++) {
+    const at = place(y, down, h);
+    const top = Math.floor(at) * across;
+    const bottom = Math.min(down - 1, Math.floor(at) + 1) * across;
+    for (let c = 0; c < across; c++) row[c] = light[top + c]! + (light[bottom + c]! - light[top + c]!) * (at - Math.floor(at));
+    row[across] = row[across - 1]!;
+    for (let x = 0; x < w; x++, i++) {
+      const c = left[x]!;
+      const around = row[c]! + (row[c + 1]! - row[c]!) * part[x]!;
+      // Dark surroundings (a black header band) are left alone instead of being blown out.
+      const flat = around > 60 ? (grey[i]! / around) * 235 : grey[i]!;
+      px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = (flat - 128) * 1.25 + 136;
+      px[i * 4 + 3] = 255;
+    }
   }
   context.putImageData(page, 0, 0);
   return canvas;

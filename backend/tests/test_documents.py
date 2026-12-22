@@ -52,7 +52,12 @@ def test_workbook_pictures_are_written_with_excels_own_prefix():
 
     fixed = zipfile.ZipFile(io.BytesIO(_prefixed_drawings(out.getvalue())))
     drawing = fixed.read("xl/drawings/drawing1.xml").decode()
-    assert drawing.startswith('<xdr:wsDr xmlns:xdr="') and "<xdr:oneCellAnchor>" in drawing and "<a:blip " in drawing
+    placement = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+    assert drawing.startswith("<xdr:wsDr ") and f'xmlns:xdr="{placement}"' in drawing and "<xdr:oneCellAnchor>" in drawing and "<a:blip " in drawing
+    # Every prefix it uses is declared, or Excel calls the file damaged and drops the pictures.
+    from xml.etree import ElementTree
+
+    assert ElementTree.fromstring(drawing).tag == f"{{{placement}}}wsDr"
     from openpyxl import load_workbook
 
     assert len(load_workbook(io.BytesIO(_prefixed_drawings(out.getvalue()))).active._images) == 1

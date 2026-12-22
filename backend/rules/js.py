@@ -8,6 +8,20 @@ import regex
 re = regex
 
 
+MAX_LINE = 400
+MAX_LINES = 2000
+
+
+def bounded(text: str) -> str:
+    """
+    Text with no line longer than any printed one. Many of the reading patterns look back and
+    forth along a line, so a line of thousands of characters (a damaged file, or one made to do
+    harm) could keep the server busy for minutes. Wide gaps are kept, as gaps between columns.
+    """
+    lines = text.replace("\r", "").split("\n")[:MAX_LINES]
+    return "\n".join(re.sub(r"[ \t]{9,}", " " * 8, l[: MAX_LINE * 8])[:MAX_LINE] for l in lines)
+
+
 def js_round(value: float) -> int:
     """JavaScript's Math.round: halves round up (toward +infinity), unlike Python's round()."""
     return math.floor(value + 0.5)

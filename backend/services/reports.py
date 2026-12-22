@@ -6,14 +6,14 @@ from ..core import Actor
 from ..rules.quantity import round_qty
 from ..rules.reconcile import group_lines, product_key
 from .collate import text_key
-from .invoices import find_invoice, line_views, list_invoices, received_by_line
+from .invoices import MAX_INVOICES, all_summaries, find_invoice, line_views, received_by_line
 
 SHOWN = 6
 
 
 def overview(db, actor: Actor) -> dict:
     """Things that need someone to act, with a few examples of each to open directly."""
-    invoices = list_invoices(db, actor, "")["invoices"]
+    invoices = all_summaries(db, actor)
     waiting = list(db.batches.find({"teamId": actor.team_id, "invoiceId": None, "sample": False}).sort("createdAt", -1))
     photos = list(db.photos.find({"teamId": actor.team_id, "seedKey": {"$exists": False}, "state": {"$ne": "discarded"}}, {"batchId": 1}))
     counted = {str(i) for i in db.receipts.distinct("photoId", {"teamId": actor.team_id, "status": "confirmed"})}
@@ -53,8 +53,9 @@ def overview(db, actor: Actor) -> dict:
 
 def products(db, actor: Actor) -> list[dict]:
     """Every product across confirmed invoices, with its ordered and received units added up."""
-    invoices = list(db.invoices.find({"teamId": actor.team_id, "status": "confirmed"}).sort("invoiceDate", -1).limit(1000))
-    received = received_by_line(db, actor, [i["_id"] for i in invoices])
+    fields = {"lines._id": 1, "lines.productCode": 1, "lines.description": 1, "lines.orderedQty": 1, "lines.unit": 1}
+    invoices = list(db.invoices.find({"teamId": actor.team_id, "status": "confirmed"}, fields).sort("updatedAt", -1).limit(MAX_INVOICES))
+    received = received_by_line(db, actor, None)
     rows: dict[str, dict] = {}
     for invoice in invoices:
         for line in line_views(invoice, received):

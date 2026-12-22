@@ -8,6 +8,8 @@ from .js import js_round
 
 def round_qty(value: float) -> float:
     """Quantities carry at most three decimals (metres, kilograms); this also removes float noise."""
+    if type(value) is int:
+        return value
     rounded = js_round((value + sys.float_info.epsilon) * 1000) / 1000
     return int(rounded) if rounded == int(rounded) else rounded
 
