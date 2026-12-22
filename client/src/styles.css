@@ -204,12 +204,69 @@ input[type="checkbox"], input[type="radio"] { width: 1.35rem; height: 1.35rem; m
 .split-form h2 { margin: 1.5rem 0 0.75rem; }
 .split-form form > h2:first-child, .split-form > h2:first-child { margin-top: 0; }
 .split-file { min-width: 0; display: grid; gap: 0.5rem; align-content: start; }
+/* Marking boxes on a photo by tapping */
 .file-view { background: #d7dad6; border-radius: 8px; overflow: auto; max-height: 45vh; overscroll-behavior: contain; }
-.file-view-page { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.file-view-page:focus-visible { outline-offset: -3px; }
-.file-view.is-zoomed .file-view-page { width: 230%; cursor: zoom-out; }
-.file-view img, .file-view canvas { display: block; width: 100%; height: auto; }
-.pdf-pages { display: grid; gap: 0.5rem; }
+.file-view img { display: block; width: 100%; height: auto; }
+/* A picture or document, whole in its pane, with zoom and full screen (Viewer.tsx). */
+.viewer { --tall: 62dvh; display: grid; min-width: 0; background: #d7dad6; border-radius: 8px; overflow: hidden; }
+.viewer-pane { position: relative; width: 100%; aspect-ratio: var(--ratio); max-height: var(--tall); display: flex; overflow: auto; touch-action: pan-x pan-y; cursor: zoom-in; user-select: none; -webkit-user-select: none; scrollbar-width: thin; }
+/* Only once zoomed in: a swipe over a photo that fits must still scroll the page. */
+.viewer-pane.is-close, .is-full .viewer-pane { overscroll-behavior: contain; }
+.viewer-pane.is-close { cursor: grab; }
+.viewer-pane.is-close:active { cursor: grabbing; }
+.viewer-pane:focus-visible { outline-offset: -3px; }
+.viewer-sheet { flex: none; display: grid; gap: 0.5rem; margin: auto; }
+.sheet-page { position: relative; overflow: hidden; background: #fff; }
+.sheet-page img { position: absolute; left: 50%; top: 50%; width: 100%; height: auto; max-width: none; translate: -50% -50%; }
+.viewer-tools { display: flex; background: var(--frame); }
+.viewer-tools button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.7rem; border: 0; border-left: 1px solid rgb(255 255 255 / 0.12); background: none; color: #fff; font: inherit; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.viewer-tools button:first-child { border-left: 0; }
+.viewer-tools button:hover:not(:disabled) { background: var(--frame-2); }
+.viewer-tools button:disabled { color: #79838a; cursor: default; }
+.viewer-tools button:focus-visible { outline-color: var(--mark); outline-offset: -3px; }
+.viewer-tools svg { width: 1.15rem; height: 1.15rem; }
+.viewer.is-full { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; grid-template-rows: minmax(0, 1fr) auto; z-index: 60; }
+.viewer.is-full .viewer-pane { aspect-ratio: auto; height: 100%; max-height: none; }
+.viewer.is-full .viewer-tools { padding-bottom: env(safe-area-inset-bottom); }
+/* Where a value was read, on the document. The one being checked stands out. */
+.found { position: absolute; margin: -2px; box-sizing: content-box; padding: 2px; border-radius: 3px; background: rgb(255 194 26 / 0.45); box-shadow: 0 0 0 1px var(--amber); mix-blend-mode: multiply; pointer-events: none; transition: box-shadow 0.2s, background 0.2s; }
+.found.is-looked { background: rgb(255 194 26 / 0.12); mix-blend-mode: normal; box-shadow: 0 0 0 3px var(--mark), 0 0 0 5px var(--ink); z-index: 1; }
+
+/* Reading an invoice (InvoiceScan.tsx) */
+.scan-stage { position: relative; width: 100%; aspect-ratio: var(--ratio, 0.7); max-height: 38dvh; background: var(--frame); border-radius: 8px; overflow: hidden; }
+.scan-stage.is-empty { display: grid; place-items: center; color: var(--off); }
+.scan-stage.is-empty svg { width: 3rem; height: 3rem; }
+.scan-sheet { position: absolute; left: 0; top: 0; transition: transform 0.7s var(--ease), width 0.7s var(--ease), height 0.7s var(--ease); }
+.scan-sheet > img, .scan-sheet > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.scan-sheet > canvas.is-wiping { animation: wipe 0.9s linear both; }
+@keyframes wipe { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+/* The part being read: four corners, and a light that sweeps it. */
+.scan-area { --c: #5b9df0; position: absolute; transition: all 0.6s var(--ease); background: linear-gradient(var(--c), var(--c)) 0 0 / 22px 3px, linear-gradient(var(--c), var(--c)) 0 0 / 3px 22px, linear-gradient(var(--c), var(--c)) 100% 0 / 22px 3px, linear-gradient(var(--c), var(--c)) 100% 0 / 3px 22px, linear-gradient(var(--c), var(--c)) 0 100% / 22px 3px, linear-gradient(var(--c), var(--c)) 0 100% / 3px 22px, linear-gradient(var(--c), var(--c)) 100% 100% / 22px 3px, linear-gradient(var(--c), var(--c)) 100% 100% / 3px 22px; background-repeat: no-repeat; overflow: hidden; }
+.scan-beam { position: absolute; inset: 0; animation: sweep 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
+.scan-beam::before { content: ""; position: absolute; inset: auto 0 0; height: 4.5rem; background: linear-gradient(transparent, rgb(91 157 240 / 0.34)); border-bottom: 2.5px solid #5b9df0; box-shadow: 0 4px 18px rgb(91 157 240 / 0.7); }
+@keyframes sweep { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+/* The words step back so that the values being lifted out stand out. */
+.is-scanning .scan-sheet > canvas { transition: opacity 0.5s; }
+.is-revealing .scan-sheet > canvas { opacity: 0.25; }
+.split { scroll-margin-top: 4.25rem; }
+.found.is-new { background: rgb(255 194 26 / 0.4); box-shadow: 0 0 0 2px var(--mark), 0 0 0 3px rgb(20 24 28 / 0.55); animation: mark-in 0.3s var(--ease) both; }
+.scan-page { text-align: center; }
+/* A piece of the page on its way to its row. */
+.lifted { position: fixed; z-index: 70; background-color: #fff; background-repeat: no-repeat; border-radius: 4px; box-shadow: 0 0 0 2px var(--mark), 0 10px 24px rgb(20 24 28 / 0.35); transform-origin: 0 0; pointer-events: none; will-change: transform; }
+.scan-tray { display: grid; gap: 0.9rem; align-content: start; }
+.scan-tray .reading { justify-items: stretch; }
+.scan-tray ul { margin: 0; padding: 0; list-style: none; max-height: 30dvh; overflow-y: auto; }
+.scan-tray li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 1.25rem; align-items: center; gap: 0.15rem 0.75rem; min-height: 2.6rem; padding: 0.35rem 0; border-top: 1px solid var(--line); }
+.scan-tray li h3 { grid-column: 1 / -1; margin: 0.4rem 0 0; }
+.scan-label { color: var(--ink-soft); }
+.scan-value { min-height: 1.5rem; border-radius: 4px; overflow-wrap: anywhere; font-weight: 650; }
+.scan-value:empty { max-width: 12rem; background: var(--panel); }
+.scan-tray li svg { width: 1.2rem; height: 1.2rem; color: var(--run); }
+.scan-tray li.is-in .scan-value { animation: set-down 0.45s var(--ease); }
+.scan-tray li.is-missing .scan-value { color: var(--amber-ink); font-weight: 400; }
+.scan-tray li.is-missing svg { color: var(--amber); }
+.scan-tray .link { justify-self: start; }
+@keyframes set-down { from { background: var(--mark); } to { background: transparent; } }
 .line-forms > li { padding: 0.75rem 0 0.25rem; border-top: 2px solid var(--ink); }
 .line-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.25rem; }
 .read-text { margin-top: 0.5rem; padding: 0.75rem; max-height: 18rem; overflow: auto; background: var(--panel); border-radius: 6px; font: inherit; font-size: 0.9375rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -342,7 +399,6 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .item-head h2 { font-size: 1.6rem; font-weight: 760; font-stretch: 108%; }
 .item-detail, .item-photo { padding: 1rem; min-width: 0; }
 .item-photo { padding-bottom: 0; display: grid; gap: 0.6rem; align-content: start; }
-.item-photo .file-view { max-height: 18rem; }
 .item-photo .file-view.is-marking { max-height: none; }
 .photo-removed { display: flex; gap: 0.6rem; align-items: flex-start; padding: 1rem; background: var(--panel); border: 1.5px dashed var(--line-strong); border-radius: 8px; color: var(--ink-soft); }
 .item-photo .actions .hint { flex: 1 1 14rem; margin: 0; }
@@ -503,15 +559,6 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
   .row-side { grid-row: auto; grid-column: auto; display: grid; justify-items: end; }
   .row .tag { align-self: center; justify-self: end; }
 }
-/* On a phone the whole photo shows, every label and outline in view, with no box to scroll
-   inside. Tap it to zoom in. */
-@media (max-width: 47.99rem) {
-  .item-photo .file-view { max-height: none; }
-  .item-photo .file-view.is-zoomed { max-height: 80vh; }
-  .item-photo .file-view:not(.is-zoomed) .outlined { width: fit-content; max-width: 100%; margin-inline: auto; }
-  .item-photo .file-view:not(.is-zoomed) img { width: auto; max-width: 100%; max-height: 72vh; margin-inline: auto; }
-  .split-file .file-view.is-zoomed { max-height: 80vh; }
-}
 @media (min-width: 40rem) {
   .chart-row { grid-template-columns: minmax(9rem, 1.1fr) 3fr minmax(9rem, 1fr); align-items: center; gap: 1rem; }
   .chart-value { text-align: right; }
@@ -521,7 +568,7 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
   .toasts { bottom: 1.5rem; }
   .item-body { display: grid; grid-template-columns: minmax(14rem, 2fr) 3fr; }
   .item-photo { padding-bottom: 1rem; }
-  .item-photo .file-view { max-height: 30rem; }
+  .item-photo .viewer { --tall: 34rem; }
   .door { grid-template: 1fr / 1fr 1fr; }
   .door-sign { display: flex; flex-direction: column; justify-content: flex-end; padding: 3rem; }
   .door-sign::before { margin-bottom: auto; }
@@ -539,7 +586,10 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
   .top nav a::before { position: static; order: 3; margin-left: auto; }
   .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
   .split-file { position: sticky; top: 1rem; }
-  .split-file .file-view { max-height: calc(100vh - 8rem); }
+  .split-file .viewer { --tall: calc(100dvh - 12.5rem); }
+  .split-file .viewer-pane { aspect-ratio: auto; height: var(--tall); }
+  .scan-stage { aspect-ratio: auto; height: calc(100dvh - 12.75rem); max-height: none; }
+  .scan-tray ul { max-height: calc(100dvh - 20rem); }
   .split-form { padding: 1.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {

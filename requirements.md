@@ -5,6 +5,8 @@
 - Add an invoice by photographing it or by choosing a file. Phones open their own camera app, and computers get a live camera window.
 - Accept JPEG, PNG, WebP and PDF, up to 25 MB. Use a PDF's own text where it has any, and OCR its scanned pages.
 - Read photos in four passes: whole page, header, order rows, product codes.
+- While an invoice is read, show the page being scanned; then box each value where it is printed and lift it into the list. A value that can't be placed gets no box. The boxes stay on the document during the review, and selecting a field zooms to its box.
+- Show documents and photos whole at first, with zoom, pinch, drag and full screen.
 - Suggest supplier, invoice number, date, product code and ordered quantity. Every value is editable, and a value that can't be read stays empty.
 - Nothing becomes an expected quantity until a person confirms the invoice.
 - The same supplier and invoice number can be confirmed only once. The same file uploaded twice is flagged.

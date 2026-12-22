@@ -1,20 +1,24 @@
 import { Mail, PackagePlus, Plus, RotateCw, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { formatDay } from "../rules/dates";
 import { UNIT } from "../rules/quantity";
 import { api, messageOf, refreshAll, trpc, type Invoice } from "../api";
 import { FileView } from "../components/FileView";
+import { InvoiceScan } from "../components/InvoiceScan";
 import { toast } from "../components/toast";
 import { amount, ConfirmButton, Field, LoadBar, LoadError, Loading, parseNumber, ReadingStatus, show, useSaveOnLeave, when } from "../components/ui";
-import { skipReading, startInvoiceReading, useReading } from "../readings";
+import { placeOnPdf, skipReading, startInvoiceReading, useReading, useScan } from "../readings";
 import { BatchRows } from "./Receiving";
 import { Downloads } from "./Reports";
 
 export function InvoicePage({ id }: { id: string }) {
   const query = trpc.invoices.get.useQuery({ id });
   const reading = useReading(id);
-  const [turns, setTurns] = useState(0);
+  const scan = useScan(id);
+  const [turns, setTurns] = useState(scan?.turns ?? 0);
+  /** The field being checked, to show where it is printed. */
+  const [look, setLook] = useState<string | null>(null);
   const invoice = query.data;
   const unread = invoice?.status === "draft" && !invoice.reading && invoice.file;
   const fileId = invoice?.file?.id;
@@ -25,9 +29,26 @@ export function InvoicePage({ id }: { id: string }) {
     if (fresh && unread && fileId && !reading) startInvoiceReading(id, fileId);
   }, [fresh, unread, fileId, reading, id]);
 
+  // An emailed PDF was read on the server: its values are boxed here without reading it again.
+  const place = fresh && invoice?.status === "draft" && invoice.reading && invoice.file?.mime === "application/pdf" && !reading && !scan;
+  useEffect(() => {
+    if (place && invoice) void placeOnPdf(invoice);
+  }, [place, invoice]);
+
+  // The form is taller than the scan it replaces: on a phone, start it from the top of the document.
+  const scanning = invoice?.file && invoice.status === "draft" && reading?.state !== "failed" && (reading || unread || scan?.phase === "reveal");
+  const review = useRef<HTMLDivElement>(null);
+  const wasScanning = useRef(false);
+  useLayoutEffect(() => {
+    if (wasScanning.current && !scanning && window.matchMedia("(max-width: 47.99rem)").matches) review.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    wasScanning.current = Boolean(scanning);
+  }, [scanning]);
+
   if (query.isPending) return <Loading what="invoice" />;
   if (query.isError || !invoice) return <LoadError error={query.error} retry={() => void query.refetch()} />;
 
+  const skip = () => void skipReading("invoice", id).catch((e: unknown) => toast(messageOf(e), "error"));
+  const boxes = scan?.phase === "done" && scan.turns === turns && invoice.status === "draft" ? scan : null;
   const isImage = invoice.file && invoice.file.mime !== "application/pdf";
   return (
     <>
@@ -40,7 +61,7 @@ export function InvoicePage({ id }: { id: string }) {
       </div>
       {/* While the form isn't showing (still reading, or the document couldn't be read), the
           delete that normally sits under the form is offered here. */}
-      {invoice.status === "draft" && (reading || unread) && <DeleteDraft id={id} />}
+      {invoice.status === "draft" && (reading || unread || scanning) && <DeleteDraft id={id} />}
       {invoice.fromEmail && (
         <p className="from-mail">
           <Mail aria-hidden />
@@ -58,42 +79,46 @@ export function InvoicePage({ id }: { id: string }) {
           </p>
         </div>
       )}
-      <div className={invoice.file ? "split" : ""}>
-        {invoice.file && (
-          <section className="split-file" aria-label="Original document">
-            <FileView fileId={invoice.file.id} mime={invoice.file.mime} alt="Uploaded invoice" quarterTurns={turns} />
-            {invoice.status === "draft" && !reading && (
-              <div className="actions">
-                {isImage && (
-                  <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
-                    <RotateCw aria-hidden /> Turn
-                  </button>
-                )}
-                <ConfirmButton
-                  label="Read again"
-                  question="Read the document again and replace the values in the form?"
-                  confirmLabel="Read again"
-                  onConfirm={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns, replace: true })}
-                />
-              </div>
-            )}
-          </section>
-        )}
-        <div className="split-form">
-          {reading || unread ? (
-            <ReadingStatus
-              reading={reading ?? { state: "running", step: "Getting ready", done: 0 }}
-              onRetry={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns })}
-              onSkip={() => void skipReading("invoice", id).catch((e: unknown) => toast(messageOf(e), "error"))}
-            />
-          ) : invoice.status === "draft" ? (
-            <Editor key={invoice.version} invoice={invoice} />
-          ) : (
-            <Confirmed invoice={invoice} />
+      {scanning ? (
+        <InvoiceScan invoice={invoice} scan={scan} reading={reading} ready={!reading && fresh} onSkip={skip} />
+      ) : (
+        <div ref={review} className={invoice.file ? "split" : ""}>
+          {invoice.file && (
+            <section className="split-file" aria-label="Original document">
+              <FileView fileId={invoice.file.id} mime={invoice.file.mime} alt="Uploaded invoice" quarterTurns={turns} findings={boxes?.findings} look={look} frame={boxes?.frame} />
+              {invoice.status === "draft" && !reading && (
+                <div className="actions">
+                  {isImage && (
+                    <button type="button" className="button" onClick={() => setTurns((turns + 1) % 4)}>
+                      <RotateCw aria-hidden /> Turn
+                    </button>
+                  )}
+                  <ConfirmButton
+                    label="Read again"
+                    question="Read the document again and replace the values in the form?"
+                    confirmLabel="Read again"
+                    onConfirm={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns, replace: true })}
+                  />
+                </div>
+              )}
+            </section>
           )}
+          <div className="split-form">
+            {reading || unread ? (
+              <ReadingStatus
+                reading={reading ?? { state: "running", step: "Getting ready", done: 0 }}
+                onRetry={() => startInvoiceReading(id, invoice.file!.id, { quarterTurns: turns })}
+                onSkip={skip}
+              />
+            ) : invoice.status === "draft" ? (
+              <Editor key={invoice.version} invoice={invoice} onLook={setLook} />
+            ) : (
+              <Confirmed invoice={invoice} />
+            )}
+          </div>
         </div>
-      </div>
-      {!reading && !unread && <Deliveries invoice={invoice} />}
+      )}
+      {!scanning && !reading && !unread && <Deliveries invoice={invoice} />}
       <History invoice={invoice} />
     </>
   );
@@ -129,7 +154,7 @@ interface LineForm {
 
 const blankLine = (): LineForm => ({ key: crypto.getRandomValues(new Uint32Array(2)).join("-"), productCode: "", description: "", orderedQty: "", oldUnit: null });
 
-function Editor({ invoice }: { invoice: Invoice }) {
+function Editor({ invoice, onLook }: { invoice: Invoice; onLook: (key: string) => void }) {
   const [, go] = useLocation();
   const [head, setHead] = useState({ supplier: invoice.supplier, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate ?? "" });
   const [lines, setLines] = useState<LineForm[]>(
@@ -208,12 +233,16 @@ function Editor({ invoice }: { invoice: Invoice }) {
         e.preventDefault();
         void submit("confirm");
       }}
+      onFocus={(e) => {
+        const key = e.target.closest<HTMLElement>("[data-find]")?.dataset["find"];
+        if (key) onLook(key);
+      }}
     >
       <h2>Invoice details</h2>
-      <Field label="Supplier" value={head.supplier} onChange={(v) => edit(() => setHead({ ...head, supplier: v }))} hint={hint(head.supplier, read?.supplier)} />
+      <div data-find="supplier"><Field label="Supplier" value={head.supplier} onChange={(v) => edit(() => setHead({ ...head, supplier: v }))} hint={hint(head.supplier, read?.supplier)} /></div>
       <div className="pair">
-        <Field label="Invoice no. (or order no.)" code value={head.invoiceNumber} onChange={(v) => edit(() => setHead({ ...head, invoiceNumber: v }))} hint={hint(head.invoiceNumber, read?.invoiceNumber)} />
-        <Field label="Invoice date" type="date" value={head.invoiceDate} onChange={(v) => edit(() => setHead({ ...head, invoiceDate: v }))} hint={hint(head.invoiceDate, read?.invoiceDate)} />
+        <div data-find="number"><Field label="Invoice no. (or order no.)" code value={head.invoiceNumber} onChange={(v) => edit(() => setHead({ ...head, invoiceNumber: v }))} hint={hint(head.invoiceNumber, read?.invoiceNumber)} /></div>
+        <div data-find="date"><Field label="Invoice date" type="date" value={head.invoiceDate} onChange={(v) => edit(() => setHead({ ...head, invoiceDate: v }))} hint={hint(head.invoiceDate, read?.invoiceDate)} /></div>
       </div>
 
       <h2>Order lines</h2>
@@ -227,10 +256,12 @@ function Editor({ invoice }: { invoice: Invoice }) {
                 <Trash2 aria-hidden />
               </button>
             </div>
-            <Field label="Product code" code value={line.productCode} onChange={setLine(line.key, "productCode")} hint={readLine(line) && hint(line.productCode, readLine(line)!.productCode)} />
-            <Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={setLine(line.key, "orderedQty")} hint={quantityHint(line)} />
-            <Field label="Description" value={line.description} onChange={setLine(line.key, "description")} />
-            <Serials serials={invoice.lines.find((l) => l.id === line.id)?.serials ?? []} qty={parseNumber(line.orderedQty)} />
+            <div data-find={`code:${line.id}`}><Field label="Product code" code value={line.productCode} onChange={setLine(line.key, "productCode")} hint={readLine(line) && hint(line.productCode, readLine(line)!.productCode)} /></div>
+            <div data-find={`qty:${line.id}`}><Field label="Ordered quantity, in units" number value={line.orderedQty} onChange={setLine(line.key, "orderedQty")} hint={quantityHint(line)} /></div>
+            <div data-find={`desc:${line.id}`}><Field label="Description" value={line.description} onChange={setLine(line.key, "description")} /></div>
+            <div data-find={`serials:${line.id}`}>
+              <Serials serials={invoice.lines.find((l) => l.id === line.id)?.serials ?? []} qty={parseNumber(line.orderedQty)} />
+            </div>
           </li>
         ))}
       </ol>

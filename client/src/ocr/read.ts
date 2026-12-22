@@ -9,32 +9,61 @@ import { parseLabel } from "../rules/labels";
 export type InvoiceText = Procedures["invoices.applyReading"]["input"]["text"];
 import { MODE, recognise, type OcrLine } from "./engine";
 import { clean, crop, openImage, straighten, turn, unrule, type Region } from "./image";
-import { openPdf, pageText, renderPage } from "./pdf";
+import type { Word } from "./locate";
+import { openPdf, pageText, pageWords, renderPage } from "./pdf";
 
 export type OnStep = (step: string, done: number) => void;
+
+/** What the reader is looking at and what it has read so far, for the screen to show. */
+export interface OnSee {
+  page(number: number, picture: HTMLCanvasElement): void;
+  area(region: Region): void;
+  words(lines: Word[][]): void;
+}
 
 const WHOLE: Region = { left: 0, top: 0, right: 1, bottom: 1 };
 const MAX_SCANNED_PAGES = 8;
 
+/** The words of one pass, placed on the whole page rather than on the part that was read. */
+function onPage(lines: OcrLine[], region: Region, page: number): Word[][] {
+  const width = region.right - region.left;
+  const height = region.bottom - region.top;
+  return lines.map((l) =>
+    l.words.map((w) => ({ text: w.text, page, x: region.left + w.left * width, y: region.top + w.top * height, w: (w.right - w.left) * width, h: (w.bottom - w.top) * height })),
+  );
+}
+
 /** Four passes over one page: everything, then the header, the order rows and the product codes. */
-async function readInvoicePage(page: HTMLCanvasElement, withHeader: boolean, onStep: OnStep): Promise<Required<InvoiceText>> {
+async function readInvoicePage(page: HTMLCanvasElement, withHeader: boolean, onStep: OnStep, onSee?: OnSee, number = 1): Promise<Required<InvoiceText>> {
+  onSee?.page(number, page);
+  onSee?.area(WHOLE);
   onStep("Reading the whole page", 0.05);
   const full = await recognise(clean(crop(page, WHOLE, 2600)), MODE.auto);
+  onSee?.words(onPage(full.lines, WHOLE, number));
 
   const table = tableRegion(full.lines);
   let header = "";
   if (withHeader) {
     onStep("Reading the header again, closer up", 0.4);
-    header = (await recognise(clean(crop(page, { ...WHOLE, bottom: table.top + 0.02 }, 2600)), MODE.block)).text;
+    const region = { ...WHOLE, bottom: table.top + 0.02 };
+    onSee?.area(region);
+    const read = await recognise(clean(crop(page, region, 2600)), MODE.block);
+    header = read.text;
+    onSee?.words(onPage(read.lines, region, number));
   }
   onStep("Reading the order rows", 0.65);
-  const items = (await recognise(unrule(clean(crop(page, { ...WHOLE, ...table }, 2800))), MODE.block)).text;
+  onSee?.area({ ...WHOLE, ...table });
+  const rows = await recognise(unrule(clean(crop(page, { ...WHOLE, ...table }, 2800))), MODE.block);
+  const items = rows.text;
+  onSee?.words(onPage(rows.lines, { ...WHOLE, ...table }, number));
   onStep("Checking product codes", 0.85);
+  onSee?.area({ ...WHOLE, ...table, right: 0.65 });
   const codes = await recognise(
     unrule(clean(crop(page, { ...WHOLE, ...table, right: 0.65 }, 2800))),
     MODE.sparse,
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/. ",
   );
+  onSee?.words(onPage(codes.lines, { ...WHOLE, ...table, right: 0.65 }, number));
   return { full: full.text, header, items, codes: codes.text, heading: headingFromOcrLines(full.lines) };
 }
 
@@ -47,8 +76,8 @@ function tableRegion(lines: OcrLine[]): { top: number; bottom: number } {
   return { top: Math.max(start.top - 0.01, 0), bottom: Math.min(Math.max(end?.top ?? 0.9, start.bottom + 0.12), 1) };
 }
 
-export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnStep): Promise<InvoiceText> {
-  if (blob.type !== "application/pdf") return readInvoicePage(await openImage(blob, quarterTurns), true, onStep);
+export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnStep, onSee?: OnSee): Promise<InvoiceText> {
+  if (blob.type !== "application/pdf") return readInvoicePage(await openImage(blob, quarterTurns), true, onStep, onSee);
 
   onStep("Opening the PDF", 0.02);
   const pdf = await openPdf(blob);
@@ -61,11 +90,15 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
       const { text, heading } = await pageText(page);
       if (hasText(text)) {
         share("Reading the text", 0.5);
+        if (onSee) {
+          onSee.page(n, await renderPage(page, 1400));
+          onSee.words(await pageWords(page, n));
+        }
         all.full += `${text}\n`;
         if (n === 1) all.heading = heading;
       } else if (scanned < MAX_SCANNED_PAGES) {
         scanned++;
-        const read = await readInvoicePage(await renderPage(page, 2800), n === 1, share);
+        const read = await readInvoicePage(await renderPage(page, 2800), n === 1, share, onSee, n);
         all.full += `${read.full}\n`;
         all.header += read.header;
         all.items += `${read.items}\n`;

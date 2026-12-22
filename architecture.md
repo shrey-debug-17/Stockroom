@@ -149,5 +149,6 @@ of the three counts wins.
 - There is no password reset by email, because no mail service is set up.
 - Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
 - The Needs attention lists look at the 100 most recently changed invoices.
+- The boxes on an invoice are worked out in the browser (`client/src/ocr/locate.ts`) by matching the read values to the words' positions. They are not stored: after the app is reloaded, a photo shows them again only once "Read again" is used. A digital PDF always shows them.
 - OCR can misread characters such as B/8 and O/0. Look-alike product codes trigger a warning, but the review step is the real safeguard.
 - Files whose upload finished but were never attached to a record are not cleaned up.

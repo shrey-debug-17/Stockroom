@@ -8,6 +8,7 @@ export interface OcrLine {
   /** Vertical position as a fraction of the image height. */
   top: number;
   bottom: number;
+  words: { text: string; left: number; top: number; right: number; bottom: number }[];
 }
 
 let worker: Promise<Worker> | null = null;
@@ -45,7 +46,18 @@ export function recognise(
     const lines = (data.blocks ?? [])
       .flatMap((b) => b.paragraphs)
       .flatMap((p) => p.lines)
-      .map((l) => ({ text: l.text, top: l.bbox.y0 / image.height, bottom: l.bbox.y1 / image.height }));
+      .map((l) => ({
+        text: l.text,
+        top: l.bbox.y0 / image.height,
+        bottom: l.bbox.y1 / image.height,
+        words: l.words.map((w) => ({
+          text: w.text,
+          left: w.bbox.x0 / image.width,
+          top: w.bbox.y0 / image.height,
+          right: w.bbox.x1 / image.width,
+          bottom: w.bbox.y1 / image.height,
+        })),
+      }));
     return { text: data.text, lines, confidence: data.confidence };
   });
   queue = job.catch(() => undefined);

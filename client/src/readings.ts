@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { api, fetchFile, messageOf, refreshAll } from "./api";
+import { api, fetchFile, messageOf, refreshAll, type Invoice } from "./api";
+import type { Region } from "./ocr/image";
+import { locate, printedArea, type Finding, type Rect, type Word } from "./ocr/locate";
+import { openPdf, pageWords } from "./ocr/pdf";
 import { readInvoice, readLabel } from "./ocr/read";
 
 /**
@@ -40,18 +43,128 @@ async function run(id: string, work: (stillWanted: () => boolean) => Promise<voi
     put(id, null);
   } catch (error) {
     console.error("Reading failed", error);
-    if (stillWanted()) put(id, { state: "failed", message: messageOf(error) });
+    if (!stillWanted()) return;
+    show(id, null);
+    put(id, { state: "failed", message: messageOf(error) });
   }
+}
+
+/** What an invoice reading looked at and found, for the screen to show. Kept only while the app is open. */
+export interface Scan {
+  /** reading: OCR is running. reveal: the values are being lifted out. done: only the places are kept. */
+  phase: "reading" | "reveal" | "done";
+  turns: number;
+  startedAt: number;
+  pages: { number: number; url: string; width: number; height: number }[];
+  /** The part being read now. */
+  area: { page: number; region: Region } | null;
+  lines: Word[][];
+  /** Where in `lines` the latest pass starts. */
+  fresh: number;
+  findings: Finding[];
+  /** The printed part of the first page, without the table or hand around the paper. */
+  frame: Rect | null;
+}
+
+let scans: ReadonlyMap<string, Scan> = new Map();
+
+function show(id: string, change: Partial<Scan> | null): void {
+  const next = new Map(scans);
+  const before = next.get(id);
+  if (change && before) next.set(id, { ...before, ...change });
+  else if (change) next.set(id, { phase: "reading", turns: 0, startedAt: performance.now(), pages: [], area: null, lines: [], fresh: 0, findings: [], frame: null, ...change });
+  else next.delete(id);
+  // The pictures are only for the animation, and are let go once it is over.
+  for (const page of before?.pages ?? []) if (!next.get(id)?.pages.includes(page)) URL.revokeObjectURL(page.url);
+  scans = next;
+  listeners.forEach((l) => l());
+}
+
+export function useScan(id: string): Scan | undefined {
+  return useSyncExternalStore(
+    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    () => scans.get(id),
+  );
+}
+
+/** The animation is over, or was skipped: the form takes its place and keeps the boxes. */
+export function finishScan(id: string): void {
+  if (scans.has(id)) show(id, { phase: "done", pages: [], area: null, lines: [] });
+}
+
+const placing = new Set<string>();
+/** Finds the values on a digital PDF that wasn't read here, such as one that arrived by email. No OCR is needed. */
+export async function placeOnPdf(invoice: Invoice): Promise<void> {
+  if (!invoice.file || scans.has(invoice.id) || placing.has(invoice.id)) return;
+  placing.add(invoice.id);
+  try {
+    const pdf = await openPdf(await fetchFile(invoice.file.id));
+    try {
+      const lines: Word[][] = [];
+      for (let n = 1; n <= Math.min(pdf.numPages, 20); n++) lines.push(...(await pageWords(await pdf.getPage(n), n)));
+      if (!scans.has(invoice.id)) show(invoice.id, { phase: "done", findings: locate(lines, invoice) });
+    } finally {
+      await pdf.loadingTask.destroy();
+    }
+  } catch (error) {
+    console.error("Placing the values on the PDF failed", error); // the form works without the boxes
+  } finally {
+    placing.delete(invoice.id);
+  }
+}
+
+async function addPage(id: string, stillWanted: () => boolean, number: number, picture: HTMLCanvasElement): Promise<void> {
+  const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+  const small = document.createElement("canvas");
+  small.width = Math.round(picture.width * scale);
+  small.height = Math.round(picture.height * scale);
+  small.getContext("2d")?.drawImage(picture, 0, 0, small.width, small.height);
+  const blob = await new Promise<Blob | null>((done) => small.toBlob(done, "image/jpeg", 0.85));
+  const scan = scans.get(id);
+  if (!blob || !scan || !stillWanted() || scan.phase !== "reading") return;
+  show(id, { pages: [...scan.pages, { number, url: URL.createObjectURL(blob), width: small.width, height: small.height }] });
 }
 
 export function startInvoiceReading(invoiceId: string, fileId: string, options: { quarterTurns?: number; replace?: boolean } = {}): void {
   void run(
     invoiceId,
     async (stillWanted) => {
-      const text = await readInvoice(await fetchFile(fileId), options.quarterTurns ?? 0, (step, done) => {
-        if (stillWanted()) put(invoiceId, { state: "running", step, done });
-      });
-      if (stillWanted()) await api.invoices.applyReading.mutate({ id: invoiceId, text, replace: options.replace ?? false });
+      show(invoiceId, null);
+      show(invoiceId, { turns: options.quarterTurns ?? 0 });
+      let page = 1;
+      const pictures: Promise<void>[] = [];
+      const text = await readInvoice(
+        await fetchFile(fileId),
+        options.quarterTurns ?? 0,
+        (step, done) => {
+          if (stillWanted()) put(invoiceId, { state: "running", step, done });
+        },
+        {
+          page: (number, picture) => {
+            page = number;
+            pictures.push(addPage(invoiceId, stillWanted, number, picture).catch(() => undefined));
+          },
+          area: (region) => stillWanted() && show(invoiceId, { area: { page, region } }),
+          words: (lines) => {
+            const before = scans.get(invoiceId)?.lines ?? [];
+            const all = [...before, ...lines];
+            if (stillWanted()) show(invoiceId, { lines: all, fresh: before.length, frame: printedArea(all) });
+          },
+        },
+      );
+      if (!stillWanted()) return;
+      await api.invoices.applyReading.mutate({ id: invoiceId, text, replace: options.replace ?? false });
+      // Showing where each value came from is extra: if it fails, the reading still stands.
+      try {
+        await Promise.all(pictures);
+        const read = await api.invoices.get.query({ id: invoiceId });
+        const scan = scans.get(invoiceId);
+        const findings = scan ? locate(scan.lines, read) : [];
+        if (stillWanted() && scan) show(invoiceId, { phase: findings.length > 0 && scan.pages.length > 0 ? "reveal" : "done", findings, area: null });
+      } catch (error) {
+        console.error("Placing the values on the document failed", error);
+        if (stillWanted()) show(invoiceId, null);
+      }
     },
   );
 }
@@ -73,6 +186,7 @@ export function startLabelReading(photoId: string, fileId: string, quarterTurns 
 /** Drops the OCR result and opens the empty form instead. */
 export async function skipReading(kind: "invoice" | "label", id: string): Promise<void> {
   tickets.set(id, (tickets.get(id) ?? 0) + 1);
+  show(id, null);
   if (kind === "invoice") await api.invoices.applyReading.mutate({ id, text: { full: "" }, replace: false });
   else await api.receiving.applyReading.mutate({ photoId: id, text: "", barcode: "" });
   await refreshAll();
