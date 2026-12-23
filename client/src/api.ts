@@ -64,9 +64,9 @@ export function refuseLarge(file: Blob, megabytes: number): void {
   if (file.size > megabytes * MB) throw new Error(`That file is ${Math.ceil(file.size / MB)} MB. The most is ${megabytes} MB, so use a smaller one.`);
 }
 
-export async function uploadFile(file: Blob & { name?: string }): Promise<string> {
+export async function uploadFile(file: Blob & { name?: string }, kind?: "photo"): Promise<string> {
   refuseLarge(file, 25);
-  const response = await awakeFetch("/api/files", {
+  const response = await awakeFetch(kind ? `/api/files?for=${kind}` : "/api/files", {
     method: "POST",
     body: file,
     headers: { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name ?? "upload") },

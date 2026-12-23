@@ -146,6 +146,10 @@ since by default every thread that ever checked a password keeps its 32 MB.
 **Lists fetch only the fields they show**, and the stock check keeps a good result until stock changes,
 because Atlas's free plan limits how much can be read in a week.
 
+**Cards show a small copy of a photo** (`small_copy` in `services/files.py`): about 1000 pixels, made right after the upload,
+kept beside the original and deleted with it. The browser may keep it for a week. The original only comes when someone zooms
+in, and a photo taken on this device is shown from it (`client/src/photos.ts`).
+
 **A photo is read three times, and the readings correct each other** (`_find_lines` in
 `rules/invoice_parser.py`). Rows are matched by the number printed before them. The pass that looks
 only for codes counts twice when a code is spelled differently, unless two other readings agree. The

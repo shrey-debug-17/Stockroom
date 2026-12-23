@@ -356,17 +356,26 @@ def create_app(
             return message(401, "Sign in to continue.")
         # A badly encoded name is not worth losing the upload over.
         name = header_text(request, "x-file-name", 200) or "upload"
-        return json_response(await with_file(request, MAX_UPLOAD, storing, lambda data: files.save_file(db, file_store, actor, data, name)), 201)
+        saved = await with_file(request, MAX_UPLOAD, storing, lambda data: files.save_file(db, file_store, actor, data, name))
+        response = json_response(saved, 201)
+        if request.query_params.get("for") == "photo":
+            response.background = BackgroundTask(files.make_small_copy, db, file_store, saved["id"])
+        return response
 
     @guarded
     async def get_file(request: Request) -> Response:
         db, actor = await who(request)
         if not actor:
             return message(401, "Sign in to continue.")
-        file = await run_in_threadpool(files.read_file_for, db, file_store, actor, request.path_params["id"])
+        small = request.query_params.get("size") == "small"
+        file = await run_in_threadpool(files.read_small_for if small else files.read_file_for, db, file_store, actor, request.path_params["id"])
         if not file:
             return message(404, "File not found.")
-        return Response(file["bytes"], media_type=file["mime"], headers={"Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox"})
+        headers = {"Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; sandbox"}
+        if small:
+            # A photo never changes, so this person's browser keeps the small copy instead of asking again.
+            headers["Cache-Control"] = "private, max-age=604800, immutable"
+        return Response(file["bytes"], media_type=file["mime"], headers=headers)
 
     @guarded
     async def invoice_report(request: Request) -> Response:

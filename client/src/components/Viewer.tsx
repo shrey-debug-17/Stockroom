@@ -12,6 +12,7 @@ export function Viewer({
   ratio,
   frame = null,
   target = null,
+  onCloser,
   children,
 }: {
   /** Width over height of the first page, once known. */
@@ -20,6 +21,8 @@ export function Viewer({
   frame?: Rect | null;
   /** A place to bring into view, such as where the value being checked is printed. */
   target?: Rect | null;
+  /** Called when someone zooms in or fills the screen: now more detail is worth its download. */
+  onCloser?: () => void;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -76,6 +79,10 @@ export function Viewer({
     const width = s.offsetWidth;
     setView({ zoom: Math.min(MOST, Math.max(1, z)), x: (p.scrollLeft + px * p.clientWidth - s.offsetLeft) / width, y: ((p.scrollTop + py * p.clientHeight - s.offsetTop) * shape) / width, px, py, smooth: false });
   };
+  const closer = full || zoom > first * 1.2;
+  useEffect(() => {
+    if (closer) onCloser?.();
+  }, [closer]);
   const latest = useRef({ zoom, zoomAt });
   latest.current = { zoom, zoomAt };
 

@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LabelRect } from "../ocr/labelFinder";
 import { fetchFile, messageOf } from "../api";
+import { isWhole, orFromServer, photoUrl } from "../photos";
 import { around, type Finding, type Rect } from "../ocr/locate";
 import { openPdf, renderPage } from "../ocr/pdf";
 import { Viewer } from "./Viewer";
@@ -9,12 +10,14 @@ import { Viewer } from "./Viewer";
  * Shows the original document or photo, whole, with ways to zoom in (Viewer).
  * `outlines` marks labels on a photo as it was taken. With `onMarks`, tapping the photo adds a
  * mark and tapping a mark removes it, so a person can correct the count. `findings` boxes the
- * values read from an invoice, and `look` is the one being checked.
+ * values read from an invoice, and `look` is the one being checked. A `photo` of boxes opens as a
+ * small copy and gets its full detail when someone zooms in.
  */
 export function FileView({
   fileId,
   mime,
   alt,
+  photo = false,
   quarterTurns = 0,
   outlines = [],
   onMarks,
@@ -25,6 +28,7 @@ export function FileView({
   fileId: string;
   mime: string;
   alt: string;
+  photo?: boolean;
   quarterTurns?: number;
   outlines?: LabelRect[];
   onMarks?: ((marks: LabelRect[]) => void) | undefined;
@@ -48,7 +52,7 @@ export function FileView({
             onMarks([...outlines, { x: clamp(x, size), y: clamp(y, height), w: size, h: height }]);
           }}
         >
-          <img src={`/api/files/${fileId}`} alt={alt} draggable={false} />
+          <img src={photo ? photoUrl(fileId) : `/api/files/${fileId}`} alt={alt} draggable={false} onError={orFromServer(fileId)} />
           {outlines.map((r, i) => (
             <button
               key={`${r.x}-${r.y}`}
@@ -77,23 +81,30 @@ export function FileView({
   // Pages are stacked, so a place on page 3 is two pages further down.
   const target = spot ? { ...spot, y: spot.y + looked.page - 1 } : null;
   if (mime === "application/pdf") return <PdfPages fileId={fileId} boxes={boxes} target={target} />;
-  return <Photo src={`/api/files/${fileId}`} alt={alt} turns={outlines.length > 0 ? 0 : quarterTurns} frame={frame} target={target} outlines={outlines} boxes={boxes(1)} />;
+  return <Photo key={fileId} fileId={fileId} small={photo} alt={alt} turns={outlines.length > 0 ? 0 : quarterTurns} frame={frame} target={target} outlines={outlines} boxes={boxes(1)} />;
 }
 
 const place = (r: Rect) => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
 
-function Photo({ src, alt, turns, frame, target, outlines, boxes }: { src: string; alt: string; turns: number; frame: Rect | null; target: Rect | null; outlines: LabelRect[]; boxes: ReactNode }) {
+function Photo({ fileId, small, alt, turns, frame, target, outlines, boxes }: { fileId: string; small: boolean; alt: string; turns: number; frame: Rect | null; target: Rect | null; outlines: LabelRect[]; boxes: ReactNode }) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [first] = useState(() => (small ? photoUrl(fileId) : `/api/files/${fileId}`));
+  const [whole, look] = useWhole(fileId, small && !isWhole(first));
   const sideways = turns % 2 !== 0;
   const ratio = natural && (sideways ? natural.h / natural.w : natural.w / natural.h);
   return (
-    <Viewer ratio={ratio} frame={frame} target={target}>
-      <div className="sheet-page" style={{ aspectRatio: ratio ?? 0.7 }}>
+    <Viewer ratio={ratio} frame={frame} target={target} onCloser={look}>
+      <div className={`sheet-page ${small && !natural ? "is-coming" : ""}`} style={{ aspectRatio: ratio ?? 0.7 }}>
         <img
-          src={src}
+          src={whole ?? first}
           alt={alt}
           draggable={false}
-          onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+          // Only the photos near the screen load, so the ones being looked at come first.
+          loading={small ? "lazy" : undefined}
+          decoding={small ? "async" : undefined}
+          onError={small && !whole ? orFromServer(fileId) : undefined}
+          // The original has the same shape as its small copy: taking its size too would undo the zoom.
+          onLoad={(e) => (small && natural) || setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           // A picture turned on its side is as wide as the page is tall.
           style={{ width: sideways && natural ? `${(natural.w / natural.h) * 100}%` : "100%", rotate: `${turns * 90}deg` }}
         />
@@ -107,6 +118,35 @@ function Photo({ src, alt, turns, frame, target, outlines, boxes }: { src: strin
       </div>
     </Viewer>
   );
+}
+
+/** The original of a photo, fetched the first time someone looks closer. Until it's here, the small copy stays. */
+function useWhole(fileId: string, wanted: boolean): [string | null, () => void] {
+  const [url, setUrl] = useState<string | null>(null);
+  const state = useRef<{ asked: boolean; gone: boolean; url: string | null }>({ asked: false, gone: false, url: null });
+  useEffect(() => {
+    const s = state.current;
+    s.gone = false;
+    return () => {
+      s.gone = true;
+      if (s.url) URL.revokeObjectURL(s.url);
+    };
+  }, []);
+  const look = () => {
+    const s = state.current;
+    if (!wanted || s.asked) return;
+    s.asked = true;
+    void (async () => {
+      const next = URL.createObjectURL(await fetchFile(fileId));
+      const picture = new Image();
+      picture.src = next;
+      await picture.decode(); // ready to draw, so the swap doesn't flash
+      if (s.gone) return URL.revokeObjectURL(next);
+      s.url = next;
+      setUrl(next);
+    })().catch(() => (s.asked = false)); // no signal: tried again at the next zoom
+  };
+  return [url, look];
 }
 
 function middle(values: number[]): number {

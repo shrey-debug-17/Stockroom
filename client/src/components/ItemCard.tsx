@@ -48,6 +48,7 @@ export function ItemCard({ item, batch }: { item: Item; batch: Batch }) {
             <FileView
               fileId={item.fileId}
               mime="image/jpeg"
+              photo
               alt={`Label photo for ${title}`}
               quarterTurns={turns}
               outlines={marks ?? found}

@@ -28,9 +28,12 @@ def open_picture(data: bytes, long_side: int):
         raise ValueError("That picture couldn't be read.") from error
 
 
-def jpeg_of(data: bytes, long_side: int, quality: int = 72) -> tuple[bytes, int, int]:
-    """A smaller JPEG of it. Returns (bytes, width, height)."""
+def jpeg_of(data: bytes, long_side: int, quality: int = 72, progressive: bool = False) -> tuple[bytes, int, int]:
+    """
+    A smaller JPEG of it. Returns (bytes, width, height). On a slow connection a progressive one
+    shows the whole picture at once and gets sharper, instead of filling in from the top.
+    """
     image = open_picture(data, long_side).convert("RGB")
     out = io.BytesIO()
-    image.save(out, "JPEG", quality=quality, optimize=True)
+    image.save(out, "JPEG", quality=quality, optimize=True, progressive=progressive)
     return out.getvalue(), image.width, image.height

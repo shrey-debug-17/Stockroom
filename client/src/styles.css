@@ -217,6 +217,11 @@ input[type="checkbox"], input[type="radio"] { width: 1.35rem; height: 1.35rem; m
 .viewer-pane:focus-visible { outline-offset: -3px; }
 .viewer-sheet { flex: none; display: grid; gap: 0.5rem; margin: auto; }
 .sheet-page { position: relative; overflow: hidden; background: #fff; }
+/* A photo on its way: a quiet grey that breathes, instead of white. */
+.sheet-page.is-coming { background: #c9cdc8; animation: coming 1.2s ease-in-out infinite alternate; }
+/* With its full area from the start, the browser knows when it comes near the screen. */
+.sheet-page.is-coming img { height: 100%; }
+@keyframes coming { to { background: #dfe2de; } }
 .sheet-page img { position: absolute; left: 50%; top: 50%; width: 100%; height: auto; max-width: none; translate: -50% -50%; }
 .viewer-tools { display: flex; background: var(--frame); }
 .viewer-tools button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.75rem; padding: 0 0.7rem; border: 0; border-left: 1px solid rgb(255 255 255 / 0.12); background: none; color: #fff; font: inherit; font-size: 0.9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; }

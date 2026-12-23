@@ -117,7 +117,7 @@ def test_signed_out_visitors_get_nothing(server, teams):
             response = p.raw(name, json.dumps(calls(ids).get(name, {})))
             assert response.status_code == 401, name
             assert "data" not in response.json()
-    for path in (f"/api/files/{ids['file']}", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", "/api/reports/summary.xlsx",
+    for path in (f"/api/files/{ids['file']}", f"/api/files/{ids['file']}?size=small", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", "/api/reports/summary.xlsx",
                  f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/training/boxes.zip", "/api/backup.zip", "/api/suppliers/acme/logo"):
         assert server.person().send("GET", path).status_code == 401, path
     assert server.person().send("POST", "/api/files", content=png(9)).status_code == 401
@@ -135,7 +135,7 @@ def test_another_team_can_neither_see_nor_change_anything(server, teams):
         text = stranger.raw(name, json.dumps(data)).text
         assert not any(v in text for k, v in ids.items() if k not in ("key", "supplier", "product")), name
         assert "ACCESS-1" not in text and "AC-1" not in text, name
-    for path in (f"/api/files/{ids['file']}", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/suppliers/acme/logo"):
+    for path in (f"/api/files/{ids['file']}", f"/api/files/{ids['file']}?size=small", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/suppliers/acme/logo"):
         assert stranger.send("GET", path).status_code == 404, path
     assert b"ACCESS-1" not in stranger.send("GET", "/api/reports/summary.xlsx").content
     assert everything(server, team_id) == before

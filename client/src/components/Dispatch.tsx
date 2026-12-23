@@ -1,8 +1,8 @@
 import { Check, FileDown, PackagePlus, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Procedures } from "../api-contract";
-import { messageOf, queryClient, trpc, uploadFile } from "../api";
-import { shrinkPhoto } from "../shrinkPhoto";
+import { messageOf, queryClient, trpc } from "../api";
+import { orFromServer, photoUrl, uploadPhoto } from "../photos";
 import { CameraButton } from "./CameraButton";
 import { toast } from "./toast";
 import { ConfirmButton, LoadError, Loading, show, when } from "./ui";
@@ -94,7 +94,7 @@ function Packing({ d }: { d: Dispatch }) {
   const addPhoto = async (file: File) => {
     setBusy(true);
     try {
-      const fileId = await uploadFile(await shrinkPhoto(file));
+      const fileId = await uploadPhoto(file);
       await trpc.dispatch.addPhoto.mutate({ challanId: d.challanId, fileId });
       await refresh();
     } catch (error) {
@@ -242,7 +242,7 @@ function PhotoCard({ challanId, photo, n, d, locked = false }: { challanId: stri
         <p className="quiet">This photo was deleted 72 hours after upload to save space. What was packed is kept.</p>
       ) : (
         <a href={`/api/files/${photo.fileId}`} target="_blank" rel="noreferrer" className="dispatch-img">
-          <img src={`/api/files/${photo.fileId}`} alt={`Products going out, photo ${n}`} loading="lazy" />
+          <img src={photoUrl(photo.fileId)} alt={`Products going out, photo ${n}`} loading="lazy" decoding="async" onError={orFromServer(photo.fileId)} />
         </a>
       )}
       {photo.boxes.map((b, i) => (

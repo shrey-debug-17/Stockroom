@@ -1,15 +1,27 @@
 """Uploaded files: their records in MongoDB, and their bytes on disk or in GridFS."""
 
 import hashlib
+import logging
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import Protocol
 
 from bson import ObjectId
+from gridfs.errors import NoFile
 
 from ..core import Actor, invalid, object_id, stamp
 from ..rules.js import re
+from .pictures import jpeg_of
+
+log = logging.getLogger("stockroom")
+
+SMALL = ".small"
+"""Ends the key of a photo's small copy, which stands beside the original and is deleted with it."""
+SMALL_SIDE = 1000
+SMALL_ENOUGH = 150_000
+"""A photo of at most this many bytes is its own small copy."""
 
 
 class FileStore(Protocol):
@@ -18,7 +30,7 @@ class FileStore(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
     def get(self, key: str) -> bytes: ...
     def remove(self, key: str) -> None:
-        """Deletes the contents. Deleting contents that are already gone is not an error."""
+        """Deletes the contents and their small copy. Deleting what is already gone is not an error."""
 
 
 class LocalFileStore:
@@ -28,7 +40,7 @@ class LocalFileStore:
         self.root = Path(root)
 
     def _path(self, key: str) -> Path:
-        if not re.fullmatch(r"[a-f0-9]{24}/[a-f0-9-]{36}", key):
+        if not re.fullmatch(r"[a-f0-9]{24}/[a-f0-9-]{36}(?:\.small)?", key):
             raise ValueError("Invalid storage key")
         return self.root / key
 
@@ -43,7 +55,8 @@ class LocalFileStore:
         return self._path(key).read_bytes()
 
     def remove(self, key: str) -> None:
-        self._path(key).unlink(missing_ok=True)
+        for name in (key, key + SMALL):
+            self._path(name).unlink(missing_ok=True)
 
 
 class MongoFileStore:
@@ -63,7 +76,7 @@ class MongoFileStore:
 
     def remove(self, key: str) -> None:
         bucket = self.bucket()
-        for f in bucket.find({"filename": key}):
+        for f in bucket.find({"filename": {"$in": [key, key + SMALL]}}):
             try:
                 bucket.delete(f._id)
             except Exception:  # noqa: BLE001 - already gone
@@ -118,3 +131,62 @@ def read_file_for(db, store: FileStore, actor: Actor, id: str) -> dict | None:
     if not file or file.get("removedAt"):
         return None
     return {"mime": file["mime"], "bytes": store.get(file["storageKey"])}
+
+
+_making_small = threading.Lock()
+"""One small copy at a time: whoever else asks for the same photo then finds it ready."""
+
+
+def _stored_small(store: FileStore, key: str) -> bytes | None:
+    try:
+        return store.get(key + SMALL)
+    except (FileNotFoundError, NoFile):
+        return None
+
+
+def small_copy(db, store: FileStore, file: dict) -> bytes | None:
+    """
+    A photo at the size a card on the screen shows it, a fifth or less of the download. Made the
+    first time it's needed and kept. None when the photo itself will do, or can't be opened.
+    """
+    if not file["mime"].startswith("image/") or file["size"] <= SMALL_ENOUGH:
+        return None
+    key = file["storageKey"]
+    small = _stored_small(store, key)
+    if small is not None:
+        return small
+    with _making_small:
+        small = _stored_small(store, key)
+        if small is not None:
+            return small
+        try:
+            small = jpeg_of(store.get(key), SMALL_SIDE, progressive=True)[0]
+        except ValueError:
+            return None
+        try:
+            store.put(key + SMALL, small)
+            if db.files.find_one({"_id": file["_id"], "removedAt": {"$exists": True}}, {"_id": 1}):
+                store.remove(key)  # the photo was deleted while its copy was being made
+        except Exception as error:  # noqa: BLE001 - it can still be shown, and is made again next time
+            log.error("Couldn't keep a photo's small copy: %s", error)
+        return small
+
+
+def make_small_copy(db, store: FileStore, id: str) -> None:
+    """Right after a box photo is uploaded, so that it's ready before anyone opens the delivery."""
+    try:
+        file = db.files.find_one({"_id": ObjectId(id), "removedAt": {"$exists": False}}, {"mime": 1, "size": 1, "storageKey": 1})
+        if file:
+            small_copy(db, store, file)
+    except Exception as error:  # noqa: BLE001 - it is made when the photo is first shown instead
+        log.error("Couldn't make a photo's small copy: %s", error)
+
+
+def read_small_for(db, store: FileStore, actor: Actor, id: str) -> dict | None:
+    """The photo as a card shows it. Anything that isn't a photo comes as it is."""
+    oid = object_id(id)
+    file = db.files.find_one({"_id": oid, "teamId": actor.team_id}, {"mime": 1, "size": 1, "storageKey": 1, "removedAt": 1}) if oid else None
+    if not file or file.get("removedAt"):
+        return None
+    small = small_copy(db, store, file)
+    return {"mime": "image/jpeg", "bytes": small} if small is not None else {"mime": file["mime"], "bytes": store.get(file["storageKey"])}
