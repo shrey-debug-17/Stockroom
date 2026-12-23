@@ -4,7 +4,7 @@ to a review screen, and a field that can't be read stays empty instead of being 
 """
 
 import math
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
 from .dates import find_dates
 from .js import bounded, first_word, re
@@ -40,7 +40,7 @@ TITLE = re.compile(
     r"^(?:(?:tax|proforma|commercial|retail|gst)\s+)?invoice\b|original\s+for|duplicate\s+for|triplicate|e-?\s?invoice|delivery\s+challan|^page\b|bill\s+of\s+supply",
     re.I,
 )
-BUYER_LABEL = re.compile(r"\b(?:buyer(?!'?s?\s*(?:order|ref|p\.?\s?o\b))|bill(?:ed)?\s*to|ship(?:ped)?\s*to|consignee|customer|deliver(?:y|ed)?\s*(?:to|at)|sold\s*to)\b", re.I)
+BUYER_LABEL = re.compile(r"\b(?:buyer(?!'?s?\s*(?:order|ref|p\.?\s?o\b))|bill(?:ed)?\s*to|ship(?:ped)?\s*to|consignee|customer(?!'?s?\s*(?:code|id|no|number|ref(?:erence)?|order|p\.?\s?o)\b)|deliver(?:y|ed)?\s*(?:to|at)|sold\s*to)\b", re.I)
 ADDRESS = re.compile(
     r"\b(?:plot|floor|road|rd|street|nagar|sector|phase|industrial\s+(?:area|estate)|building|bldg|tower|near|opp|dist|taluka|village|pin(?:code)?|state\s*(?:name)?|midc|gidc|survey|gala|unit\s+no|shop|block|lane|marg|chowk)\b|\b\d{6}\b",
     re.I,
@@ -108,7 +108,7 @@ def _tidy_supplier(name: str) -> str:
 
 
 SELLER_LABEL = re.compile(
-    r"\b(?:regd?\.?|registered|register|head|corporate)\s*office\b|\b(?:dispatch|despatch|patch|shipped|sent)\s+from\b|^\W*from\s*:|\b(?:works|factory)\s*[:\-]",
+    r"\b(?:regd?\.?|registered|register|head|corporate)\s*office\b|\b(?:dispatch|despatch|patch|shipped|sent)\s+from\b|^\W*from\s*(?::|(?:to)?\W*$)|\b(?:works|factory)\s*[:\-]",
     re.I,
 )
 """Labels that name the seller's own premises: the company name is beside or under them."""
@@ -245,6 +245,12 @@ def find_supplier(passes: list[list[str]], heading: str = "") -> str:
             else:
                 totals[key] = dict(candidate)
     ranked = sorted(totals.values(), key=lambda c: -c["score"])
+    # A logo often shows only the first word or two of the company's full name, printed beside its address.
+    logo = re.sub(r"[^a-z0-9]", "", from_heading.lower())
+    if len(logo) >= 4 and not SUFFIX.search(from_heading):
+        full = next((c["name"] for c in ranked if c["score"] > -8 and re.sub(r"[^a-z0-9]", "", c["name"].lower()).startswith(logo)), "")
+        if full:
+            return full
     # The largest name-like heading stands unless the text names a company clearly elsewhere.
     if from_heading and not (ranked and ranked[0]["score"] >= 8):
         return from_heading
@@ -347,8 +353,27 @@ def _join_slashes(line: str) -> str:
     return re.sub(r"\s*/\s*", "/", line)
 
 
+_TITLE_AND_NUMBER = re.compile(r"(?<!way\s)(?<!proforma\s)\b[il1|]nv[o0][il1|]ce\s*[:\-]?\s*(?<![A-Za-z])([A-Z0-9][A-Z0-9/\-_.]*\d)(?![\w/%.,-])\s*(\S?)", re.I)
+
+
+def _number_beside_title(passes: list[list[str]]) -> str:
+    """The number printed straight after the title, with no "No." between them: "Invoice IN2612-0099"."""
+    found: list[str] = []
+    for line in (_join_slashes(line) for lines in passes for line in lines):
+        m = _TITLE_AND_NUMBER.search(line)
+        if not m or re.match(r"^(?:20)?\d{2}[/-](?:20)?\d{2}$", m[1]) or _number_shape(m[1]) < 0:
+            continue
+        # Digits alone have to end the line, and not be a year: "Invoice 1045", not "Invoice 2026".
+        plain = re.match(r"^\d+$", m[1]) is not None
+        if len(re.findall(r"\d", m[1])) >= 3 and not (plain and (m[2] or re.match(r"^20\d\d$", m[1]))):
+            # A photo's reading can leave a gap inside the number: "Invoice IN261 2-0099".
+            rest = re.match(r"^\d{1,6}[-/]\d{1,8}$", line[m.end(1) :].strip())
+            found.append(m[1] + rest[0] if rest and not re.search(r"[-/]", m[1]) and not find_dates(rest[0]) else m[1])
+    return max(found, key=lambda n: (_number_shape(n), len(n)), default="")
+
+
 def find_invoice_number(passes: list[list[str]]) -> str:
-    invoice = _labelled_number(passes, INVOICE_LABEL, OTHER_REF_LABEL)
+    invoice = _labelled_number(passes, INVOICE_LABEL, OTHER_REF_LABEL) or _number_beside_title(passes)
     if invoice:
         return invoice
     # The label itself was unreadable: accept only a token with a full financial-year pattern.
@@ -619,35 +644,166 @@ def _quantity_from_money(line: str) -> float | None:
     return None
 
 
-def _plain_numbers(line: str) -> list[float]:
+class _Figure(NamedTuple):
+    """A number in a row, and how it is written: "240" looks like a count, "3,125.00" like a price."""
+
+    value: float
+    looks: int
+    percent: bool
+
+
+_FIGURE = re.compile(r"(?<![\w/-])(\d[\d,]*)(\.\d+)?(?![\w/-])(\s?%)?")
+_ROW_NUMBER = re.compile(r"^\W*\d{1,3}(?![\d,]|\.\d)\W*(?=\S*[A-Za-z])")
+
+
+def _figures(line: str) -> list[_Figure]:
     out = []
-    for n in re.findall(r"(?<![\w/-])\d[\d,]*(?:\.\d+)?(?![\w/-])", line):
-        try:
-            value = float(n.replace(",", ""))
-        except ValueError:
-            continue
+    for m in _FIGURE.finditer(line):
+        value = float(m[1].replace(",", "") + (m[2] or ""))
         if math.isfinite(value):
-            out.append(value)
+            decimals = (m[2] or "")[1:]
+            # Whole, "7.000", "7.00" and "432.50": from a count of pieces to an amount of money.
+            looks = 0 if not decimals else 3 if int(decimals) else 1 if len(decimals) == 3 else 2
+            out.append(_Figure(value, looks, bool(m[3])))
+    return out[:14]  # a row has about eight, and every three of them are tried
+
+
+QTY_HEAD = re.compile(r"\b(?:[qog][tl]y|quantity|qnty|qnt)\b", re.I)
+PRICE_HEAD = re.compile(r"\bu\s?\.?\s?p\b|\b(?:price|rate|cost)\b", re.I)
+_TAX_RATE_HEAD = re.compile(r"\b(?:[csu]t?gst|igst|gst|cess|tax|vat|duty)\s*(?:\(?%\)?\s*)?(?:rate|cost|price)\b", re.I)
+
+
+class Columns(NamedTuple):
+    """Where the quantity stands, by the table's own headings. Both are true when they don't tell."""
+
+    before_price: bool = True
+    after_price: bool = True
+    discount: bool = False
+
+
+def read_columns(lines: list[str]) -> Columns:
+    """
+    Most invoices print "Qty Rate Amount", but many programs print the price first: "U.P. (net) Qty
+    Total", "Rate / Item Qty Taxable Value", "Unit Price Qty Net Amount". Quantity x price gives the
+    amount either way round, so only the headings, or how the numbers are written, tell them apart.
+    """
+    discount = any(is_table_header(line) and re.search(r"\bdis(?:c|count)?\b", line, re.I) for line in lines)
+    for line in lines:
+        # The rate of a tax isn't a price: "GST Rate Quantity Rate per Amount".
+        heads = _TAX_RATE_HEAD.sub(" ", line)
+        qty = QTY_HEAD.search(heads)
+        prices = [m.start() for m in PRICE_HEAD.finditer(heads)]
+        if qty and prices and not _MONEY.search(line):
+            return Columns(any(p > qty.start() for p in prices), any(p < qty.start() for p in prices), discount)
+    return Columns(discount=discount)
+
+
+_Worth = tuple[int, int, int, bool, int]
+
+
+def _workable_quantities(line: str, columns: Columns) -> dict[float, _Worth]:
+    """Every number that gives the amount when multiplied by a price, and how well it fits the part."""
+    figures = _figures(line)
+    numbered = _ROW_NUMBER.match(line) is not None
+    # The amount can be less than quantity x price by a discount, and more by the tax.
+    off = [1.0] + [1 - f.value / 100 for f in figures if 0 < f.value < 100 and (f.percent or columns.discount)]
+    tax = [1.0] + [1 + f.value / 100 for f in figures if f.percent and 0 < f.value <= 40]
+    shares = {o * t for o in off for t in tax} - {1.0}
+    out: dict[float, _Worth] = {}
+    for i, x in enumerate(figures):
+        for j in range(i + 1, len(figures)):
+            y = figures[j]
+            product = x.value * y.value
+            if product <= 0 or x.percent or y.percent:
+                continue
+            for amount in figures[j + 1 :]:
+                if amount.value <= 0 or amount.percent:
+                    continue
+                away = abs(product - amount.value) / amount.value
+                if away <= 0.01:
+                    fits = 3 if away <= 0.0005 else 2
+                elif any(abs(product * share - amount.value) <= 0.0005 * amount.value + 0.01 for share in shares):
+                    fits = 1
+                else:
+                    continue
+                for qty, price, allowed, usual in ((x, y, columns.before_price, 1), (y, x, columns.after_price, 0)):
+                    # The number a row starts with is its own, unless nothing else fits.
+                    own = numbered and i == 0
+                    if not allowed or (own and (qty.value == 1 or qty is y)):
+                        continue
+                    worth = (fits, 0 if own else 1, price.looks - qty.looks, qty.value == 1 != price.value, usual)
+                    out[qty.value] = max(worth, out.get(qty.value, worth))
     return out
 
 
-def _quantity_by_arithmetic(line: str) -> float | None:
-    """With no unit printed, the quantity is the number where quantity x rate gives the amount."""
-    numbers = _plain_numbers(line)[:14]  # a row has about eight, and every three of them are tried
-    for q in range(len(numbers)):
-        for r in range(q + 1, len(numbers)):
-            for a in range(r + 1, len(numbers)):
-                qty, rate, amount = numbers[q], numbers[r], numbers[a]
-                if qty > 0 and rate > 0 and amount > 0 and not (qty == 1 and q == 0) and abs(qty * rate - amount) <= 0.01 * amount:
-                    return qty
+_COUNT = re.compile(r"^[1-9]\d{0,4}$")
+_LIKE_MONEY = re.compile(r"^\W*[\dOoQSlIB,]*\d[\dOoQSlIB,]*[.,][\dOoQSlIB]{2}\W*$")
+
+
+def _quantity_between(line: str, columns: Columns) -> float | None:
+    """
+    With a price or amount misread, nothing works out. The headings still tell where the quantity
+    is: a whole number right between price and amount, or right before the two.
+    """
+    if columns.before_price == columns.after_price:
+        return None
+    words = line.split()
+    money = [_LIKE_MONEY.match(w) is not None for w in words]
+    for i, word in enumerate(words):
+        if columns.after_price:
+            beside = 0 < i < len(words) - 1 and money[i - 1] and money[i + 1]
+        else:
+            beside = 0 < i < len(words) - 2 and money[i + 1] and money[i + 2] and len(word) not in (4, 6, 8)  # an HSN code
+        if beside and _COUNT.match(word):
+            return float(word)
     return None
+
+
+def _read_quantity(line: str, columns: Columns) -> tuple[float | None, "re.Match[str] | None"]:
+    """The quantity in a row, and where it is printed with its unit, if it is."""
+    printed = list(QTY_WITH_UNIT.finditer(line))
+    workable = _workable_quantities(line, columns)
+    best = max(workable, key=lambda q: workable[q], default=None)
+    if not printed:
+        return best if best is not None else _quantity_between(line, columns), None
+    # "Sensor Cable 5 Mtr 10 Nos 450.00 4,500.00": the 10 gives the amount, the 5 is only a length.
+    proven = max((m for m in printed if _number(m[1]) in workable), key=lambda m: workable[_number(m[1])], default=None)
+    if proven:
+        return _number(proven[1]), proven
+    if best is not None and workable[best][0] == 3:
+        return best, None
+    # "10 Nos 450.00 Nos 4,500.00" names the unit again after the price.
+    last = printed[-1]
+    again = re.search(rf"\b{last[2]}\b", line[: last.start()], re.I) is not None and _MONEY.fullmatch(last[1]) is not None
+    if again and len(printed) > 1:
+        printed.pop()
+    elif again:
+        return _quantity_from_money(line), None  # only the price is left: the quantity before it was unreadable
+    counted = [m for m in printed if normalise_unit(m[2]) == "units"]
+    match = (counted or printed[:1])[-1]
+    # "5.00 Nos." split over two lines reads as "00 Nos."; nobody invoices none of a thing.
+    return _number(match[1]) or _quantity_from_money(line), match
 
 
 def _number(text: str) -> float:
     return float(text.replace(",", ""))
 
 
-def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
+_TAX_NAME = re.compile(r"\b(?:[cis]|ut)?gst\b\s*@?", re.I)
+
+
+def _without_tax_name(line: str, columns: Columns) -> str:
+    """
+    A product's row that names its tax ("Sensor 5.00 1,250.00 IGST 18% 6,250.00") isn't the summary
+    of taxes under the table, nor the line with a GST number. The rate itself stays.
+    """
+    plain = _TAX_NAME.sub(" ", line)
+    if plain == line or ROWS_END.search(plain) or TAX_LABEL.search(plain) or not code_tokens(plain):
+        return line
+    return plain if _read_quantity(plain, columns)[0] is not None else line
+
+
+def _read_rows(lines: list[str], needs_header: bool, columns: Columns = Columns()) -> list[SuggestedLine]:
     header = next((i for i, l in enumerate(lines) if is_table_header(l)), -1)
     if header < 0 and needs_header:
         return []
@@ -667,6 +823,7 @@ def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
             continue
         if page_top:
             continue
+        raw = _without_tax_name(raw, columns)
         if ROWS_END.search(raw):
             if rows:
                 break
@@ -695,20 +852,13 @@ def _read_rows(lines: list[str], needs_header: bool) -> list[SuggestedLine]:
         if TAX_LABEL.search(line) or re.search(r"\b(?:batch|lot|serial|s/n)\b(?![\w-])", line, re.I):
             continue
 
-        unit_match = QTY_WITH_UNIT.search(line)
         decimals = [m[0] for m in THREE_DECIMALS.finditer(line)]
         # A serial number is a product code's last resort: they are printed beside each other.
         codes = code_tokens(line)
         codes = [c for c in codes if serial_tokens(c) != [c.upper()]] or codes
-        if unit_match:
-            qty: float | None = _number(unit_match[1])
-            if qty == 0:
-                # "5.00 Nos." split over two lines reads as "00 Nos."; nobody invoices none of a thing.
-                qty = _quantity_from_money(line)
-        else:
-            qty = _quantity_by_arithmetic(line)
-            if qty is None and len(decimals) == 1 and codes:
-                qty = _number(decimals[0])
+        qty, unit_match = _read_quantity(line, columns)
+        if qty is None and unit_match is None and len(decimals) == 1 and codes:
+            qty = _number(decimals[0])
         unit = normalise_unit(unit_match[2]) if unit_match else "units"
         code = codes[0] if codes else ""
         starts_row = code != "" or (qty is not None and re.search(r"[A-Za-z]{3}", QTY_WITH_UNIT.sub("", line, count=1)) is not None)
@@ -775,6 +925,7 @@ def _describe(line: str, code: str, quantity: str | None) -> str:
         at = rest.find(quantity)
         rest = rest[: max(at, 0)] or rest.replace(quantity, " ", 1)
     words = re.sub(r"[|[\]{}]", " ", rest)
+    words = re.sub(r"(?:\brs\b\.?|\binr\b|₹)(?=\s*[\d,]*\d)", " ", words, flags=re.I)
     words = re.sub(r"(?<![\w-])\d{1,3}(?:,\d{2,3})+(?:\.\d+)?(?![\w-])|(?<![\w-])\d+\.\d+(?![\w-])", " ", words)
     words = re.sub(r"(?<![\w-])[\d,.]+%?(?![\w-])", " ", words)
     words = _DESCRIBE_UNITS.sub(" ", words)
@@ -946,10 +1097,13 @@ def _find_lines(text: InvoiceText, rule: SupplierRule | None) -> list[SuggestedL
     def by_rule(lines: list[str]) -> list[SuggestedLine]:
         return rule.rows(lines) if rule else []
 
-    ruled = [by_rule(to_lines(text["full"])), by_rule(to_lines(text["items"])) if text.get("items") else []]
+    full, items = to_lines(text["full"]), to_lines(text.get("items") or "")
+    ruled = [by_rule(full), by_rule(items)]
     found = any(ruled)
-    from_full = ruled[0] if found else _read_rows(to_lines(text["full"]), True)
-    from_items = ruled[1] if found else (_read_rows(to_lines(text["items"]), False) if text.get("items") else [])
+    # Whichever reading saw the headings tells it for both.
+    columns = read_columns([*full, *items])
+    from_full = ruled[0] if found else _read_rows(full, True, columns)
+    from_items = ruled[1] if found else _read_rows(items, False, columns)
     focused = [rule.code(c) if rule else c for c in _focused_codes(text["codes"])] if text.get("codes") else []
 
     # The pass that read more complete rows leads; the other fills in what it missed.
