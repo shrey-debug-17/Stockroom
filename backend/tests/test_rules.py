@@ -125,7 +125,7 @@ def test_challan_register():
     assert [l["qty"] for l in challans[2]["lines"]] == [None, None]
     assert challans[2]["lines"][0]["note"] == "One quantity (1) is written for XY-1, XY-2. Write each model's quantity in the sheet."
     assert [status_kind(s) for s in ["FOR TRIAL", "for trail", "WILL GET BACK", "given on loan", "DEMO UNIT", "for testing"]] == ["trial"] * 6
-    assert status_kind("1 is in kalin Technology and 1 is in Tulasi Laser") == "trial"
+    assert status_kind("1 is in Marble Automation and 1 is in Crest Laser") == "trial"
     assert status_kind("2 nos lying at customer site") == "trial"
     assert status_kind("RETURNABLE IF DEFECTIVE") == "other"
     assert status_kind("FOR TRIAL, BILL DONE (5-6-26)") == "billed"

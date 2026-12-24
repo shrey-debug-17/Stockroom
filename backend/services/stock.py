@@ -1,7 +1,8 @@
 """
 Stock on hand. Confirmed receipts are what puts units into stock: confirming one adds its units in
-the same transaction, and undoing it takes them out again. Every change is an entry in the
-stockMoves ledger, and the balances in products and stock are kept equal to the ledger's sum.
+the same transaction, and undoing it takes them out again. Goods leave on a challan (challans.py)
+or a bill (bills.py), and come back from a trial. Every change is an entry in the stockMoves
+ledger, and the balances in products and stock are kept equal to the ledger's sum.
 Nothing else writes those three collections.
 """
 
@@ -15,13 +16,17 @@ from ..core import Actor, AppError, conflict, iso, not_found, stamp_view
 from ..rules.quantity import round_qty
 from ..rules.reconcile import codes_of, loose_code, stock_identity, stock_key
 from ..rules.supplier import supplier_key
+from ..rules.trial import OPEN
 from .collate import text_key
 
 SLACK = 1e-6
 """Rounding slack, so 0.1 + 0.2 still counts as 0.3."""
 
-STOCK_VERSION = 2
-"""Which rules a team's stock was worked out with. A higher number here rebuilds every team once, see upgrade.py."""
+STOCK_VERSION = 3
+"""Which rules a team's stock was worked out with. A higher number here brings every team up to date once, see upgrade.py."""
+
+BACK_AGAIN = ("trial_back", "trial_back_undone")
+"""The kinds of move that are goods coming back from a trial. A challan's other moves are goods leaving."""
 
 
 def received_key(r: dict) -> str:
@@ -269,25 +274,17 @@ def add_earlier_receipts(db, team_id: ObjectId | None = None) -> dict:
 # ------------------------------------------------------------------- views
 
 
-def _on_trial_by_product(db, team_id: ObjectId, product_key: str | None = None) -> dict[str, float]:
-    """Units out for trial, by product: counted in stock, but at a customer for now."""
-    match: dict = {"lines.stock": "on-trial"}
-    if product_key:
-        match["lines.productKey"] = product_key
+def _on_trial_by_product(db, team_id: ObjectId) -> dict[str, float]:
+    """Units out with customers on trial, by product. They have left stock and are not counted in it."""
     rows = db.challans.aggregate(
         [
-            {"$match": {"teamId": team_id, "lines.stock": "on-trial"}},
+            {"$match": {"teamId": team_id, "trial.state": {"$in": list(OPEN)}}},
             {"$unwind": "$lines"},
-            {"$match": match},
-            {"$group": {"_id": "$lines.productKey", "qty": {"$sum": {"$ifNull": ["$lines.sent", "$lines.qty"]}}}},
+            {"$match": {"lines.out": {"$gt": 0}, "lines.productKey": {"$ne": None}}},
+            {"$group": {"_id": "$lines.productKey", "qty": {"$sum": "$lines.out"}}},
         ]
     )
     return {r["_id"]: round_qty(r["qty"]) for r in rows}
-
-
-def _sent(line: dict) -> float:
-    """What went out for a challan's line: what was packed, once it has been, or what the register says."""
-    return line["sent"] if line.get("sent") is not None else line["qty"] or 0
 
 
 def logos_for(db, team_id: ObjectId, names: list[str]) -> dict[str, str]:
@@ -338,13 +335,17 @@ def product_stock(db, actor: Actor, key: str) -> dict:
     if not product:
         raise not_found("This product isn't in stock. It may have been received under another code.")
     moves = list(db.stock_moves.find({"teamId": actor.team_id, "productKey": key}).sort([("at.at", -1), ("_id", -1)]).limit(300))
-    trials = list(db.challans.find({"teamId": actor.team_id, "lines": {"$elemMatch": {"productKey": key, "stock": "on-trial"}}}).sort("date", -1).limit(100))
+    out_now = {"teamId": actor.team_id, "trial.state": {"$in": list(OPEN)}, "lines": {"$elemMatch": {"productKey": key, "out": {"$gt": 0}}}}
+    trials = list(db.challans.find(out_now).sort([("trial.since", 1), ("_id", 1)]).limit(100))
 
     def receipt(m: dict) -> dict | None:
         return m["source"] if is_receipt_source(m["source"]) else None
 
     def challan(m: dict) -> dict | None:
-        return None if is_receipt_source(m["source"]) else m["source"]
+        return m["source"] if "challanId" in m["source"] else None
+
+    def bill(m: dict) -> dict | None:
+        return m["source"] if "billId" in m["source"] else None
 
     def ids(pick) -> list[ObjectId]:
         return list(dict.fromkeys(v for v in (pick(m) for m in moves) if v))
@@ -359,10 +360,13 @@ def product_stock(db, actor: Actor, key: str) -> dict:
     challan_number = {
         str(c["_id"]): c["number"] for c in db.challans.find({"teamId": actor.team_id, "_id": {"$in": ids(lambda m: (challan(m) or {}).get("challanId"))}}, {"number": 1})
     }
+    bill_number = {
+        str(b["_id"]): b["number"] for b in db.bills.find({"teamId": actor.team_id, "_id": {"$in": ids(lambda m: (bill(m) or {}).get("billId"))}}, {"number": 1})
+    }
     skey = supplier_key(product["supplier"])
 
     def move_view(m: dict) -> dict:
-        r, c = receipt(m), challan(m)
+        r, c, b = receipt(m), challan(m), bill(m)
         return {
             "id": str(m["_id"]),
             "kind": m["kind"],
@@ -376,6 +380,7 @@ def product_stock(db, actor: Actor, key: str) -> dict:
             "batch": {"id": str(r["batchId"]), "name": batch_name.get(str(r["batchId"]), "")} if r else None,
             # A removed challan has no page to open any more, and keeps its number here.
             "challan": {"id": str(c["challanId"]) if str(c["challanId"]) in challan_number else "", "number": challan_number.get(str(c["challanId"])) or c.get("number", "")} if c else None,
+            "bill": {"id": str(b["billId"]) if str(b["billId"]) in bill_number else "", "number": bill_number.get(str(b["billId"]), "")} if b else None,
         }
 
     return {
@@ -392,7 +397,7 @@ def product_stock(db, actor: Actor, key: str) -> dict:
         "logo": logos_for(db, actor.team_id, [product["supplier"]]).get(skey),
         "suppliers": len(product["supplierKeys"]),
         "firstReceivedAt": iso(product["firstReceivedAt"]),
-        # Out for trial: counted in stock above, but at these customers for now.
+        # Out on trial with these customers: they have left the stock above, and are ours until they're sold.
         "trials": [
             {
                 "id": str(c["_id"]),
@@ -400,7 +405,9 @@ def product_stock(db, actor: Actor, key: str) -> dict:
                 "date": c["date"],
                 "company": c["company"],
                 "status": c["status"],
-                "qty": round_qty(sum(_sent(l) for l in c["lines"] if l.get("productKey") == key and l["stock"] == "on-trial")),
+                "state": c["trial"]["state"],
+                "since": c["trial"]["since"],
+                "qty": round_qty(sum(l["out"] for l in c["lines"] if l.get("productKey") == key)),
             }
             for c in trials
         ],

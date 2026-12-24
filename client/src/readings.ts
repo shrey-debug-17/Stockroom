@@ -3,6 +3,7 @@ import { api, fetchFile, messageOf, refreshAll, type Invoice } from "./api";
 import type { Region } from "./ocr/image";
 import { locate, printedArea, type Finding, type Rect, type Word } from "./ocr/locate";
 import { openPdf, pageWords } from "./ocr/pdf";
+import { readGoods, type Wanted } from "./ocr/products";
 import { readInvoice, readLabel } from "./ocr/read";
 
 /**
@@ -199,11 +200,40 @@ export function startLabelReading(photoId: string, fileId: string, quarterTurns 
   );
 }
 
+/** Reads a scanned bill, one without text of its own. */
+export function startBillReading(billId: string, fileId: string): void {
+  void run(billId, async (stillWanted) => {
+    const text = await readInvoice(await fetchFile(fileId), 0, (step, done) => {
+      if (stillWanted()) put(billId, { state: "running", step, done });
+    });
+    if (stillWanted()) await api.bills.applyReading.mutate({ id: billId, text });
+  });
+}
+
+/** Reads a photo of goods going out on a bill. `wanted` are the products still to send. */
+export function startGoodsReading(billId: string, photoId: string, fileId: string, wanted: Wanted[], original?: Blob): void {
+  void run(photoId, async (stillWanted) => {
+    let step = 0;
+    const read = await readGoods(original ?? (await fetchFile(fileId)), wanted, (text) => {
+      step++;
+      if (stillWanted()) put(photoId, { state: "running", step: text, done: 1 - 0.8 ** step });
+    });
+    if (stillWanted()) await api.bills.readPhoto.mutate({ id: billId, photoId, ...read });
+  });
+}
+
+/** Stops reading a photo of goods: a person enters what is on it. */
+export function stopGoodsReading(photoId: string): void {
+  tickets.set(photoId, (tickets.get(photoId) ?? 0) + 1);
+  put(photoId, null);
+}
+
 /** Drops the OCR result and opens the empty form instead. */
-export async function skipReading(kind: "invoice" | "label", id: string): Promise<void> {
+export async function skipReading(kind: "invoice" | "label" | "bill", id: string): Promise<void> {
   tickets.set(id, (tickets.get(id) ?? 0) + 1);
   show(id, null);
   if (kind === "invoice") await api.invoices.applyReading.mutate({ id, text: { full: "" }, replace: false });
+  else if (kind === "bill") await api.bills.applyReading.mutate({ id, text: { full: "" } });
   else await api.receiving.applyReading.mutate({ photoId: id, text: "", barcode: "" });
   await refreshAll();
   put(id, null);

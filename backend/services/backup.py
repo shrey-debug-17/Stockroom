@@ -19,7 +19,7 @@ from ..core import Actor, AppError, iso, now
 FREE_LIMIT = 512 * 1024 * 1024
 """What MongoDB Atlas allows on its free plan, counted as data plus indexes."""
 
-SAVED = ("invoices", "batches", "photos", "receipts", "suppliers", "products", "stock", "stock_moves", "challans", "challan_imports", "dispatches", "files", "activity")
+SAVED = ("invoices", "batches", "photos", "receipts", "suppliers", "products", "stock", "stock_moves", "challans", "challan_imports", "dispatches", "bills", "files", "activity")
 HIDDEN = {
     "teams": {"inviteCode": 0, "inviteExpiresAt": 0, "intake": 0},
     "users": {"passwordHash": 0, "reset": 0},
@@ -43,7 +43,7 @@ def make_backup(db, actor: Actor) -> str:
             zip.writestr("backup.json", json_util.dumps({"app": "stockroom", "version": 1, "madeAt": iso(now()), "madeBy": actor.name, "counts": counts}, indent=1))
             zip.writestr(
                 "README.txt",
-                "A backup of one team's records in Stockroom: invoices, deliveries, receipts, stock, challans, dispatches and the activity log.\n"
+                "A backup of one team's records in Stockroom: invoices, deliveries, receipts, stock, challans, trials, dispatches, bills and the activity log.\n"
                 "Each .jsonl file has one record per line. Photos, invoice documents and passwords are not in it.\n"
                 "To put it back into an empty database, whoever runs Stockroom uses: python -m backend.restore this-file.zip\n",
             )

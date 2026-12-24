@@ -25,6 +25,8 @@ def restore(db, path: str) -> tuple[dict, dict[str, int], str]:
     with zipfile.ZipFile(path) as zip:
 
         def records(name: str):
+            if f"{name}.jsonl" not in zip.namelist():
+                return  # a backup made before Stockroom kept these
             with zip.open(f"{name}.jsonl") as file:
                 for line in file:
                     if line.strip():

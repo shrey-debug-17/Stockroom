@@ -8,11 +8,12 @@ from backend.api.check import ID, Bool, List, Nothing, Nullable, Num, Obj, OneOf
 from backend.api.procedures import PROCEDURES
 
 from .conftest import Refused, confirmed_invoice, dispatch, item, png, receive, today
+from .tally import tally_bill
 
 OPEN = {"auth.me", "auth.signup", "auth.register", "auth.login", "auth.logout", "auth.resetPassword"}
 OWNER_ONLY = {
     "auth.replaceInviteCode", "auth.createEmailKey", "auth.turnOffEmail", "team.block", "team.remove", "team.resetCode", "team.storage",
-    "team.activity", "team.signins", "challans.remove", "dispatch.markSent", "dispatch.undo", "stock.fix",
+    "team.activity", "team.signins", "challans.remove", "challans.undoReturn", "challans.undoSale", "challans.closeWithoutBill", "dispatch.markSent", "dispatch.undo", "bills.undo", "stock.fix",
 }
 
 
@@ -26,25 +27,47 @@ def teams(server):
     counted = receive(owner, invoice)
     batch = owner.call("receiving.createBatch", name="Open delivery", invoiceId=invoice["id"])
     photo = owner.call("receiving.addItem", batchId=batch, fileId=owner.upload(png(2)))
-    owner.register([f"{today()},AC-1,ACME,B2PB-B1D,,2,BILL DONE,RAVI", f"{today()},AC-2,ACME,B2PB-B1D,,1,BILL DONE,RAVI", f"{today()},AC-3,ACME,B2PB-B1D,,1,FOR TRIAL,RAVI"])
+    owner.register([f"{today()},AC-1,ACME,B2PB-B1D,,2,FOR TRIAL,RAVI", f"{today()},AC-2,ACME,B2PB-B1D,,1,FOR TRIAL,RAVI", f"{today()},AC-3,ACME,B2PB-B1D,,1,FOR TRIAL,RAVI",
+                    f"{today()},AC-4,ACME,B2PB-B1D,,4,BILL DONE,RAVI", f"{today()},AC-5,ACME,B2PB-B1D,,1,LOOK AT THIS,RAVI"])
     challans = {c["number"]: c["id"] for c in owner.call("challans.list")["challans"]}
     dispatch(owner, challans["AC-1"])
     packing = owner.call("dispatch.addPhoto", challanId=challans["AC-2"], fileId=owner.upload(png(3)))
     box = owner.call("dispatch.addBox", challanId=challans["AC-2"], photoId=packing)
     key = owner.call("dispatch.get", challanId=challans["AC-2"])["products"][0]["key"]
     owner.call("dispatch.addItem", challanId=challans["AC-2"], photoId=packing, boxId=box, key=key, qty=1)
+    trial = {"id": challans["AC-4"], "items": [{"key": key, "qty": 1}], "note": ""}
+    owner.call("challans.recordReturn", **trial)
+    closing = add_bill(owner, "AC-B1", 1, trial["id"])
+    owner.call("bills.closeTrial", id=closing["id"], version=closing["version"], challanId=trial["id"], items=[{"key": key, "line": closing["lines"][0]["id"], "qty": 1}])
+    history = {e["what"]: e["id"] for e in owner.call("challans.get", id=trial["id"])["history"]}
+    direct = add_bill(owner, "AC-B2", 3)
+    for qty in (1, 2):
+        shot = owner.call("bills.addPhoto", id=direct["id"], fileId=owner.upload(png(20 + qty)))
+        owner.call("bills.setPhoto", id=direct["id"], photoId=shot, items=[{"line": direct["lines"][0]["id"], "qty": qty}])
+        if qty == 1:
+            owner.call("bills.confirm", id=direct["id"], items=[{"line": direct["lines"][0]["id"], "qty": 1}], part=True)
+    sent = owner.call("bills.get", id=direct["id"], challanId=None)["sent"][0]["id"]
     member_id = next(m["id"] for m in owner.call("auth.account")["members"] if not m["you"])
     ids = {
         "invoice": invoice["id"], "line": invoice["lines"][0]["id"], "draft": draft, "file": file, "batch": batch, "photo": photo, "counted": counted,
         "challan": challans["AC-2"], "sent": challans["AC-1"], "packing": packing, "box": box, "key": key, "member": member_id,
         "product": owner.call("stock.list")["products"][0]["key"], "supplier": "acme",
+        "trial": trial["id"], "return": history["returned"], "sale": history["sold"], "unsorted": challans["AC-5"],
+        "bill": direct["id"], "billLine": direct["lines"][0]["id"], "shot": shot, "billSent": sent, "closing": closing["id"], "spare": add_bill(owner, "AC-B3", 1)["id"],
     }
     stranger = server.join()
     return owner, member, stranger, ids
 
 
+def add_bill(p, number: str, qty: int, trial: str = "") -> dict:
+    response = p.send("POST", "/api/bills" + (f"?trial={trial}" if trial else ""), content=tally_bill([("B2PB-B1D", "", qty)], number=number, buyer="ACME"))
+    assert response.status_code == 201, response.text
+    return p.call("bills.get", id=response.json()["id"], challanId=None)
+
+
 def calls(ids: dict) -> dict[str, dict]:
     """Every call that names a record, as someone in the team would make it."""
+    part = [{"line": ids["billLine"], "qty": 2}]
     place = {"challanId": ids["challan"], "photoId": ids["packing"], "boxId": ids["box"]}
     form = {"id": ids["draft"], "version": 1, "supplier": "X", "invoiceNumber": "1", "invoiceDate": "2026-12-01", "lines": []}
     return {
@@ -62,6 +85,25 @@ def calls(ids: dict) -> dict[str, dict]:
         "stock.product": {"key": ids["product"]},
         "challans.get": {"id": ids["challan"]},
         "challans.remove": {"id": ids["challan"]},
+        "challans.choose": {"ids": [ids["unsorted"]], "remark": "LOOK AT THIS", "kind": "trial", "note": ""},
+        "challans.recordReturn": {"id": ids["trial"], "items": [{"key": ids["key"], "qty": 1}], "note": ""},
+        "challans.undoReturn": {"id": ids["trial"], "returnId": ids["return"]},
+        "challans.undoSale": {"id": ids["trial"], "saleId": ids["sale"]},
+        "challans.closeWithoutBill": {"ids": [ids["trial"]]},
+        "bills.get": {"id": ids["bill"]},
+        "bills.applyReading": {"id": ids["bill"], "text": {"full": "Invoice No. 7"}},
+        "bills.save": {"id": ids["spare"], "version": 1, "number": "1", "date": "2026-12-01", "customer": "X", "lines": [{"code": "X-1", "description": "", "qty": 1, "productKey": None, "chosen": False}]},
+        "bills.discard": {"id": ids["spare"]},
+        "bills.useForTrial": {"id": ids["spare"], "challanId": ids["trial"]},
+        "bills.dispatchRest": {"id": ids["closing"]},
+        "bills.closeTrial": {"id": ids["closing"], "version": 2, "challanId": ids["trial"], "items": [{"key": ids["key"], "line": ids["billLine"], "qty": 1}]},
+        "bills.addPhoto": {"id": ids["bill"], "fileId": ids["file"]},
+        "bills.readPhoto": {"id": ids["bill"], "photoId": ids["shot"], "text": "B2PB-B1D", "labels": [{"text": "B2PB-B1D", "codes": []}], "codes": []},
+        "bills.setPhoto": {"id": ids["bill"], "photoId": ids["shot"], "items": part},
+        "bills.settleLabel": {"id": ids["bill"], "photoId": ids["shot"], "read": "X", "line": ids["billLine"]},
+        "bills.removePhoto": {"id": ids["bill"], "photoId": ids["shot"]},
+        "bills.confirm": {"id": ids["bill"], "items": part, "part": True},
+        "bills.undo": {"id": ids["bill"], "dispatchId": ids["billSent"]},
         "team.block": {"userId": ids["member"], "blocked": True},
         "team.remove": {"userId": ids["member"]},
         "team.resetCode": {"userId": ids["member"]},
@@ -88,20 +130,20 @@ def calls(ids: dict) -> dict[str, dict]:
 
 
 # Calls that name no record: they only ever answer about the caller's own team.
-OWN_LISTS = {"invoices.list": {"search": ""}, "receiving.batches": {"invoiceId": None}, "suppliers.list": {}, "stock.list": {}, "stock.check": {}, "challans.list": {}, "challans.trials": {}, "reports.overview": {}, "reports.products": {}, "reports.training": {}, "auth.account": {}, "team.activity": {}, "team.signins": {}, "team.storage": {}}
+OWN_LISTS = {"invoices.list": {"search": ""}, "receiving.batches": {"invoiceId": None}, "suppliers.list": {}, "stock.list": {}, "stock.check": {}, "challans.list": {}, "challans.trials": {"show": "all", "search": ""}, "challans.toChoose": {}, "challans.waiting": {}, "bills.list": {"search": ""}, "reports.overview": {}, "reports.products": {}, "reports.training": {}, "auth.account": {}, "team.activity": {}, "team.signins": {}, "team.storage": {}}
 OWN_CHANGES = {"auth.changePassword", "auth.replaceInviteCode", "auth.createEmailKey", "auth.turnOffEmail", "stock.fix", "invoices.tryReading"}
 
 
 def everything(server, team_id) -> str:
     """All a team's records, to see that nothing changed."""
     return json.dumps(
-        {name: sorted(str(sorted(d.items(), key=str)) for d in getattr(server.db, name).find({"teamId": team_id})) for name in ("invoices", "batches", "photos", "receipts", "suppliers", "products", "stock", "stock_moves", "challans", "dispatches", "files", "users")}
+        {name: sorted(str(sorted(d.items(), key=str)) for d in getattr(server.db, name).find({"teamId": team_id})) for name in ("invoices", "batches", "photos", "receipts", "suppliers", "products", "stock", "stock_moves", "challans", "dispatches", "bills", "files", "users")}
     )
 
 
 def test_every_call_is_covered_here():
     """A new call has to be added to one of the lists above, so it can't be left untested."""
-    known = OPEN | set(calls({k: "" for k in ("invoice", "line", "draft", "file", "batch", "photo", "counted", "challan", "sent", "packing", "box", "key", "member", "product", "supplier")})) | set(OWN_LISTS) | OWN_CHANGES
+    known = OPEN | set(calls({k: "" for k in ("invoice", "line", "draft", "file", "batch", "photo", "counted", "challan", "sent", "packing", "box", "key", "member", "product", "supplier", "trial", "return", "sale", "unsorted", "bill", "billLine", "shot", "billSent", "closing", "spare")})) | set(OWN_LISTS) | OWN_CHANGES
     assert set(PROCEDURES) == known
 
 
@@ -118,8 +160,9 @@ def test_signed_out_visitors_get_nothing(server, teams):
             assert response.status_code == 401, name
             assert "data" not in response.json()
     for path in (f"/api/files/{ids['file']}", f"/api/files/{ids['file']}?size=small", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", "/api/reports/summary.xlsx",
-                 f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/training/boxes.zip", "/api/backup.zip", "/api/suppliers/acme/logo"):
+                 f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/training/boxes.zip", "/api/backup.zip", "/api/suppliers/acme/logo", f"/api/bills/{ids['bill']}/slip/{ids['billSent']}.pdf"):
         assert server.person().send("GET", path).status_code == 401, path
+    assert server.person().send("POST", "/api/bills", content=b"%PDF").status_code == 401
     assert server.person().send("POST", "/api/files", content=png(9)).status_code == 401
     assert server.person().register([]).status_code == 401
 
@@ -135,8 +178,9 @@ def test_another_team_can_neither_see_nor_change_anything(server, teams):
         text = stranger.raw(name, json.dumps(data)).text
         assert not any(v in text for k, v in ids.items() if k not in ("key", "supplier", "product")), name
         assert "ACCESS-1" not in text and "AC-1" not in text, name
-    for path in (f"/api/files/{ids['file']}", f"/api/files/{ids['file']}?size=small", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/suppliers/acme/logo"):
+    for path in (f"/api/files/{ids['file']}", f"/api/files/{ids['file']}?size=small", f"/api/reports/invoices/{ids['invoice']}/pdf", f"/api/reports/invoices/{ids['invoice']}/xlsx", f"/api/dispatch/{ids['sent']}/slip.pdf", "/api/suppliers/acme/logo", f"/api/bills/{ids['bill']}/slip/{ids['billSent']}.pdf"):
         assert stranger.send("GET", path).status_code == 404, path
+    assert stranger.send("POST", f"/api/bills?trial={ids['trial']}", content=tally_bill([("B2PB-B1D", "", 1)], number="ZZ")).status_code == 404
     assert b"ACCESS-1" not in stranger.send("GET", "/api/reports/summary.xlsx").content
     assert everything(server, team_id) == before
 

@@ -140,13 +140,16 @@ class _Writer:
         self.c.setFillColor(color)
         self.c.rect(x, y, w, h, stroke=0, fill=1)
 
-    def text(self, value: str, x: float, size: float, bold: bool = False, color=None, max_width: float | None = None) -> None:
+    def fit(self, value: str, width: float, size: float, bold: bool = False) -> str:
+        """The text, cut to this width."""
         t = _plain(value)
-        if max_width:
-            while len(t) > 1 and self.width_of(t, size, bold) > max_width:
-                t = t[:-2] + "…"
-                t = re.sub(r"…+$", "…", t)
-        self.draw(t.replace("…", "...", 1), x, self.y, size, bold, color)
+        while len(t) > 1 and self.width_of(t, size, bold) > width:
+            t = t[:-2] + "…"
+            t = re.sub(r"…+$", "…", t)
+        return t.replace("…", "...", 1)
+
+    def text(self, value: str, x: float, size: float, bold: bool = False, color=None, max_width: float | None = None) -> None:
+        self.draw(self.fit(value, max_width or float("inf"), size, bold), x, self.y, size, bold, color)
 
     def paragraph(self, value: str, size: float, color=None) -> None:
         lines, line = [], ""
@@ -667,14 +670,78 @@ def summary_workbook(db, actor: Actor) -> bytes:
 # ------------------------------------------------------------ packing slip
 
 
+def _slip(name: str, to: str, facts: list[str], sent: dict) -> tuple[io.BytesIO, "_Writer"]:
+    """The start of a sheet that goes with the goods. `sent` is who packed them, and when."""
+    out = io.BytesIO()
+    canvas = _canvas(out)
+    canvas.setTitle(_plain(f"Packing slip: {name}"))
+    canvas.setCreator("Stockroom")
+    w = _Writer(canvas)
+    w.rect(0, w.height - 8, w.width, 8, w.BLUE)
+    w.text("Packing slip", w.margin, 11, color=w.SOFT)
+    w.y -= 26
+    w.text(name, w.margin, 22, bold=True, max_width=w.inner)
+    w.y -= 18
+    w.text(f"To {to}", w.margin, 12, max_width=w.inner)
+    w.y -= 15
+    w.text("   -   ".join(facts), w.margin, 9, color=w.SOFT, max_width=w.inner)
+    w.y -= 13
+    w.text(f"Packed by {sent['name']}, {when(datetime.fromisoformat(sent['at'].replace('Z', '+00:00')))}", w.margin, 9, color=w.SOFT, max_width=w.inner)
+    w.y -= 24
+    return out, w
+
+
+def _slip_end(db, store: FileStore, actor: Actor, w: "_Writer", photos: list[tuple[str, str, bool]]) -> None:
+    """Where to sign, then the photos: (file id, what is on it, whether it was deleted) for each."""
+    from reportlab.lib.utils import ImageReader
+
+    canvas = w.c
+    w.y -= 26
+    w.room(60)
+    half = (w.inner - 30) / 2
+    for k, label in enumerate(("Packed by", "Received by (name, signature, date)")):
+        x = w.margin + k * (half + 30)
+        canvas.setStrokeColor(w.LINE)
+        canvas.line(x, w.y - 30, x + half, w.y - 30)
+        w.draw(label, x, w.y - 42, 8.5, color=w.SOFT)
+    w.y -= 60
+
+    shown = [(id, caption) for id, caption, removed in photos if not removed]
+    column, gap, cell_h = 0, 16, 300
+    if shown:
+        w.new_page()
+        w.heading("Photos")
+        cell_w = (w.inner - gap) / 2
+        for id, caption in shown:
+            file = _file_bytes(db, store, actor, id)
+            try:
+                data, iw, ih = jpeg_of(file["bytes"], 1000) if file else (None, 0, 0)
+            except Exception:  # noqa: BLE001
+                data = None
+            if not data:
+                continue
+            if column == 0:
+                w.room(cell_h + 30)
+            x = w.margin + column * (cell_w + gap)
+            scale = min(cell_w / iw, cell_h / ih)
+            canvas.drawImage(ImageReader(io.BytesIO(data)), x, w.y - cell_h + (cell_h - ih * scale), iw * scale, ih * scale)
+            w.draw(w.fit(caption, cell_w, 9, True), x, w.y - cell_h - 14, 9, bold=True)
+            column = (column + 1) % 2
+            if column == 0:
+                w.y -= cell_h + 34
+    removed = len(photos) - len(shown)
+    if removed:
+        if column != 0:
+            w.y -= cell_h + 34
+        w.paragraph(f"{removed} {'photo was' if removed == 1 else 'photos were'} deleted 72 hours after upload to save space. What was packed is listed above.", 9, w.SOFT)
+    canvas.save()
+
+
 def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None:
     """
     One sheet to go with the goods: what was packed in which box, with the photos. Only for a
     confirmed dispatch; None otherwise.
     """
-    from reportlab.lib.utils import ImageReader
-    from reportlab.pdfgen.canvas import Canvas
-
     from .challans import get_challan
     from .dispatch import get_dispatch
 
@@ -682,26 +749,8 @@ def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None
     if d["state"] != "dispatched":
         return None
     c = get_challan(db, actor, challan_id)
-    out = io.BytesIO()
-    canvas = _canvas(out)
-    canvas.setTitle(_plain(f"Packing slip {c['number']}"))
-    canvas.setCreator("Stockroom")
-    w = _Writer(canvas)
-    w.rect(0, w.height - 8, w.width, 8, w.BLUE)
-    w.text("Packing slip", w.margin, 11, color=w.SOFT)
-    w.y -= 26
-    w.text(f"Challan {c['number']}", w.margin, 22, bold=True, max_width=w.inner)
-    w.y -= 18
-    w.text(f"To {c['company'] or 'company not written'}", w.margin, 12, max_width=w.inner)
-    w.y -= 15
-    facts = [f"Challan date {format_day(c['date'])}"]
-    if c["salesPerson"]:
-        facts.append(f"Sales {c['salesPerson']}")
-    w.text("   -   ".join(facts), w.margin, 9, color=w.SOFT, max_width=w.inner)
-    w.y -= 13
-    confirmed = d["confirmed"]
-    w.text(f"Packed by {confirmed['name']}, {when(datetime.fromisoformat(confirmed['at'].replace('Z', '+00:00')))}", w.margin, 9, color=w.SOFT, max_width=w.inner)
-    w.y -= 24
+    facts = [f"Challan date {format_day(c['date'])}", *([f"Sales {c['salesPerson']}"] if c["salesPerson"] else [])]
+    out, w = _slip(f"Challan {c['number']}", c["company"] or "company not written", facts, d["confirmed"])
 
     boxes = [(i, j, b) for i, p in enumerate(d["photos"], start=1) for j, b in enumerate(p["boxes"], start=1)]
     units = sum(p["packed"] for p in d["products"])
@@ -724,51 +773,33 @@ def packing_slip(db, store: FileStore, actor: Actor, challan_id) -> bytes | None
         size=9,
     )
 
-    w.y -= 26
-    w.room(60)
-    half = (w.inner - 30) / 2
-    for k, label in enumerate(("Packed by", "Received by (name, signature, date)")):
-        x = w.margin + k * (half + 30)
-        canvas.setStrokeColor(w.LINE)
-        canvas.line(x, w.y - 30, x + half, w.y - 30)
-        w.draw(label, x, w.y - 42, 8.5, color=w.SOFT)
-    w.y -= 60
-
-    shown = [(i, p) for i, p in enumerate(d["photos"], start=1) if not p["removed"]]
-    if shown:
-        w.new_page()
-        w.heading("Photos")
-        gap, cell_h = 16, 300
-        cell_w = (w.inner - gap) / 2
-        column = 0
-        first_box = 1
-        box_numbers = {}
-        for i, p in enumerate(d["photos"], start=1):
-            box_numbers[i] = (first_box, first_box + len(p["boxes"]) - 1)
-            first_box += len(p["boxes"])
-        for i, p in shown:
-            file = _file_bytes(db, store, actor, p["fileId"])
-            try:
-                data, iw, ih = jpeg_of(file["bytes"], 1000) if file else (None, 0, 0)
-            except Exception:  # noqa: BLE001
-                data = None
-            if not data:
-                continue
-            if column == 0:
-                w.room(cell_h + 30)
-            x = w.margin + column * (cell_w + gap)
-            scale = min(cell_w / iw, cell_h / ih)
-            canvas.drawImage(ImageReader(io.BytesIO(data)), x, w.y - cell_h + (cell_h - ih * scale), iw * scale, ih * scale)
-            a, b = box_numbers[i]
-            caption = f"Photo {i}: " + ("no boxes" if b < a else f"box {a}" if a == b else f"boxes {a} to {b}")
-            w.draw(caption, x, w.y - cell_h - 14, 9, bold=True)
-            column = (column + 1) % 2
-            if column == 0:
-                w.y -= cell_h + 34
-    removed = sum(1 for p in d["photos"] if p["removed"])
-    if removed:
-        if shown and column != 0:
-            w.y -= cell_h + 34
-        w.paragraph(f"{removed} {'photo was' if removed == 1 else 'photos were'} deleted 72 hours after upload to save space. What was packed is listed above.", 9, w.SOFT)
-    canvas.save()
+    photos, first = [], 1
+    for i, p in enumerate(d["photos"], start=1):
+        last = first + len(p["boxes"]) - 1
+        photos.append((p["fileId"], f"Photo {i}: " + ("no boxes" if last < first else f"box {first}" if first == last else f"boxes {first} to {last}"), p["removed"]))
+        first = last + 1
+    _slip_end(db, store, actor, w, photos)
     return out.getvalue()
+
+
+def bill_slip(db, store: FileStore, actor: Actor, bill_id, dispatch_id) -> tuple[bytes, str] | None:
+    """The same sheet for goods sent on a bill: (the PDF, the bill's number), or None when that dispatch isn't there."""
+    from .bills import get_bill
+
+    b = get_bill(db, actor, bill_id, None)
+    entry = next((s for s in b["sent"] if s["id"] == str(dispatch_id) and not s["undone"]), None)
+    if not entry:
+        return None
+    lines = {l["id"]: l for l in b["lines"]}
+    parts = sum(1 for s in b["sent"] if not s["undone"])
+    facts = [f"Bill date {format_day(b['date'])}", *([f"Part {parts - [s['id'] for s in b['sent'] if not s['undone']].index(entry['id'])} of this bill"] if parts > 1 or b["state"] == "part" else [])]
+    out, w = _slip(f"Bill {b['number']}", b["customer"] or "customer not written", facts, entry["at"])
+    w.heading(f"Products   ({qty(sum(i['qty'] for i in entry['items']))} units)")
+    w.table(
+        [("Code", 0.36, None), ("Product", 0.49, None), ("Quantity", 0.15, "right")],
+        [[_plain(l["code"] or l["description"]), _plain((l["product"] or {}).get("name") or (l["description"] if l["code"] else "") or "-"), qty(i["qty"])] for i in entry["items"] for l in [lines[i["line"]]]],
+        size=9.5,
+    )
+    photos = [(p["fileId"], f"Photo {n}: " + (", ".join(f"{qty(i['qty'])} x {_plain(i['name'])}" for i in p["items"]) or "nothing counted"), p["removed"]) for n, p in enumerate(entry["photos"], start=1)]
+    _slip_end(db, store, actor, w, photos)
+    return out.getvalue(), b["number"]

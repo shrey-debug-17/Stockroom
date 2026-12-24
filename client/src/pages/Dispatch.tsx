@@ -4,7 +4,9 @@ import { Link } from "wouter";
 import { formatDay } from "../rules/dates";
 import { api, messageOf, refreshAll, trpc } from "../api";
 import { DispatchSection } from "../components/Dispatch";
+import { SortNotice } from "../components/Sorter";
 import { toast } from "../components/toast";
+import { DispatchTabs } from "../components/trials";
 import { ConfirmButton, LoadError, Loading, show } from "../components/ui";
 import { RpcError } from "../rpc";
 
@@ -20,9 +22,8 @@ export function DispatchListPage() {
   const me = trpc.auth.me.useQuery();
   const [marking, setMarking] = useState<{ tried: number; all: number } | null>(null);
   const all = list.data?.challans ?? [];
-  // Goods that came back from a trial aren't packed again. A return of somebody's own material does go out.
   const open = all
-    .filter((c) => (c.dispatch === "waiting" || c.dispatch === "packing") && !c.cameBack)
+    .filter((c) => c.dispatch === "waiting" || c.dispatch === "packing")
     .sort((a, b) => Number(b.dispatch === "packing") - Number(a.dispatch === "packing") || a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
   const done = all.filter((c) => c.dispatch === "dispatched").slice(0, 20);
   const before = new Date(Date.now() - LONG_AGO * 86_400_000).toISOString().slice(0, 10);
@@ -50,14 +51,16 @@ export function DispatchListPage() {
       <div className="page-head">
         <h1>Dispatch</h1>
       </div>
+      <DispatchTabs current="pack" />
       {list.isPending && <Loading what="challans" />}
       {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
       {list.data && (
         <>
+          <SortNotice count={list.data.toChoose} />
           <section className="block">
-            <h2>To pack</h2>
+            <h2>Challans to pack</h2>
             {open.length === 0 ? (
-              <p className="quiet">Nothing to pack. New challans show here when finance uploads the register.</p>
+              <p className="quiet">Nothing to pack. New trials show here when finance uploads the register.</p>
             ) : (
               <>
                 {me.data?.role === "owner" && old.length > 0 && (
@@ -88,7 +91,7 @@ export function DispatchListPage() {
                           <strong>{c.company || "Company not written"}</strong>
                           <span>
                             {formatDay(c.date)} · {c.lines} {c.lines === 1 ? "product" : "products"}, {show(c.units)} {c.units === 1 ? "unit" : "units"}
-                            {c.statusKind === "returned" && " · material return"}
+                            {c.kind === "trial" ? " · for trial" : c.kind === "bill" ? " · register says bill done" : c.kind === "rts" ? " · register says returned" : ""}
                           </span>
                         </span>
                         <span className={`tag ${c.dispatch === "packing" ? "tag-wait" : ""}`}>{c.dispatch === "packing" ? "Being packed" : "To pack"}</span>

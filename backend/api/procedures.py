@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ..core import Actor, AppError
 from ..rules.dates import is_iso_date
-from ..services import audit, auth, backup, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training
+from ..services import audit, auth, backup, bills, challans, dispatch, intake, invoices, receiving, reports, stock, suppliers, training, trials
 from . import contract as c
 from .check import EMAIL, ID, OCR_TEXT, SPOT, SUPPLIER_KEY, Bool, Check, List, Nothing, Nullable, Num, Obj, OneOf, Optional, Str, quantity, text
 
@@ -102,6 +102,14 @@ ITEM_INPUT = Obj(
     # Boxes a person marked on the photo, when they corrected what was found.
     marks=Optional(Nullable(List(SPOT, max=(500, "Check the values and try again.")))),
 )
+
+BOXES_SEEN = Obj(
+    count=Num(whole="Check the values and try again.", minimum=(2, "Check the values and try again."), maximum=(500, "Check the values and try again.")),
+    by=OneOf("labels", "qr", "text"),
+    spots=Optional(List(SPOT, max=(500, "Check the values and try again.")), list),
+    turns=Optional(Num(whole="Check the values and try again.", minimum=(0, "Check the values and try again."), maximum=(3, "Check the values and try again.")), 0),
+)
+"""Boxes the phone counted on a photo: at least two, as one box is what a photo is taken for."""
 
 # -------------------------------------------------------------------- auth
 
@@ -288,11 +296,6 @@ def _challans_list(ctx: Context, _):
     return challans.list_challans(ctx.db, ctx.actor)
 
 
-@query("challans.trials", output=c.TrialList)
-def _challans_trials(ctx: Context, _):
-    return challans.trial_list(ctx.db, ctx.actor)
-
-
 @query("challans.get", Obj(id=ID), c.Challan)
 def _challans_get(ctx: Context, data):
     return challans.get_challan(ctx.db, ctx.actor, data["id"])
@@ -301,6 +304,182 @@ def _challans_get(ctx: Context, data):
 @mutation("challans.remove", Obj(id=ID))
 def _challans_remove(ctx: Context, data):
     challans.remove_challan(ctx.db, ctx.actor, data["id"])
+
+
+# ------------------------------------------------------------------ trials
+
+PRODUCT_KEY = Str(min=(1, "Pick a product."), max=(200, "Pick a product."))
+MANY = List(ID, max=(1000, "That's too many in one go."))
+
+
+@query("challans.trials", Obj(show=OneOf(*trials.SHOW), search=text("Search", 100)), c.TrialList)
+def _challans_trials(ctx: Context, data):
+    return trials.trial_list(ctx.db, ctx.actor, data["show"], data["search"])
+
+
+@query("challans.waiting", output=c.Waiting)
+def _challans_waiting(ctx: Context, _):
+    return trials.waiting(ctx.db, ctx.actor)
+
+
+@query("challans.toChoose", output=c.Choices)
+def _challans_to_choose(ctx: Context, _):
+    """The challans whose remark isn't plain, for a person to say what they are."""
+    return trials.to_choose(ctx.db, ctx.actor)
+
+
+@mutation(
+    "challans.choose",
+    Obj(
+        ids=MANY,
+        remark=Str(max=(5000, "That remark is too long.")),
+        kind=OneOf("trial", "rts", "bill", "other"),
+        goods=Optional(Nullable(OneOf("pack", "left", "stay"))),
+        note=text("The description", 300),
+        of=Optional(Nullable(ID)),
+    ),
+    int,
+)
+def _challans_choose(ctx: Context, data):
+    return trials.choose(ctx.db, ctx.actor, data["ids"], data["remark"], data["kind"], data["goods"], data["note"], data["of"])
+
+
+@mutation("challans.recordReturn", Obj(id=ID, items=List(Obj(key=PRODUCT_KEY, qty=quantity("The quantity")), max=(500, "That's too many products.")), note=text("The note", 300)))
+def _challans_record_return(ctx: Context, data):
+    trials.record_return(ctx.db, ctx.actor, data["id"], data["items"], data["note"])
+
+
+@mutation("challans.undoReturn", Obj(id=ID, returnId=ID))
+def _challans_undo_return(ctx: Context, data):
+    trials.undo_return(ctx.db, ctx.actor, data["id"], data["returnId"])
+
+
+@mutation("challans.undoSale", Obj(id=ID, saleId=ID))
+def _challans_undo_sale(ctx: Context, data):
+    bills.undo_sale(ctx.db, ctx.actor, data["id"], data["saleId"])
+
+
+@mutation("challans.closeWithoutBill", Obj(ids=MANY), int)
+def _challans_close_without_bill(ctx: Context, data):
+    return trials.close_without_bill(ctx.db, ctx.actor, data["ids"])
+
+
+# ------------------------------------------------------------------- bills
+
+LINE_QTY = List(Obj(line=ID, qty=quantity("The quantity")), max=(500, "A bill can have 500 lines at most."))
+
+
+@query("bills.list", Obj(search=text("Search", 100)), c.BillList)
+def _bills_list(ctx: Context, data):
+    return bills.list_bills(ctx.db, ctx.actor, data["search"])
+
+
+@query("bills.get", Obj(id=ID, challanId=Optional(Nullable(ID))), c.Bill)
+def _bills_get(ctx: Context, data):
+    return bills.get_bill(ctx.db, ctx.actor, data["id"], data["challanId"])
+
+
+@mutation("bills.applyReading", Obj(id=ID, text=INVOICE_TEXT))
+def _bills_apply_reading(ctx: Context, data):
+    """A scanned bill, read by the phone."""
+    bills.read_scanned(ctx.db, ctx.actor, data["id"], data["text"])
+
+
+@mutation(
+    "bills.save",
+    Obj(
+        id=ID,
+        version=Num(whole="Check the values and try again."),
+        number=text("The bill's number", 80),
+        date=Nullable(Str(refine=(is_iso_date, "Enter a valid date."))),
+        customer=text("The customer's name", 200),
+        lines=List(
+            Obj(
+                id=Optional(Nullable(ID)),
+                code=text("The product code", 80),
+                description=text("The description", 300),
+                qty=Nullable(quantity("The quantity")),
+                productKey=Nullable(Str(max=(400, "Pick a product."))),
+                chosen=Bool(),
+            ),
+            max=(500, "A bill can have 500 lines at most."),
+        ),
+    ),
+)
+def _bills_save(ctx: Context, data):
+    bills.save_bill(ctx.db, ctx.actor, data)
+
+
+@mutation("bills.discard", Obj(id=ID))
+def _bills_discard(ctx: Context, data):
+    bills.discard_bill(ctx.db, ctx.files, ctx.actor, data["id"])
+
+
+@mutation("bills.useForTrial", Obj(id=ID, challanId=ID))
+def _bills_use_for_trial(ctx: Context, data):
+    bills.move_to_trial(ctx.db, ctx.actor, data["id"], data["challanId"])
+
+
+@mutation("bills.dispatchRest", Obj(id=ID))
+def _bills_dispatch_rest(ctx: Context, data):
+    bills.dispatch_rest(ctx.db, ctx.actor, data["id"])
+
+
+@mutation(
+    "bills.closeTrial",
+    Obj(id=ID, version=Num(whole="Check the values and try again."), challanId=ID, items=List(Obj(key=PRODUCT_KEY, line=ID, qty=quantity("The quantity")), max=(500, "That's too many products."))),
+)
+def _bills_close_trial(ctx: Context, data):
+    bills.close_trial(ctx.db, ctx.actor, data["id"], data["version"], data["challanId"], data["items"])
+
+
+@mutation("bills.addPhoto", Obj(id=ID, fileId=ID), str)
+def _bills_add_photo(ctx: Context, data):
+    return bills.add_photo(ctx.db, ctx.actor, data["id"], data["fileId"])
+
+
+BARCODES = List(Str(trim=True, max=(1000, "That barcode is too long.")), max=(500, "Check the values and try again."))
+
+
+@mutation(
+    "bills.readPhoto",
+    Obj(
+        id=ID,
+        photoId=ID,
+        text=OCR_TEXT,
+        labels=List(Obj(text=Str(lines=True, max=(20_000, "That text is too long.")), codes=BARCODES), max=(100, "Check the values and try again.")),
+        codes=BARCODES,
+        boxesSeen=Optional(Nullable(BOXES_SEEN)),
+    ),
+)
+def _bills_read_photo(ctx: Context, data):
+    """What the phone read on a photo of the goods: each label by itself, and every barcode."""
+    bills.read_photo(ctx.db, ctx.actor, data["id"], data["photoId"], data)
+
+
+@mutation("bills.setPhoto", Obj(id=ID, photoId=ID, items=LINE_QTY))
+def _bills_set_photo(ctx: Context, data):
+    bills.set_photo(ctx.db, ctx.actor, data["id"], data["photoId"], data["items"])
+
+
+@mutation("bills.settleLabel", Obj(id=ID, photoId=ID, read=Str(max=(200, "That text is too long.")), line=Nullable(ID)))
+def _bills_settle_label(ctx: Context, data):
+    bills.settle_label(ctx.db, ctx.actor, data["id"], data["photoId"], data["read"], data["line"])
+
+
+@mutation("bills.removePhoto", Obj(id=ID, photoId=ID))
+def _bills_remove_photo(ctx: Context, data):
+    bills.remove_photo(ctx.db, ctx.actor, data["id"], data["photoId"])
+
+
+@mutation("bills.confirm", Obj(id=ID, items=LINE_QTY, part=Bool()))
+def _bills_confirm(ctx: Context, data):
+    bills.confirm(ctx.db, ctx.actor, data["id"], data["items"], data["part"])
+
+
+@mutation("bills.undo", Obj(id=ID, dispatchId=ID))
+def _bills_undo(ctx: Context, data):
+    bills.undo(ctx.db, ctx.actor, data["id"], data["dispatchId"])
 
 
 # -------------------------------------------------------------------- team
@@ -340,8 +519,6 @@ def _team_signins(ctx: Context, data):
 
 
 # ---------------------------------------------------------------- dispatch
-
-PRODUCT_KEY = Str(min=(1, "Pick a product."), max=(200, "Pick a product."))
 
 
 @query("dispatch.get", Obj(challanId=ID), c.Dispatch)
@@ -438,14 +615,6 @@ def _receiving_link_batch(ctx: Context, data):
 @mutation("receiving.addItem", Obj(batchId=ID, fileId=Nullable(ID)), str)
 def _receiving_add_item(ctx: Context, data):
     return receiving.add_photo(ctx.db, ctx.actor, data["batchId"], data["fileId"])
-
-
-BOXES_SEEN = Obj(
-    count=Num(whole="Check the values and try again.", minimum=(2, "Check the values and try again."), maximum=(500, "Check the values and try again.")),
-    by=OneOf("labels", "qr", "text"),
-    spots=Optional(List(SPOT, max=(500, "Check the values and try again.")), list),
-    turns=Optional(Num(whole="Check the values and try again.", minimum=(0, "Check the values and try again."), maximum=(3, "Check the values and try again.")), 0),
-)
 
 
 @mutation("receiving.applyReading", Obj(photoId=ID, text=OCR_TEXT, barcode=text("Barcode", 200), boxesSeen=Optional(Nullable(BOXES_SEEN))))

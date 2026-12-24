@@ -86,6 +86,141 @@ export interface BatchRow {
   toReview: number;
 }
 
+export interface Bill {
+  id: string;
+  kind: "trial" | "direct";
+  status: "unread" | "check" | "ready";
+  state: "unread" | "check" | "ready" | "part" | "done";
+  version: number;
+  number: string;
+  date: string | null;
+  customer: string;
+  seller: string;
+  total: number | null;
+  file: FileRef | null;
+  locked: boolean;
+  lines: BillLine[];
+  photos: BillPhoto[];
+  problems: string[];
+  ready: "" | "part" | "all";
+  sent: BillDispatch[];
+  added: StampView;
+  uses: BillUse[];
+  trial: BillTrial | null;
+  maybeOnTrial: ChoiceMatch[];
+  notOurs: string;
+}
+
+export interface BillAdded {
+  id: string;
+  existing: boolean;
+}
+
+export interface BillDispatch {
+  id: string;
+  at: StampView;
+  undone: StampView | null;
+  items: SentLine[];
+  photos: BillPhoto[];
+}
+
+export interface BillLine {
+  id: string;
+  code: string;
+  description: string;
+  qty: number | null;
+  printed: Printed | null;
+  serials: string[];
+  product: BillProduct | null;
+  chosen: boolean;
+  codes: string[];
+  barcodes: string[];
+  sent: number;
+  used: number;
+  left: number;
+  found: number;
+  state: "sent" | "over" | "matched" | "short" | "missing";
+}
+
+export interface BillList {
+  bills: BillRow[];
+  more: boolean;
+}
+
+export interface BillPhoto {
+  id: string;
+  fileId: string;
+  removed: boolean;
+  state: "reading" | "read" | "checked";
+  items: BillPhotoItem[];
+  unknown: UnsureLabel[];
+  unread: number;
+  counted: boolean;
+  spots: BoxesSeen | null;
+}
+
+export interface BillPhotoItem {
+  line: string;
+  name: string;
+  qty: number;
+  boxes: number | null;
+  perBox: number | null;
+  perBoxFrom: "printed" | "known" | "assumed" | "entered";
+}
+
+export interface BillProduct {
+  key: string;
+  code: string;
+  name: string;
+  onHand: number;
+}
+
+export interface BillRow {
+  id: string;
+  number: string;
+  date: string | null;
+  customer: string;
+  state: "unread" | "check" | "ready" | "part" | "done";
+  packing: boolean;
+  products: number;
+  units: number;
+  left: number;
+  names: string[];
+  added: StampView;
+  last: StampView | null;
+}
+
+export interface BillTrial {
+  id: string;
+  number: string;
+  date: string;
+  company: string;
+  status: string;
+  state: "to-pack" | "out" | "part-returned" | "part-sold" | "bill" | "returned" | "sold" | "unclear";
+  sameCustomer: boolean;
+  rows: BillTrialRow[];
+}
+
+export interface BillTrialRow {
+  key: string;
+  model: string;
+  name: string;
+  sent: number;
+  out: number;
+  billed: number;
+  line: string | null;
+  sure: boolean;
+  qty: number;
+}
+
+export interface BillUse {
+  id: string;
+  number: string;
+  at: StampView;
+  saleId: string;
+  units: number;
+}
+
 export interface BoxesSeen {
   count: number;
   by: "labels" | "qr" | "text" | "marked";
@@ -99,12 +234,29 @@ export interface Challan {
   date: string;
   company: string;
   status: string;
-  statusKind: "billed" | "trial" | "returned" | "used" | "other" | "none";
+  kind: "trial" | "rts" | "bill" | "other" | "mixed" | "";
+  ask: boolean;
+  kinds: KindOf[];
   salesPerson: string;
   updated: StampView;
-  dispatch: "register" | "waiting" | "packing" | "dispatched";
+  dispatch: "register" | "waiting" | "packing" | "dispatched" | "none";
+  trial: TrialTotals;
+  returnOf: LinkRef | null;
   changes: string[];
+  notes: string[];
+  history: ChallanEvent[];
   lines: ChallanLine[];
+}
+
+export interface ChallanEvent {
+  what: "added" | "chosen" | "dispatched" | "marked" | "left" | "returned" | "returned-register" | "returned-challan" | "sold";
+  at: StampView;
+  id: string;
+  items: MovedGoods[];
+  note: string;
+  number: string;
+  link: string;
+  undone: StampView | null;
 }
 
 export interface ChallanImport {
@@ -123,9 +275,16 @@ export interface ChallanLine {
   serials: string[];
   rows: number[];
   note: string;
+  remarks: LineRemark[];
+  dropped: boolean;
   productKey: string | null;
-  stock: "out" | "on-trial" | "came-back" | "awaiting-dispatch" | "not-received" | "before-stock" | "unclear" | "not-packed";
-  sent: number | null;
+  stock: "choose" | "return-of" | "not-received" | "stays" | "unclear" | "awaiting-dispatch" | "not-packed" | "before-stock" | "on-trial" | "sold" | "came-back" | "out";
+  sent: number;
+  back: number;
+  sold: number;
+  out: number;
+  took: number;
+  put: number;
   name: string;
   supplier: string;
   supplierKey: string;
@@ -134,7 +293,14 @@ export interface ChallanLine {
 
 export interface ChallanList {
   challans: ChallanRow[];
+  toChoose: number;
   lastImport: ChallanImport | null;
+}
+
+export interface ChallanRef {
+  id: string;
+  number: string;
+  company: string;
 }
 
 export interface ChallanRow {
@@ -143,17 +309,49 @@ export interface ChallanRow {
   date: string;
   company: string;
   status: string;
-  statusKind: "billed" | "trial" | "returned" | "used" | "other" | "none";
+  kind: "trial" | "rts" | "bill" | "other" | "mixed" | "";
+  ask: boolean;
   salesPerson: string;
   lines: number;
   units: number;
-  out: number;
-  onTrial: number;
+  trial: TrialTotals;
   unclear: number;
   models: string;
-  dispatch: "register" | "waiting" | "packing" | "dispatched";
+  dispatch: "register" | "waiting" | "packing" | "dispatched" | "none";
   changed: boolean;
-  cameBack: boolean;
+}
+
+export interface ChoiceChallan {
+  id: string;
+  number: string;
+  date: string;
+  company: string;
+  products: string[];
+  units: number;
+  matches: ChoiceMatch[];
+}
+
+export interface ChoiceGroup {
+  remark: string;
+  hint: "trial" | "rts" | "bill" | "other" | "";
+  goods: "pack" | "left" | "stay" | "";
+  why: string;
+  note: string;
+  which: boolean;
+  challans: ChoiceChallan[];
+}
+
+export interface ChoiceMatch {
+  id: string;
+  number: string;
+  date: string;
+  company: string;
+  goods: string[];
+}
+
+export interface Choices {
+  groups: ChoiceGroup[];
+  challans: number;
 }
 
 export interface Company {
@@ -188,7 +386,7 @@ export interface Confirmed {
 
 export interface Dispatch {
   challanId: string;
-  state: "register" | "waiting" | "packing" | "dispatched";
+  state: "register" | "waiting" | "packing" | "dispatched" | "none";
   products: DispatchProduct[];
   photos: DispatchPhoto[];
   problems: string[];
@@ -197,6 +395,7 @@ export interface Dispatch {
   confirmed: StampView | null;
   undone: DispatchUndo[];
   trial: boolean;
+  said: "bill" | "rts" | "";
   changes: string[];
   markedSent: StampView | null;
 }
@@ -356,12 +555,26 @@ export interface Item {
   voided: Receipt[];
 }
 
+export interface KindOf {
+  remark: string;
+  kind: "trial" | "rts" | "bill" | "other" | "";
+  how: "read" | "chosen" | "same";
+  goods: "pack" | "left" | "stay" | "";
+  note: string;
+  by: StampView | null;
+}
+
 export interface LabelRect {
   x: number;
   y: number;
   w: number;
   h: number;
   angle?: number;
+}
+
+export interface LineRemark {
+  remark: string;
+  qty: number | null;
 }
 
 export interface LinkRef {
@@ -389,10 +602,17 @@ export interface Member {
   blocked: boolean;
 }
 
+export interface MovedGoods {
+  model: string;
+  qty: number;
+}
+
 export interface Overview {
   toReview: PickedInvoices;
   uncounted: PickedBatches;
   waitingForInvoice: PickedBatches;
+  toSort: number;
+  toBill: PickedChallans;
   excess: PickedInvoices;
   pending: PickedInvoices;
 }
@@ -400,6 +620,11 @@ export interface Overview {
 export interface PickedBatches {
   count: number;
   shown: BatchCount[];
+}
+
+export interface PickedChallans {
+  count: number;
+  shown: ChallanRef[];
 }
 
 export interface PickedInvoices {
@@ -472,7 +697,15 @@ export interface RegisterImport {
   added: number;
   changed: number;
   unchanged: number;
+  sorted: SortedAs;
+  toChoose: number;
   problems: string[];
+}
+
+export interface SentLine {
+  line: string;
+  name: string;
+  qty: number;
 }
 
 export interface SignInEntry {
@@ -492,6 +725,15 @@ export interface SignInPage {
 
 export interface Signup {
   needsCode: boolean;
+}
+
+export interface SortedAs {
+  trial: number;
+  rts: number;
+  bill: number;
+  other: number;
+  mixed: number;
+  ask: number;
 }
 
 export interface StampView {
@@ -519,7 +761,7 @@ export interface StockList {
 
 export interface StockMove {
   id: string;
-  kind: "received" | "receipt_voided" | "sent_out" | "sent_out_changed" | "dispatch_undone" | "challan_removed";
+  kind: "received" | "receipt_voided" | "trial_out" | "sent_out" | "sent_out_changed" | "trial_back" | "trial_back_undone" | "bill_out" | "bill_undone" | "dispatch_undone" | "challan_removed";
   qty: number;
   at: StampView;
   day: string | null;
@@ -529,6 +771,7 @@ export interface StockMove {
   invoice: LinkRef | null;
   batch: BatchRef | null;
   challan: LinkRef | null;
+  bill: LinkRef | null;
 }
 
 export interface StockRow {
@@ -565,40 +808,74 @@ export interface Trial {
   date: string;
   company: string;
   status: string;
+  state: "to-pack" | "out" | "part-returned" | "part-sold" | "bill" | "returned" | "sold" | "unclear";
+  since: string;
   qty: number;
 }
 
-export interface TrialChallan {
-  id: string;
-  number: string;
-  date: string;
-  status: string;
-  salesPerson: string;
-  dispatch: "register" | "waiting" | "packing" | "dispatched";
-  since: string;
-  daysOut: number;
-  units: number;
-  lines: TrialLine[];
-}
-
-export interface TrialCustomer {
-  company: string;
-  units: number;
-  daysOut: number;
-  challans: TrialChallan[];
+export interface TrialCounts {
+  open: number;
+  toPack: number;
+  bill: number;
+  returned: number;
+  sold: number;
+  all: number;
 }
 
 export interface TrialLine {
   model: string;
   name: string;
-  qty: number | null;
   productKey: string | null;
+  qty: number | null;
+  sent: number;
+  back: number;
+  sold: number;
+  out: number;
 }
 
 export interface TrialList {
-  customers: TrialCustomer[];
+  trials: TrialRow[];
+  more: boolean;
+  counts: TrialCounts;
+  out: number;
+  toBill: number;
+  customers: number;
+  toChoose: number;
+}
+
+export interface TrialRow {
+  id: string;
+  number: string;
+  date: string;
+  company: string;
+  status: string;
+  salesPerson: string;
+  ask: boolean;
+  dispatch: "register" | "waiting" | "packing" | "dispatched" | "none";
+  daysOut: number;
+  trial: TrialTotals;
   units: number;
-  challans: number;
+  bills: LinkRef[];
+  closedWithout: boolean;
+  lines: TrialLine[];
+}
+
+export interface TrialTotals {
+  state: "to-pack" | "out" | "part-returned" | "part-sold" | "bill" | "returned" | "sold" | "unclear" | "";
+  sent: number;
+  back: number;
+  sold: number;
+  out: number;
+  toBill: number;
+  since: string;
+  unclear: number;
+}
+
+export interface UnsureLabel {
+  read: string;
+  boxes: number;
+  qty: number;
+  like: string | null;
 }
 
 export interface Upload {
@@ -610,6 +887,11 @@ export interface Voided {
   name: string;
   at: string;
   reason: string;
+}
+
+export interface Waiting {
+  sort: number;
+  bills: number;
 }
 
 export interface Procedures {
@@ -624,10 +906,32 @@ export interface Procedures {
   "auth.resetPassword": { kind: "mutation"; input: { email: string; code: string; password: string }; output: null };
   "auth.signup": { kind: "query"; input: void; output: Signup };
   "auth.turnOffEmail": { kind: "mutation"; input: void; output: null };
+  "bills.addPhoto": { kind: "mutation"; input: { id: string; fileId: string }; output: string };
+  "bills.applyReading": { kind: "mutation"; input: { id: string; text: { full: string; header?: string; items?: string; codes?: string; heading?: string } }; output: null };
+  "bills.closeTrial": { kind: "mutation"; input: { id: string; version: number; challanId: string; items: { key: string; line: string; qty: number }[] }; output: null };
+  "bills.confirm": { kind: "mutation"; input: { id: string; items: { line: string; qty: number }[]; part: boolean }; output: null };
+  "bills.discard": { kind: "mutation"; input: { id: string }; output: null };
+  "bills.dispatchRest": { kind: "mutation"; input: { id: string }; output: null };
+  "bills.get": { kind: "query"; input: { id: string; challanId?: string | null }; output: Bill };
+  "bills.list": { kind: "query"; input: { search: string }; output: BillList };
+  "bills.readPhoto": { kind: "mutation"; input: { id: string; photoId: string; text: string; labels: { text: string; codes: string[] }[]; codes: string[]; boxesSeen?: { count: number; by: "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
+  "bills.removePhoto": { kind: "mutation"; input: { id: string; photoId: string }; output: null };
+  "bills.save": { kind: "mutation"; input: { id: string; version: number; number: string; date: string | null; customer: string; lines: ({ id?: string | null; code: string; description: string; qty: number | null; productKey: string | null; chosen: boolean })[] }; output: null };
+  "bills.setPhoto": { kind: "mutation"; input: { id: string; photoId: string; items: { line: string; qty: number }[] }; output: null };
+  "bills.settleLabel": { kind: "mutation"; input: { id: string; photoId: string; read: string; line: string | null }; output: null };
+  "bills.undo": { kind: "mutation"; input: { id: string; dispatchId: string }; output: null };
+  "bills.useForTrial": { kind: "mutation"; input: { id: string; challanId: string }; output: null };
+  "challans.choose": { kind: "mutation"; input: { ids: string[]; remark: string; kind: "trial" | "rts" | "bill" | "other"; goods?: "pack" | "left" | "stay" | null; note: string; of?: string | null }; output: number };
+  "challans.closeWithoutBill": { kind: "mutation"; input: { ids: string[] }; output: number };
   "challans.get": { kind: "query"; input: { id: string }; output: Challan };
   "challans.list": { kind: "query"; input: void; output: ChallanList };
+  "challans.recordReturn": { kind: "mutation"; input: { id: string; items: { key: string; qty: number }[]; note: string }; output: null };
   "challans.remove": { kind: "mutation"; input: { id: string }; output: null };
-  "challans.trials": { kind: "query"; input: void; output: TrialList };
+  "challans.toChoose": { kind: "query"; input: void; output: Choices };
+  "challans.trials": { kind: "query"; input: { show: "open" | "to-pack" | "bill" | "returned" | "sold" | "all"; search: string }; output: TrialList };
+  "challans.undoReturn": { kind: "mutation"; input: { id: string; returnId: string }; output: null };
+  "challans.undoSale": { kind: "mutation"; input: { id: string; saleId: string }; output: null };
+  "challans.waiting": { kind: "query"; input: void; output: Waiting };
   "dispatch.addBox": { kind: "mutation"; input: { challanId: string; photoId: string }; output: string };
   "dispatch.addItem": { kind: "mutation"; input: { challanId: string; photoId: string; boxId: string; key: string; qty: number }; output: null };
   "dispatch.addPhoto": { kind: "mutation"; input: { challanId: string; fileId: string }; output: string };

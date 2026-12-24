@@ -72,13 +72,13 @@ def _bring_stock_up_to_date() -> None:
     log.info('Connected to MongoDB, database "%s"', env.mongo_db)
     schedule_cleanup(database.ready, file_store)
     try:
-        # Stock built with older rules is rebuilt once; then receipts not yet in stock are added.
-        for summary in upgrade_stock(db):
-            log.info("Stock rebuilt from %s.", summary)
-        result = add_earlier_receipts(db)
         # Challans uploaded before dispatch existed already took their stock out.
         start_dispatch_everywhere(db)
         remember_what_was_packed(db)
+        # Stock worked out with older rules is brought up to date once; then receipts not yet in stock are added.
+        for summary in upgrade_stock(db):
+            log.info("Stock brought up to date: %s.", summary)
+        result = add_earlier_receipts(db)
         date_old_invites(db)
         if result["added"] or result["removed"]:
             log.info("Stock: added %d earlier receipts, took out %d undone ones.", result["added"], result["removed"])

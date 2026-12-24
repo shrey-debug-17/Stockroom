@@ -211,8 +211,8 @@ def test_odd_values_in_the_register_do_no_harm(server):
         ["31-02-2026", "O-6", "ACME", "B2PB-B1D", "", 1, "BILL DONE", "RAVI"],
         [today(), "O-7", "A" * 5000, "B2PB-B1D", "", 0.1 + 0.2, "S" * 5000, "RAVI"],
         [today(), "O-8", "=HYPERLINK(\"http://evil.example\")", "=1+1", "", 1, "", ""],
-        [today(), "O-9", "ગુજરાત ટ્રેડર્સ", "વાલ્વ", "", 2, "", ""],
-        [today(), "O-9", "ગુજરાત ટ્રેડર્સ", "પાઇપ", "", 3, "", ""],
+        [today(), "O-9", "ગુજરાત ટ્રેડર્સ", "વાલ્વ", "", 2, "FOR TRIAL", ""],
+        [today(), "O-9", "ગુજરાત ટ્રેડર્સ", "પાઇપ", "", 3, "FOR TRIAL", ""],
         [today(), "O-10", "ACME", "TRUE", "", True, "", ""],
     ]
     response = send_register(owner, workbook(rows))
@@ -412,7 +412,7 @@ def test_a_backup_holds_the_records_and_no_keys_and_can_be_put_back(server):
     owner, member = server.team()
     invoice = confirmed_invoice(owner, "BACKUP-1")
     receive(owner, invoice)
-    owner.register([f"{today()},BK-1,ACME,B2PB-B1D,,3,BILL DONE,RAVI"])
+    owner.register([f"{today()},BK-1,ACME,B2PB-B1D,,3,FOR TRIAL,RAVI"])
     dispatch(owner, owner.call("challans.list")["challans"][0]["id"])
     code = owner.call("team.resetCode", userId=next(m["id"] for m in owner.call("auth.account")["members"] if not m["you"]))
     key = owner.call("auth.createEmailKey")

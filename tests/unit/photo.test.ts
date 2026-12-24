@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { boxesSeen, countCodeMentions, countLabels, onPhoto, shapesHoldCodes, type Spot } from "../../client/src/ocr/boxCount";
 import { focusMap, subjectArea } from "../../client/src/ocr/focus";
 import { findLabels } from "../../client/src/ocr/labelFinder";
+import { findPrintedCodes, runsSideways } from "../../client/src/ocr/printedCodes";
+import { productNumbers } from "../../client/src/ocr/products";
 
 /** The phone counts boxes from a photo before anything is sent, so these stay in TypeScript. */
 describe("counting boxes from their labels", () => {
@@ -195,5 +197,51 @@ describe("counting boxes from their labels", () => {
     const px = new Uint8ClampedArray(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set((x + y) % 6 < 3 ? [30, 30, 30, 255] : [230, 230, 230, 255], (y * w + x) * 4);
     expect(subjectArea(focusMap(px, w, h))).toBeNull();
+  });
+});
+
+describe("barcodes on a label of goods going out", () => {
+  const [width, height] = [800, 220];
+  /** A label as pixels: 1 where there is print. */
+  const label = (...marks: ((x: number, y: number) => boolean)[]) =>
+    Uint8Array.from({ length: width * height }, (_, i) => (marks.some((m) => m(i % width, Math.floor(i / width))) ? 1 : 0));
+  const inside = (l: number, t: number, w: number, h: number, mark: (x: number, y: number) => boolean) => (x: number, y: number) =>
+    x >= l && x < l + w && y >= t && y < t + h && mark(x - l, y - t);
+  /** Bars and spaces of uneven widths, side by side. */
+  const widths = Array.from({ length: 120 }, (_, i) => 2 + ((i * 7) % 5));
+  const edges = widths.reduce<number[]>((e, w) => [...e, e.at(-1)! + w], [0]);
+  const bars = (x: number) => edges.findIndex((e) => e > x) % 2 === 1;
+  /** Small squares, dark and light at random but always the same. */
+  const squares = (x: number, y: number) => {
+    const mix = Math.floor(x / 4) * 374761393 + Math.floor(y / 4) * 668265263;
+    const more = Math.imul(mix ^ (mix >>> 13), 1274126177);
+    return ((more ^ (more >>> 16)) & 1) === 0;
+  };
+  /** Letters of a height, each with two upright strokes and a bar across the middle. */
+  const letters = (size: number) => (x: number, y: number) => {
+    const at = x % (size * 0.75);
+    return at < size * 0.13 || (at > size * 0.42 && at < size * 0.55) || (at < size * 0.5 && Math.abs(y - size / 2) < size * 0.07);
+  };
+  const lines = [inside(20, 20, 260, 24, letters(24)), inside(20, 52, 220, 12, letters(12)), inside(20, 72, 220, 12, letters(12)), inside(20, 100, 200, 20, letters(20))];
+
+  it("finds a barcode and a QR code next to print, and nothing else", () => {
+    const found = findPrintedCodes(label(...lines, inside(330, 20, 100, 100, squares), inside(500, 20, 240, 90, bars)), width, height).sort((a, b) => a.x - b.x);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    const covered = (x: number, y: number) => found.some((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    for (const [x, y] of [[350, 40], [380, 70], [420, 100], [520, 30], [620, 60], [730, 100]] as const) expect(covered(x, y)).toBe(true);
+    for (const [x, y] of [[30, 30], [270, 30], [230, 110], [600, 150]] as const) expect(covered(x, y)).toBe(false);
+  });
+  it("doesn't take large letters for a code", () => {
+    expect(findPrintedCodes(label(inside(20, 30, 700, 50, letters(50)), inside(20, 110, 700, 70, letters(70))), width, height)).toEqual([]);
+  });
+  it("tells print that runs up the picture", () => {
+    const upright = label(...lines, inside(500, 20, 240, 90, bars));
+    expect(runsSideways(upright, width, height)).toBe(false);
+    const turned = Uint8Array.from({ length: width * height }, (_, i) => upright[(i % height) * width + Math.floor(i / height)]!);
+    expect(runsSideways(turned, height, width)).toBe(true);
+  });
+  it("reads product numbers as the server does", () => {
+    expect(productNumbers(["4006381333931", "(01)04006381333931(21)ABC", "5901234123457 04826K        26080412000266023"])).toEqual(["4006381333931", "5901234123457"]);
+    expect(productNumbers(["4006381333932", "26080412000266023", "SN 012824161", ""])).toEqual([]);
   });
 });

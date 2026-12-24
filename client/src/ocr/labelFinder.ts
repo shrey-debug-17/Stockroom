@@ -168,7 +168,7 @@ function shapes(width: number, height: number, isWhite: (i: number) => boolean, 
     // like a rectangle and not too long and thin. The rectangle is measured at the label's own
     // angle, because labels on a stack are rarely square to the camera.
     if (c.size < 0.0005 * area || c.size > 0.12 * area) continue;
-    const fit = tightestRectangle(c.pixels, width);
+    const fit = tightestRectangle(c.pixels, mask, width);
     if (c.size / fit.area < 0.7) continue;
     if (fit.long / fit.short > 4) continue;
     // A label carries print: a code, a QR code, a logo. A plain pale patch (a wall, a sheet,
@@ -240,31 +240,33 @@ function slide(grid: Float32Array, w: number, h: number, r: number, pick: ((...n
   return pass(pass(grid, true), false);
 }
 
-/** Dilation (keep = 1) or erosion (keep = 0) of a 0/1 mask with a square window. */
+/** Dilation (keep = 1) or erosion (keep = 0) of a 0/1 mask with a square window. The photo's edge eats nothing away. */
 function morph(mask: Uint8Array, width: number, height: number, size: number, keep: 0 | 1): Uint8Array {
   const r = Math.floor(size / 2);
-  const run = (src: Uint8Array, horizontal: boolean) => {
+  /** Along each line of pixels, how many in the window have the value is kept up to date. */
+  const run = (src: Uint8Array, lines: number, length: number, nextLine: number, next: number) => {
     const dst = new Uint8Array(src.length);
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        let hit = 1 - keep;
-        for (let d = -r; d <= r && hit !== keep; d++) {
-          const xx = horizontal ? x + d : x;
-          const yy = horizontal ? y : y + d;
-          // Outside the photo counts as unchanged, so labels at the edge aren't eaten away.
-          const value = xx < 0 || yy < 0 || xx >= width || yy >= height ? src[y * width + x]! : src[yy * width + xx]!;
-          if (value === keep) hit = keep;
-        }
-        dst[y * width + x] = hit;
+    for (let line = 0; line < lines; line++) {
+      const start = line * nextLine;
+      let hits = 0;
+      for (let k = 0; k < Math.min(r, length); k++) if (src[start + k * next] === keep) hits++;
+      for (let k = 0; k < length; k++) {
+        if (k + r < length && src[start + (k + r) * next] === keep) hits++;
+        if (k - r - 1 >= 0 && src[start + (k - r - 1) * next] === keep) hits--;
+        dst[start + k * next] = hits > 0 ? keep : 1 - keep;
       }
     }
     return dst;
   };
-  return run(run(mask, true), false);
+  return run(run(mask, height, width, width, 1), width, height, 1, width);
 }
 
-/** The smallest rectangle around the pixels at any angle, tried every 2 degrees. */
-function tightestRectangle(pixels: number[], width: number): { area: number; long: number; short: number; angle: number } {
+/** The smallest rectangle around a patch at any angle, tried every 2 degrees. Its outermost pixels are on its edge. */
+function tightestRectangle(patch: number[], mask: Uint8Array, width: number): { area: number; long: number; short: number; angle: number } {
+  const pixels = patch.filter((i) => {
+    const x = i % width;
+    return x === 0 || x === width - 1 || !mask[i - 1] || !mask[i + 1] || !mask[i - width] || !mask[i + width];
+  });
   let best = { area: Infinity, long: 0, short: 0, angle: 0 };
   for (let degrees = 0; degrees < 90; degrees += 2) {
     const cos = Math.cos((degrees * Math.PI) / 180);
@@ -338,7 +340,7 @@ function components(mask: Uint8Array, width: number, height: number): Component[
  * closes around (a QR code, a logo), as a share of the whole patch.
  */
 function inkShare(c: Component, v: Float32Array, width: number): number {
-  const levels = c.pixels.map((i) => v[i]!).sort((a, b) => a - b);
+  const levels = Float32Array.from(c.pixels, (i) => v[i]!).sort();
   const paper = levels[Math.floor(levels.length * 0.75)]!;
   let ink = 0;
   for (const level of levels) if (level < paper * 0.7) ink++;

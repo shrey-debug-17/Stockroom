@@ -28,7 +28,7 @@ from .api.procedures import PROCEDURES, Context, call
 from .core import AppError, indian_day, iso, now, object_id
 from .db import Database
 from .rules.js import re
-from .services import audit, auth, backup, challans, documents, files, intake, reports, suppliers, training
+from .services import audit, auth, backup, bills, challans, documents, files, intake, reports, suppliers, training
 from .services.auth import SESSION_DAYS, actor_from_token
 
 log = logging.getLogger("stockroom")
@@ -456,6 +456,33 @@ def create_app(
         return json_response(result)
 
     @guarded
+    async def bill_upload(request: Request) -> Response:
+        # One of the company's own bills, as PDF: to close a trial (?trial=<challan>), or to be dispatched.
+        db, actor = await who(request)
+        if not actor:
+            return message(401, "Sign in to continue.")
+        trial = request.query_params.get("trial")
+        if trial and not object_id(trial):
+            return message(400, "That challan isn't valid.")
+        name = header_text(request, "x-file-name", 200) or "bill.pdf"
+        result = await with_file(request, MAX_UPLOAD, building, lambda data: bills.add_bill(db, file_store, actor, data, name, object_id(trial) if trial else None))
+        if not result["existing"]:
+            await run_in_threadpool(audit.write, db, actor, "bills.upload", f"Uploaded the bill “{name}”", f"/dispatch/bills/{result['id']}")
+        return json_response(result, 200 if result["existing"] else 201)
+
+    @guarded
+    async def bill_slip(request: Request) -> Response:
+        db, actor = await who(request)
+        if not actor:
+            return message(401, "Sign in to continue.")
+        id, dispatch = object_id(request.path_params["id"]), object_id(request.path_params["dispatch"])
+        found = await build(documents.bill_slip, db, file_store, actor, id, dispatch) if id and dispatch else None
+        if not found:
+            return message(404, "This bill has no such dispatch.")
+        data, number = found
+        return download(data, "application/pdf", f"Packing slip {re.sub(r'[^A-Za-z0-9 ._-]+', '-', number)[:60]}.pdf")
+
+    @guarded
     async def summary(request: Request) -> Response:
         db, actor = await who(request)
         if not actor:
@@ -520,6 +547,8 @@ def create_app(
         Route("/api/dispatch/{id}/slip.pdf", packing_slip, methods=["GET"]),
         Route("/api/suppliers/{key}/logo", supplier_logo, methods=["GET"]),
         Route("/api/challans/register", challan_register, methods=["POST"]),
+        Route("/api/bills", bill_upload, methods=["POST"]),
+        Route("/api/bills/{id}/slip/{dispatch}.pdf", bill_slip, methods=["GET"]),
         Route("/api/reports/summary.xlsx", summary, methods=["GET"]),
         Route("/api/rpc/{name}", rpc, methods=["GET", "POST"]),
         Route("/api/{rest:path}", api_not_found, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]),

@@ -34,11 +34,23 @@ def _invoice(db, actor: Actor, id) -> tuple[str, str]:
     return (f"invoice {i['invoiceNumber']}{who}" if i.get("invoiceNumber") else f"an invoice{who}"), f"/invoices/{id}"
 
 
-def _challan(db, actor: Actor, id) -> tuple[str, str]:
+def _challan(db, actor: Actor, id, page: str = "/dispatch") -> tuple[str, str]:
     c = db.challans.find_one({"_id": id, "teamId": actor.team_id}, {"number": 1, "company": 1})
     if not c:
         return "a challan", ""
-    return f"challan {c['number']}" + (f" ({c['company']})" if c.get("company") else ""), f"/dispatch/{id}"
+    return f"challan {c['number']}" + (f" ({c['company']})" if c.get("company") else ""), f"{page}/{id}"
+
+
+def _bill(db, actor: Actor, id) -> tuple[str, str]:
+    b = db.bills.find_one({"_id": id, "teamId": actor.team_id}, {"number": 1, "customer": 1})
+    if not b:
+        return "a bill", ""
+    return (f"bill {b['number']}" if b["number"] else "a bill") + (f" ({b['customer']})" if b["customer"] else ""), f"/dispatch/bills/{id}"
+
+
+def _units(items: list[dict]) -> str:
+    n = sum(i["qty"] for i in items)
+    return f"{_n(n)} {'unit' if n == 1 else 'units'}"
 
 
 def _batch(db, actor: Actor, id) -> tuple[str, str]:
@@ -62,7 +74,7 @@ def _receipt(db, actor: Actor, photo_id) -> str:
 
 
 # Changes that aren't worth a line: readings and drafts saved by the screens as the receiver types.
-SKIP = {"invoices.tryReading", "invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "auth.login", "auth.register", "auth.logout", "auth.resetPassword", "auth.changePassword"}
+SKIP = {"invoices.tryReading", "invoices.applyReading", "receiving.applyReading", "receiving.saveItem", "bills.applyReading", "bills.readPhoto", "auth.login", "auth.register", "auth.logout", "auth.resetPassword", "auth.changePassword"}
 
 
 def before(ctx, name: str, data) -> dict:
@@ -75,6 +87,8 @@ def before(ctx, name: str, data) -> dict:
             return {"label": _invoice(db, actor, data["id"])}
         if name == "challans.remove":
             return {"label": _challan(db, actor, data["id"])[0]}
+        if name == "bills.discard":
+            return {"label": _bill(db, actor, data["id"])[0]}
         if name == "receiving.void":
             return {"what": _receipt(db, actor, data["photoId"])}
         if name == "team.remove":
@@ -121,6 +135,45 @@ def describe(ctx, name: str, data, result, pre: dict) -> tuple[str, str] | None:
         return f"Undid the receipt of {pre.get('what', 'a box')} in {label}. Reason: {d['reason']}", link
     if name == "challans.remove":
         return f"Removed {pre.get('label', 'a challan')} from Stockroom", ""
+    if name == "challans.choose":
+        what = {"trial": "a trial", "rts": "returned to store", "bill": "bill done", "other": "other"}[d["kind"]] + (f" ({d['note']})" if d["note"] else "")
+        if len(d["ids"]) == 1:
+            label, link = _challan(db, actor, d["ids"][0], "/stock/challans")
+            return f"Set {label} as {what}", link
+        return f"Set {result} challans as {what}", "/stock/challans"
+    if name == "challans.recordReturn":
+        label, link = _challan(db, actor, d["id"], "/stock/challans")
+        return f"Took back {_units(d['items'])} from {label}", link
+    if name == "challans.undoReturn":
+        label, link = _challan(db, actor, d["id"], "/stock/challans")
+        return f"Undid a return on {label}", link
+    if name == "challans.undoSale":
+        label, link = _challan(db, actor, d["id"], "/stock/challans")
+        return f"Undid a sale on {label}", link
+    if name == "challans.closeWithoutBill":
+        if len(d["ids"]) == 1:
+            label, link = _challan(db, actor, d["ids"][0], "/stock/challans")
+            return f"Closed {label} as sold, without its bill", link
+        return f"Closed {result} trials as sold, without their bills", "/dispatch/trials"
+    if name == "bills.discard":
+        return f"Deleted {pre.get('label', 'a bill')}", ""
+    if name.startswith("bills."):
+        label, link = _bill(db, actor, d["id"])
+        if name == "bills.closeTrial":
+            return f"Sold {_units(d['items'])} from {_challan(db, actor, d['challanId'])[0]} on {label}", link
+        if name == "bills.confirm":
+            return f"Dispatched {_units(d['items'])} on {label}", link
+        verb = {
+            "bills.save": "Checked",
+            "bills.useForTrial": "Used for a trial:",
+            "bills.dispatchRest": "To be dispatched on its own:",
+            "bills.addPhoto": "Photographed products for",
+            "bills.setPhoto": "Corrected a photo's quantities for",
+            "bills.settleLabel": "Checked a label on a photo for",
+            "bills.removePhoto": "Removed a photo from",
+            "bills.undo": "Undid a dispatch of",
+        }[name]
+        return f"{verb} {label}", link
     if name == "dispatch.markSent":
         if len(d["challanIds"]) == 1:
             label, link = _challan(db, actor, d["challanIds"][0])

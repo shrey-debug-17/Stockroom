@@ -1,6 +1,7 @@
 import { Check, FileDown, PackagePlus, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Procedures } from "../api-contract";
+import { Link } from "wouter";
 import { messageOf, queryClient, trpc } from "../api";
 import { orFromServer, photoUrl, uploadPhoto } from "../photos";
 import { CameraButton } from "./CameraButton";
@@ -13,7 +14,7 @@ type Box = Photo["boxes"][number];
 
 /** Dispatch changes stock and the challan, so every screen that shows them reloads. */
 async function refresh() {
-  await Promise.all(["dispatch", "challans", "stock", "reports"].map((scope) => queryClient.invalidateQueries({ queryKey: [[scope]] })));
+  await Promise.all(["dispatch", "challans", "stock", "reports", "bills"].map((scope) => queryClient.invalidateQueries({ queryKey: [[scope]] })));
 }
 
 /**
@@ -30,16 +31,22 @@ export function DispatchSection({ challanId }: { challanId: string }) {
   return (
     <section className="block dispatch">
       <h2>Dispatch</h2>
-      {d.state === "register" ? <Gone d={d} /> : d.state === "dispatched" ? <Dispatched d={d} /> : <Packing d={d} />}
+      {d.state === "register" || d.state === "none" ? <Gone d={d} /> : d.state === "dispatched" ? <Dispatched d={d} /> : <Packing d={d} />}
     </section>
   );
 }
 
-/** Its goods left without being packed here: before dispatch was used, or marked so by the owner. */
+/** There's nothing to pack: its goods left without it, or don't leave, or nobody has said yet what the challan is. */
 function Gone({ d }: { d: Dispatch }) {
   const me = trpc.auth.me.useQuery();
   const undo = trpc.dispatch.undo.useMutation({ onSuccess: () => void refresh().then(() => toast("The challan is waiting to be packed again")) });
-  if (!d.markedSent) return <p className="quiet">This challan's stock went out when the register was uploaded, before dispatch was used. It has nothing to pack.</p>;
+  if (!d.markedSent) {
+    return (
+      <p>
+        {d.state === "none" ? "Nothing on this challan is waiting to be packed." : "These goods left without being packed in Stockroom, so there's nothing to pack. Stock follows the register."} <Link href={`/stock/challans/${d.challanId}`}>See the challan</Link>
+      </p>
+    );
+  }
   return (
     <>
       <p>
@@ -59,7 +66,7 @@ function Dispatched({ d }: { d: Dispatch }) {
     <>
       <div className="notice notice-good">
         <p>
-          <Check aria-hidden /> Packed and ready for dispatch. Confirmed by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. {d.trial ? "Out on trial, so it still counts in stock." : "Taken out of stock."}
+          <Check aria-hidden /> Packed and ready for dispatch. Confirmed by {d.confirmed?.name}, {d.confirmed ? when(d.confirmed.at) : ""}. {d.trial ? "Out on trial, and out of stock until it comes back." : "Taken out of stock."}
         </p>
         <a className="button" href={`/api/dispatch/${d.challanId}/slip.pdf`}>
           <FileDown aria-hidden /> Packing slip
@@ -103,21 +110,32 @@ function Packing({ d }: { d: Dispatch }) {
       setBusy(false);
     }
   };
-  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast(d.trial ? "Packed and ready for dispatch" : "Packed and ready for dispatch. Stock updated.")) });
+  const confirm = trpc.dispatch.confirm.useMutation({ onSuccess: () => void refresh().then(() => toast("Packed and ready for dispatch. Stock updated.")) });
+
+  const said = d.said && (
+    <div className="notice">
+      <p>
+        The register already says {d.said === "bill" ? "this is billed" : "this came back"}, but its packing was never confirmed. Confirm what was packed, or if it left some other way, the owner marks it as already sent.
+      </p>
+      <AlreadySent challanId={d.challanId} />
+    </div>
+  );
 
   if (d.photos.length === 0) {
     return (
       <>
+        {said}
         <UndoHistory d={d} />
         <p>Photograph the products going out on this challan. Then add the boxes in the photo and what's in each box.</p>
         <Checklist d={d} />
         <CameraButton label={busy ? "Uploading…" : "Photograph products"} className="button button-main button-big" disabled={busy} onPhoto={(f) => void addPhoto(f)} />
-        <AlreadySent challanId={d.challanId} />
+        {!said && <AlreadySent challanId={d.challanId} />}
       </>
     );
   }
   return (
     <>
+      {said}
       <UndoHistory d={d} />
       <Checklist d={d} />
       {d.photos.map((p, i) => (
@@ -141,7 +159,7 @@ function Packing({ d }: { d: Dispatch }) {
       <button type="button" className="button button-main button-big" disabled={!d.ready || confirm.isPending} onClick={() => confirm.mutate({ challanId: d.challanId })}>
         <Check aria-hidden /> {confirm.isPending ? "Confirming…" : "Confirm packed, ready for dispatch"}
       </button>
-      {d.ready && <p className="quiet">{d.trial ? "These go out on trial, so they still count in stock." : "Confirming takes these products out of stock."} Only the team owner can undo it.</p>}
+      {d.ready && <p className="quiet">Confirming takes these products out of stock.{d.trial && " They come back into it when they are returned."} Only the team owner can undo it.</p>}
     </>
   );
 }

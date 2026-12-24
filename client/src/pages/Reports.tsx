@@ -28,7 +28,7 @@ function Attention() {
   if (overview.isPending) return <Loading what="what needs attention" />;
   if (overview.isError) return <LoadError error={overview.error} retry={() => void overview.refetch()} />;
   const o = overview.data;
-  const nothing = [o.toReview, o.uncounted, o.waitingForInvoice, o.excess, o.pending].every((g) => g.count === 0);
+  const nothing = o.toSort === 0 && [o.toReview, o.uncounted, o.waitingForInvoice, o.toBill, o.excess, o.pending].every((g) => g.count === 0);
   return (
     <section className="block">
       <h2>Needs attention</h2>
@@ -52,6 +52,16 @@ function Attention() {
           {o.waitingForInvoice.shown.map((b) => (
             <Link key={b.id} href={`/receiving/${b.id}`}>
               {b.name}, {b.items} {b.items === 1 ? "item" : "items"}
+            </Link>
+          ))}
+        </Group>
+        <Group count={o.toSort} title={(n) => `${n} ${n === 1 ? "challan needs" : "challans need"} sorting`} note="Nobody has said yet whether they are trials, returned or billed.">
+          <Link href="/stock/challans">Open challans</Link>
+        </Group>
+        <Group count={o.toBill.count} title={(n) => `${n} ${n === 1 ? "trial is" : "trials are"} billed, and the bill isn't uploaded`} note="Upload the bill to close them.">
+          {o.toBill.shown.map((c) => (
+            <Link key={c.id} href={`/stock/challans/${c.id}`}>
+              <span className="code">{c.number}</span> {c.company}
             </Link>
           ))}
         </Group>

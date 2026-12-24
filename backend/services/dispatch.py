@@ -5,8 +5,11 @@ tap is saved straight away, so nothing is lost if the phone locks or the page re
 
 Confirming is only allowed when what was packed matches the challan exactly, product by product.
 That is when the goods leave stock (challans.apply_challan): stock goes down by what was packed,
-which is kept on the challan. Changing the register afterwards doesn't move stock; the difference
-is shown, and the owner can undo the dispatch to pack it again.
+which is kept on the challan, and a trial starts. Changing the register's quantities afterwards
+doesn't move stock; the difference is shown, and the owner can undo the dispatch to pack it again.
+
+Only challans whose goods still have to leave are packed: trials, and others a person said go out.
+A challan the register shows as billed or returned has left already (challans.py).
 
 Goods that left without being packed here (sent in a hurry, or before Stockroom was used) are
 marked as already sent by the owner. Stock then follows the register's quantities.
@@ -20,7 +23,7 @@ from bson import ObjectId
 
 from ..core import Actor, AppError, conflict, invalid, not_found, stamp, stamp_view
 from ..rules.quantity import round_qty
-from .challans import apply_challan, changes_since_dispatch, dispatch_state, packed_list, parsed_of, start_dispatch
+from .challans import apply_challan, changes_since_dispatch, dispatch_state, is_held, packed_list, parsed_of, start_dispatch
 
 SLACK = 1e-6
 MAX_PHOTOS = 40
@@ -42,20 +45,32 @@ def _challan(db, actor: Actor, challan_id: ObjectId, session=None) -> dict:
 def _open(db, actor: Actor, challan_id: ObjectId) -> dict:
     """The challan, ready to pack into. Starts its dispatch on the first photo."""
     c = _challan(db, actor, challan_id)
+    _check_open(c)
+    return c
+
+
+def _check_open(c: dict) -> None:
     state = dispatch_state(c)
-    if state == "register":
-        if c["dispatch"].get("marked"):
-            raise conflict("This challan was marked as already sent, so it has nothing to pack.")
-        raise conflict("This challan's stock went out when the register was uploaded, before dispatch was used. It has nothing to dispatch.")
     if state == "dispatched":
         raise conflict("This challan was already dispatched.")
-    return c
+    if is_held(c):
+        raise conflict("Nobody has said yet what this challan is. Choose that first, on the challan's page.")
+    if state in ("register", "none"):
+        why = {
+            "remark": "The register says these goods have left already",
+            "stay": "Nothing on this challan leaves the store",
+            "document": "This challan is the return of another challan's goods",
+        }
+        d = c["dispatch"]
+        raise conflict(f"{'This challan was marked as already sent' if d.get('marked') else why.get(d.get('because'), 'These goods went out when the register was uploaded')}, so there's nothing to pack.")
 
 
 def _required(c: dict) -> list[dict]:
     """Each product on the challan once, in the register's order, with its total quantity."""
     out: dict[str, dict] = {}
     for line in c["lines"]:
+        if line.get("dropped"):
+            continue
         p = out.setdefault(line["key"], {"key": line["key"], "model": line["model"], "productKey": line.get("productKey"), "required": 0.0, "unclear": False})
         if line["qty"] is None:
             p["unclear"] = True
@@ -144,7 +159,9 @@ def get_dispatch(db, actor: Actor, challan_id: ObjectId) -> dict:
         "started": stamp_view(d["started"]) if d else None,
         "undone": [{"confirmed": stamp_view(u["confirmed"]), "by": stamp_view(u["by"])} for u in (d or {}).get("undone", [])],
         "confirmed": stamp_view(d["confirmed"]) if d and d.get("confirmed") else None,
-        "trial": c["statusKind"] == "trial",
+        "trial": bool(c.get("trial")),
+        # The register already says how it ended, while the packing was never confirmed.
+        "said": next((k for k in ("bill", "rts") if state == "packing" and c.get("kind") == k), ""),
         "changes": changes_since_dispatch(c),
         "markedSent": stamp_view(c["dispatch"]["at"]) if state == "register" and c["dispatch"].get("marked") else None,
     }
@@ -258,8 +275,7 @@ def confirm(db, actor: Actor, challan_id: ObjectId) -> None:
 
     def work(session) -> None:
         c = _challan(db, actor, challan_id, session)
-        if dispatch_state(c) not in ("waiting", "packing"):
-            raise conflict("This challan was already dispatched.")
+        _check_open(c)
         d = db.dispatches.find_one({"teamId": actor.team_id, "challanId": challan_id}, session=session)
         problems = _problems(c, d)
         if problems:
@@ -316,6 +332,12 @@ def undo(db, actor: Actor, challan_id: ObjectId) -> None:
         marked = dispatch_state(c) == "register" and c["dispatch"].get("marked")
         if dispatch_state(c) != "dispatched" and not marked:
             raise conflict("This challan isn't dispatched, so there's nothing to undo.")
+        if c.get("sales"):
+            raise conflict("A bill was closed against these goods. Undo that first.")
+        if any(r["how"] != "register" for r in c.get("returns", [])):
+            raise conflict("Some of these goods already came back. Undo that return first.")
+        if marked and c.get("kind") in ("bill", "rts"):
+            raise conflict("The register says these goods have left. Correct its remark, or change what the challan is.")
         if marked:
             db.challans.update_one({"_id": c["_id"]}, {"$unset": {"dispatch": ""}}, session=session)
         else:

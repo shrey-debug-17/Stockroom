@@ -231,12 +231,19 @@ class StockList(TypedDict):
     units: float
 
 
+TrialState = Literal["to-pack", "out", "part-returned", "part-sold", "bill", "returned", "sold", "unclear"]
+
+
 class Trial(TypedDict):
+    """A product out with a customer on trial."""
+
     id: str
     number: str
     date: str
     company: str
     status: str
+    state: TrialState
+    since: str
     qty: float
 
 
@@ -252,7 +259,9 @@ class BatchRef(TypedDict):
 
 class StockMove(TypedDict):
     id: str
-    kind: Literal["received", "receipt_voided", "sent_out", "sent_out_changed", "dispatch_undone", "challan_removed"]
+    kind: Literal[
+        "received", "receipt_voided", "trial_out", "sent_out", "sent_out_changed", "trial_back", "trial_back_undone", "bill_out", "bill_undone", "dispatch_undone", "challan_removed"
+    ]
     qty: float
     at: StampView
     day: str | None
@@ -262,6 +271,7 @@ class StockMove(TypedDict):
     invoice: LinkRef | None
     batch: BatchRef | None
     challan: LinkRef | None
+    bill: LinkRef | None
 
 
 class ProductStock(TypedDict):
@@ -295,9 +305,24 @@ class StockFix(TypedDict):
     removed: int
 
 
-StatusKind = Literal["billed", "trial", "returned", "used", "other", "none"]
-LineStock = Literal["out", "on-trial", "came-back", "awaiting-dispatch", "not-received", "before-stock", "unclear", "not-packed"]
-DispatchState = Literal["register", "waiting", "packing", "dispatched"]
+ChallanKind = Literal["trial", "rts", "bill", "other", "mixed", ""]
+LineStock = Literal[
+    "choose", "return-of", "not-received", "stays", "unclear", "awaiting-dispatch", "not-packed", "before-stock", "on-trial", "sold", "came-back", "out"
+]
+DispatchState = Literal["register", "waiting", "packing", "dispatched", "none"]
+
+
+class TrialTotals(TypedDict):
+    """Units of a challan that are, or were, on trial. `state` is empty for a challan that isn't a trial."""
+
+    state: TrialState | Literal[""]
+    sent: float
+    back: float
+    sold: float
+    out: float
+    toBill: float
+    since: str
+    unclear: int
 
 
 class ChallanRow(TypedDict):
@@ -306,17 +331,16 @@ class ChallanRow(TypedDict):
     date: str
     company: str
     status: str
-    statusKind: StatusKind
+    kind: ChallanKind
+    ask: bool
     salesPerson: str
     lines: int
     units: float
-    out: float
-    onTrial: float
+    trial: TrialTotals
     unclear: int
     models: str
     dispatch: DispatchState
     changed: bool
-    cameBack: bool
 
 
 class ChallanImport(TypedDict):
@@ -330,7 +354,13 @@ class ChallanImport(TypedDict):
 
 class ChallanList(TypedDict):
     challans: list[ChallanRow]
+    toChoose: int
     lastImport: ChallanImport | None
+
+
+class LineRemark(TypedDict):
+    remark: str
+    qty: float | None
 
 
 class ChallanLine(TypedDict):
@@ -340,13 +370,47 @@ class ChallanLine(TypedDict):
     serials: list[str]
     rows: list[int]
     note: str
+    remarks: list[LineRemark]
+    dropped: bool
     productKey: str | None
     stock: LineStock
-    sent: float | None
+    sent: float
+    back: float
+    sold: float
+    out: float
+    took: float
+    put: float
     name: str
     supplier: str
     supplierKey: str
     logo: str | None
+
+
+class KindOf(TypedDict):
+    """What one remark on a challan was taken to mean, and by whom."""
+
+    remark: str
+    kind: Literal["trial", "rts", "bill", "other", ""]
+    how: Literal["read", "chosen", "same"]
+    goods: Literal["pack", "left", "stay", ""]
+    note: str
+    by: StampView | None
+
+
+class MovedGoods(TypedDict):
+    model: str
+    qty: float
+
+
+class ChallanEvent(TypedDict):
+    what: Literal["added", "chosen", "dispatched", "marked", "left", "returned", "returned-register", "returned-challan", "sold"]
+    at: StampView
+    id: str
+    items: list[MovedGoods]
+    note: str
+    number: str
+    link: str
+    undone: StampView | None
 
 
 class Challan(TypedDict):
@@ -355,12 +419,62 @@ class Challan(TypedDict):
     date: str
     company: str
     status: str
-    statusKind: StatusKind
+    kind: ChallanKind
+    ask: bool
+    kinds: list[KindOf]
     salesPerson: str
     updated: StampView
     dispatch: DispatchState
+    trial: TrialTotals
+    returnOf: LinkRef | None
     changes: list[str]
+    notes: list[str]
+    history: list[ChallanEvent]
     lines: list[ChallanLine]
+
+
+class ChoiceMatch(TypedDict):
+    """A trial that a return can be of."""
+
+    id: str
+    number: str
+    date: str
+    company: str
+    goods: list[str]
+
+
+class ChoiceChallan(TypedDict):
+    id: str
+    number: str
+    date: str
+    company: str
+    products: list[str]
+    units: float
+    matches: list[ChoiceMatch]
+
+
+class ChoiceGroup(TypedDict):
+    """Challans with the same remark, which a person has to say the meaning of."""
+
+    remark: str
+    hint: Literal["trial", "rts", "bill", "other", ""]
+    goods: Literal["pack", "left", "stay", ""]
+    why: str
+    note: str
+    which: bool
+    challans: list[ChoiceChallan]
+
+
+class Waiting(TypedDict):
+    """Challans nobody has sorted yet, and billed trials whose bill isn't uploaded."""
+
+    sort: int
+    bills: int
+
+
+class Choices(TypedDict):
+    groups: list[ChoiceGroup]
+    challans: int
 
 
 class DispatchProduct(TypedDict):
@@ -405,6 +519,7 @@ class Dispatch(TypedDict):
     confirmed: StampView | None
     undone: list[DispatchUndo]
     trial: bool
+    said: Literal["bill", "rts", ""]
     changes: list[str]
     markedSent: StampView | None
 
@@ -412,34 +527,57 @@ class Dispatch(TypedDict):
 class TrialLine(TypedDict):
     model: str
     name: str
-    qty: float | None
     productKey: str | None
+    qty: float | None
+    sent: float
+    back: float
+    sold: float
+    out: float
 
 
-class TrialChallan(TypedDict):
+class TrialRow(TypedDict):
     id: str
     number: str
     date: str
+    company: str
     status: str
     salesPerson: str
+    ask: bool
     dispatch: DispatchState
-    since: str
     daysOut: int
+    trial: TrialTotals
     units: float
+    bills: list[LinkRef]
+    closedWithout: bool
     lines: list[TrialLine]
 
 
-class TrialCustomer(TypedDict):
-    company: str
-    units: float
-    daysOut: int
-    challans: list[TrialChallan]
+class TrialCounts(TypedDict):
+    open: int
+    toPack: int
+    bill: int
+    returned: int
+    sold: int
+    all: int
 
 
 class TrialList(TypedDict):
-    customers: list[TrialCustomer]
-    units: float
-    challans: int
+    trials: list[TrialRow]
+    more: bool
+    counts: TrialCounts
+    out: float
+    toBill: float
+    customers: int
+    toChoose: int
+
+
+class SortedAs(TypedDict):
+    trial: int
+    rts: int
+    bill: int
+    other: int
+    mixed: int
+    ask: int
 
 
 class RegisterImport(TypedDict):
@@ -447,7 +585,183 @@ class RegisterImport(TypedDict):
     added: int
     changed: int
     unchanged: int
+    sorted: SortedAs
+    toChoose: int
     problems: list[str]
+
+
+BillState = Literal["unread", "check", "ready", "part", "done"]
+
+
+class LabelRect(TypedDict):
+    x: float
+    y: float
+    w: float
+    h: float
+    angle: NotRequired[float]
+
+
+class BoxesSeen(TypedDict):
+    count: int
+    by: Literal["labels", "qr", "text", "marked"]
+    spots: list[LabelRect]
+    turns: int
+
+
+class BillAdded(TypedDict):
+    id: str
+    existing: bool
+
+
+class BillRow(TypedDict):
+    id: str
+    number: str
+    date: str | None
+    customer: str
+    state: BillState
+    packing: bool
+    products: int
+    units: float
+    left: float
+    names: list[str]
+    added: StampView
+    last: StampView | None
+
+
+class BillList(TypedDict):
+    bills: list[BillRow]
+    more: bool
+
+
+class BillProduct(TypedDict):
+    key: str
+    code: str
+    name: str
+    onHand: float
+
+
+class BillLine(TypedDict):
+    """`codes`: folded codes its labels can carry, and `barcodes`: product numbers in their barcodes, for the phone to look for on a photo."""
+
+    id: str
+    code: str
+    description: str
+    qty: float | None
+    printed: Printed | None
+    serials: list[str]
+    product: BillProduct | None
+    chosen: bool
+    codes: list[str]
+    barcodes: list[str]
+    sent: float
+    used: float
+    left: float
+    found: float
+    state: Literal["sent", "over", "matched", "short", "missing"]
+
+
+class BillPhotoItem(TypedDict):
+    line: str
+    name: str
+    qty: float
+    boxes: int | None
+    perBox: float | None
+    perBoxFrom: Literal["printed", "known", "assumed", "entered"]
+
+
+class UnsureLabel(TypedDict):
+    """A label that is another product, or (`like`) one character away from a line of the bill."""
+
+    read: str
+    boxes: int
+    qty: float
+    like: str | None
+
+
+class BillPhoto(TypedDict):
+    """`unread` labels are in the quantity where `counted`, on a photo of one product."""
+
+    id: str
+    fileId: str
+    removed: bool
+    state: Literal["reading", "read", "checked"]
+    items: list[BillPhotoItem]
+    unknown: list[UnsureLabel]
+    unread: int
+    counted: bool
+    spots: BoxesSeen | None
+
+
+class SentLine(TypedDict):
+    line: str
+    name: str
+    qty: float
+
+
+class BillDispatch(TypedDict):
+    id: str
+    at: StampView
+    undone: StampView | None
+    items: list[SentLine]
+    photos: list[BillPhoto]
+
+
+class BillUse(TypedDict):
+    """A trial that this bill closed."""
+
+    id: str
+    number: str
+    at: StampView
+    saleId: str
+    units: float
+
+
+class BillTrialRow(TypedDict):
+    key: str
+    model: str
+    name: str
+    sent: float
+    out: float
+    billed: float
+    line: str | None
+    sure: bool
+    qty: float
+
+
+class BillTrial(TypedDict):
+    id: str
+    number: str
+    date: str
+    company: str
+    status: str
+    state: TrialState
+    sameCustomer: bool
+    rows: list[BillTrialRow]
+
+
+class Bill(TypedDict):
+    id: str
+    kind: Literal["trial", "direct"]
+    status: Literal["unread", "check", "ready"]
+    state: BillState
+    version: int
+    number: str
+    date: str | None
+    customer: str
+    seller: str
+    total: float | None
+    file: FileRef | None
+    locked: bool
+    lines: list[BillLine]
+    photos: list[BillPhoto]
+    problems: list[str]
+    ready: Literal["", "part", "all"]
+    sent: list[BillDispatch]
+    added: StampView
+    uses: list[BillUse]
+    trial: BillTrial | None
+    maybeOnTrial: list[ChoiceMatch]
+    notOurs: str
 
 
 class InvoiceRef(TypedDict):
@@ -473,10 +787,25 @@ class PickedBatches(TypedDict):
     shown: list[BatchCount]
 
 
+class ChallanRef(TypedDict):
+    id: str
+    number: str
+    company: str
+
+
+class PickedChallans(TypedDict):
+    count: int
+    shown: list[ChallanRef]
+
+
 class Overview(TypedDict):
+    """`toSort`: challans a person has to tell apart. `toBill`: trials whose bill isn't uploaded yet."""
+
     toReview: PickedInvoices
     uncounted: PickedBatches
     waitingForInvoice: PickedBatches
+    toSort: int
+    toBill: PickedChallans
     excess: PickedInvoices
     pending: PickedInvoices
 
@@ -513,21 +842,6 @@ class BatchRow(TypedDict):
     items: int
     confirmed: int
     toReview: int
-
-
-class LabelRect(TypedDict):
-    x: float
-    y: float
-    w: float
-    h: float
-    angle: NotRequired[float]
-
-
-class BoxesSeen(TypedDict):
-    count: int
-    by: Literal["labels", "qr", "text", "marked"]
-    spots: list[LabelRect]
-    turns: int
 
 
 class Duplicate(TypedDict):

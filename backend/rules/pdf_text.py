@@ -5,6 +5,7 @@ import math
 import threading
 from dataclasses import dataclass
 from itertools import islice
+from typing import NamedTuple
 
 from .js import re
 
@@ -31,6 +32,17 @@ class Piece:
     width: float
     height: float
     size: float
+
+
+class Word(NamedTuple):
+    text: str
+    left: float
+    right: float
+    size: float
+
+
+Page = list[list[Word]]
+"""A page's lines from the top, each with its words from left to right and where they stand."""
 
 
 @dataclass
@@ -119,7 +131,61 @@ def _pieces(page) -> list[Piece]:
 def pdf_text(data: bytes, max_pages: int = 20) -> tuple[str, str]:
     """(text, heading) of a digital PDF. Pages that are scans add nothing."""
     with _ONE_AT_A_TIME:
-        return _pdf_text(data, max_pages)
+        return _pdf_text(data, max_pages)[:2]
+
+
+def pdf_with_places(data: bytes, max_pages: int = 20) -> tuple[str, str, list[Page]]:
+    """The same, and where each word stands on its page, to tell which box or column it is in."""
+    with _ONE_AT_A_TIME:
+        return _pdf_text(data, max_pages, True)
+
+
+MAX_LETTERS = 30_000
+
+
+def _placed_words(page) -> Page:
+    """
+    Every word on the page with its place, letter by letter. A printer driver can draw two columns
+    with one command ("Description of Goods" and "Amount"), so the text objects above won't do.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    textpage = page.get_textpage()
+    found: list[tuple[float, Word]] = []
+    text, left, right, base, size = "", 0.0, 0.0, 0.0, 0.0
+    x, y = ctypes.c_double(), ctypes.c_double()
+    room = raw.FS_RECTF()  # what a letter takes up on its line, with the space around it
+    try:
+        for i in range(min(textpage.count_chars(), MAX_LETTERS)):
+            letter = chr(raw.FPDFText_GetUnicode(textpage.raw, i)).replace("\x02", "-")  # a hyphen at the end of a line
+            blank = not letter.strip() or letter < " "
+            if not blank:
+                raw.FPDFText_GetCharOrigin(textpage.raw, i, x, y)
+                raw.FPDFText_GetLooseCharBox(textpage.raw, i, room)
+                # By the height of the line of type: the font's own size can be in units that the page scales down.
+                high = max(abs(room.top - room.bottom) * 0.85, 1.0)
+            if text and (blank or abs(y.value - base) > size * 0.3 or room.left - right > size * 0.15 or room.left < left - size):
+                found.append((base, Word(text, left, right, size)))
+                text = ""
+            if blank:
+                continue
+            if not text:
+                left, base, size = room.left, y.value, high
+            text += letter
+            right = room.right
+        if text:
+            found.append((base, Word(text, left, right, size)))
+    finally:
+        textpage.close()
+    lines: list[tuple[float, list[Word]]] = []
+    for at, word in sorted(found, key=lambda f: -f[0]):
+        if lines and lines[-1][0] - at <= max(2, word.size * 0.4):
+            lines[-1][1].append(word)
+        else:
+            lines.append((at, [word]))
+    return [sorted(words, key=lambda w: w.left) for _, words in lines]
 
 
 def unlocked_pdf(data: bytes) -> bytes:
@@ -141,10 +207,10 @@ def unlocked_pdf(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def _pdf_text(data: bytes, max_pages: int) -> tuple[str, str]:
+def _pdf_text(data: bytes, max_pages: int, places: bool = False) -> tuple[str, str, list[Page]]:
     import pypdfium2 as pdfium
 
-    text, heading = "", ""
+    text, heading, pages = "", "", []
     pdf = pdfium.PdfDocument(data)
     try:
         for n in range(min(len(pdf), max_pages)):
@@ -155,9 +221,11 @@ def _pdf_text(data: bytes, max_pages: int) -> tuple[str, str]:
                 text += page_text + "\n"
             if n == 0:
                 heading = heading_from_rows(rows, page.get_height())
+            if places:
+                pages.append(_placed_words(page))
             page.close()
             if len(text) > MAX_TEXT:
                 break
     finally:
         pdf.close()
-    return text, heading
+    return text, heading, pages

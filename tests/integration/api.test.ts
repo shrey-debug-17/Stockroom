@@ -202,7 +202,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await rebuildStock(teamId);
     expect((await p.api.stock.list.query()).products.map((x) => [x.code, x.name, x.onHand])).toEqual([["B2PB-B1D", "PUSH BUTTON", 16]]);
     expect(await p.api.stock.check.query()).toMatchObject({ ok: true });
-    expect((await raw.collection("teams").findOne({ _id: teamId }))!.stockVersion).toBe(2);
+    expect((await raw.collection("teams").findOne({ _id: teamId }))!.stockVersion).toBe(3);
   });
 
   it("refuses to undo a receipt whose units are no longer free, and changes nothing", async () => {
@@ -272,9 +272,9 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
       return { status: response.status, body: (await response.json()) as Record<string, unknown> & { message?: string } };
     };
     const register = [
-      `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,3,BILL DONE,RAVI`,
-      `${today},CH-1,ACME CONTROLS,NEVER-RECEIVED-9,,1,BILL DONE,RAVI`,
-      "05-01-2026,CH-0,OLD CUSTOMER,B2PB-B1D,,2,BILL DONE,RAVI",
+      `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,3,FOR TRIAL,RAVI`,
+      `${today},CH-1,ACME CONTROLS,NEVER-RECEIVED-9,,1,FOR TRIAL,RAVI`,
+      "05-01-2026,CH-0,OLD CUSTOMER,B2PB-B1D,,2,FOR TRIAL,RAVI",
     ];
     // Finance can upload it; two uploads at the same moment still take the units out once.
     const member = await signUp((await owner.api.auth.account.query()).inviteCode!);
@@ -288,9 +288,9 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await dispatchChallan(member, challans[0]!.id);
     expect(await onHand()).toBe(7);
     ({ challans } = await owner.api.challans.list.query());
-    expect(challans.map((c) => [c.number, c.out, c.units, c.dispatch])).toEqual([["CH-1", 3, 4, "dispatched"], ["CH-0", 0, 2, "waiting"]]);
+    expect(challans.map((c) => [c.number, c.trial.out, c.units, c.dispatch])).toEqual([["CH-1", 4, 4, "dispatched"], ["CH-0", 0, 2, "waiting"]]);
     const ch1 = await owner.api.challans.get.query({ id: challans[0]!.id });
-    expect(ch1.lines.map((l) => [l.model, l.stock])).toEqual([["B2PB-B1D", "out"], ["NEVER-RECEIVED-9", "not-received"]]);
+    expect(ch1.lines.map((l) => [l.model, l.stock])).toEqual([["B2PB-B1D", "on-trial"], ["NEVER-RECEIVED-9", "not-received"]]);
     // An old challan whose goods left long ago isn't packed: the owner marks it as already sent.
     // It went before Stockroom recorded this product, so nothing is taken out for it.
     const ch0 = challans[1]!.id;
@@ -301,7 +301,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await owner.api.dispatch.get.query({ challanId: ch0 })).toMatchObject({ state: "register", markedSent: { name: expect.any(String) } });
     expect(await onHand()).toBe(7);
     const history = await owner.api.stock.product.query({ key });
-    expect(history.moves[0]).toMatchObject({ kind: "sent_out", qty: -3, party: "ACME CONTROLS", challan: { number: "CH-1" } });
+    expect(history.moves[0]).toMatchObject({ kind: "trial_out", qty: -3, party: "ACME CONTROLS", challan: { number: "CH-1" } });
 
     // The same register again changes nothing.
     expect(await upload(owner, sheet(register))).toMatchObject({ status: 200, body: { added: 0, changed: 0, unchanged: 2 } });
@@ -312,11 +312,11 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     register[0] = register[0]!.replace(",3,", ",5,");
     expect(await upload(owner, sheet(register))).toMatchObject({ body: { changed: 1 } });
     expect(await onHand()).toBe(7);
-    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: true, out: 3 });
+    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: true, trial: { out: 4 } });
     expect((await owner.api.challans.get.query({ id: challans[0]!.id })).changes).toEqual(["B2PB-B1D: the register now says 5, but 3 went out."]);
 
     // The same when the register's quantity becomes unclear, or a product is taken off or added.
-    register[1] = `${today},CH-1,ACME CONTROLS,ADDED-LATER-7,,,BILL DONE,RAVI`;
+    register[1] = `${today},CH-1,ACME CONTROLS,ADDED-LATER-7,,,FOR TRIAL,RAVI`;
     await upload(owner, sheet(register));
     expect(await onHand()).toBe(7);
     const changed = await owner.api.challans.get.query({ id: challans[0]!.id });
@@ -325,9 +325,9 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
       "ADDED-LATER-7: the register's quantity isn't clear any more. 0 went out.",
       "NEVER-RECEIVED-9: 1 went out, but it isn't on the register's challan any more.",
     ]);
-    expect(changed.lines.map((l) => [l.model, l.stock, l.sent])).toEqual([["B2PB-B1D", "out", 3], ["ADDED-LATER-7", "not-received", 0]]);
+    expect(changed.lines.map((l) => [l.model, l.stock, l.sent])).toEqual([["B2PB-B1D", "on-trial", 3], ["ADDED-LATER-7", "not-received", 0], ["NEVER-RECEIVED-9", "not-received", 1]]);
     // To follow the register, the owner undoes the dispatch, and it is packed again as it now says.
-    register.splice(0, 2, `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,4,BILL DONE,RAVI`);
+    register.splice(0, 2, `${today},CH-1,ACME CONTROLS,B2PB-B1D,S1 / S2 / S3,4,FOR TRIAL,RAVI`);
     await upload(owner, sheet(register));
     await owner.api.dispatch.undo.mutate({ challanId: challans[0]!.id });
     expect(await onHand()).toBe(10);
@@ -340,15 +340,15 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     await owner.api.dispatch.removeItem.mutate({ ...place, key: photo!.boxes[0]!.items[1]!.key });
     await owner.api.dispatch.confirm.mutate({ challanId: place.challanId });
     expect(await onHand()).toBe(6);
-    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: false, out: 4 });
+    expect((await owner.api.challans.list.query()).challans[0]).toMatchObject({ number: "CH-1", changed: false, trial: { out: 4 } });
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
     // An .xlsx with the quantity merged over two serial rows counts it once.
     const book = new ExcelJS.Workbook();
     const ws = book.addWorksheet("Sheet1");
     ws.addRow(["DATE", "CHALLAN NO", "COMPANY NAME", "MODAL NO", "LOT NO / S/N.: ", "QTY", "STATUS", "SALES TEAM NAME"]);
-    ws.addRow([new Date(`${today.split("-").reverse().join("-")}T00:00:00Z`), "CH-2", "BETA PANELS", "B2PB-B1D", "S9", 2, "", "ASHA"]);
-    ws.addRow([null, null, null, "B2PB-B1D", "S10", null, "", "ASHA"]);
+    ws.addRow([new Date(`${today.split("-").reverse().join("-")}T00:00:00Z`), "CH-2", "BETA PANELS", "B2PB-B1D", "S9", 2, "FOR TRIAL", "ASHA"]);
+    ws.addRow([null, null, null, "B2PB-B1D", "S10", null, "FOR TRIAL", "ASHA"]);
     ws.mergeCells("F2:F3");
     ws.mergeCells("A2:A3");
     ws.mergeCells("B2:B3");
@@ -359,48 +359,57 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(await onHand()).toBe(4);
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
-    // Out for trial: still counted, shown as on trial, until the register says it was billed.
+    // Out for trial: still in stock until the store packs it, then out with the customer.
     const trial = [...register, `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,FOR TRAIL (WILL GET BACK),ASHA`];
-    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { added: 1 } });
+    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { added: 1, sorted: { trial: 3, ask: 0 } } });
     expect(await onHand()).toBe(4);
-    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 4, onTrial: 2 });
-    const onTrial = await owner.api.stock.product.query({ key });
-    expect(onTrial.trials).toMatchObject([{ number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
     const ch3 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-3")!;
-    expect(ch3).toMatchObject({ statusKind: "trial", onTrial: 2, out: 0 });
-    // Who has what on trial, and for how long.
-    const trials = await owner.api.challans.trials.query();
-    expect(trials).toMatchObject({ units: 2, challans: 1 });
-    expect(trials.customers).toMatchObject([{ company: "GAMMA LTD", units: 2, daysOut: 0, challans: [{ number: "CH-3", dispatch: "waiting", since: expect.any(String), lines: [{ model: "B2PB-B1D", qty: 2 }] }] }]);
-    // Billed: it leaves stock once the store dispatches it.
-    trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
-    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
-    expect(await onHand()).toBe(4);
+    expect(ch3).toMatchObject({ kind: "trial", dispatch: "waiting", trial: { state: "to-pack", out: 0 } });
     await dispatchChallan(owner, ch3.id);
     expect(await onHand()).toBe(2);
-    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 2, onTrial: 0 });
+    const onTrial = await owner.api.stock.product.query({ key });
+    expect(onTrial.trials).toMatchObject([{ number: "CH-0", qty: 2 }, { number: "CH-1", qty: 4 }, { number: "CH-2", qty: 2 }, { number: "CH-3", company: "GAMMA LTD", qty: 2 }]);
+    expect((await owner.api.stock.list.query()).products[0]).toMatchObject({ onHand: 2, onTrial: 10 });
+    // Who has what on trial, and for how long.
+    const trials = await owner.api.challans.trials.query({ show: "open", search: "gamma" });
+    expect(trials).toMatchObject({ out: 10, toBill: 0, customers: 4, counts: { open: 4 } });
+    expect(trials.trials).toMatchObject([{ number: "CH-3", daysOut: 0, dispatch: "dispatched", trial: { state: "out" }, lines: [{ model: "B2PB-B1D", out: 2 }] }]);
+    // Billed: the goods left with the trial, so nothing is taken out again.
+    trial[trial.length - 1] = `${today},CH-3,GAMMA LTD,B2PB-B1D,,2,BILL DONE (20-12-26),ASHA`;
+    expect(await upload(owner, sheet(trial))).toMatchObject({ body: { changed: 1 } });
+    expect(await onHand()).toBe(2);
+    expect((await owner.api.challans.get.query({ id: ch3.id })).trial).toMatchObject({ state: "bill", toBill: 2, out: 2 });
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
 
-    // Sent for trial and then returned: the goods are back, so they were never taken out. A challan
-    // that was a return from the start sends somebody's material back to them, and does leave.
-    const back = [...trial, `${today},CH-4,DELTA,B2PB-B1D,,1,FOR TRIAL,ASHA`, `${today},CH-5,OMEGA,B2PB-B1D,,1,YOUR MATERIAL RETURN,ASHA`];
+    // Sent for trial and then returned: the goods are back in stock, once.
+    const back = [...trial, `${today},CH-4,DELTA,B2PB-B1D,,1,FOR TRIAL,ASHA`, `${today},CH-5,OMEGA,B2PB-B1D,,1,FOR TRIAL,ASHA`];
     await upload(owner, sheet(back));
     const idOf = async (number: string) => (await owner.api.challans.list.query()).challans.find((c) => c.number === number)!.id;
     await dispatchChallan(owner, await idOf("CH-4"));
-    expect(await onHand()).toBe(2);
+    expect(await onHand()).toBe(1);
     back[back.length - 2] = `${today},CH-4,DELTA,B2PB-B1D,,1,MATERIAL RETURNED,ASHA`;
-    for (let i = 0; i < 2; i++) await upload(owner, sheet(back)); // the second upload must not forget it was a trial
+    for (let i = 0; i < 2; i++) await upload(owner, sheet(back));
     expect(await onHand()).toBe(2);
-    expect((await owner.api.challans.get.query({ id: await idOf("CH-4") })).lines[0]!.stock).toBe("came-back");
+    expect(await owner.api.challans.get.query({ id: await idOf("CH-4") })).toMatchObject({ trial: { state: "returned", back: 1 }, lines: [{ stock: "came-back" }] });
     await dispatchChallan(owner, await idOf("CH-5"));
     expect(await onHand()).toBe(1);
+
+    // A remark that isn't plain waits for a person, and moves nothing until then.
+    const odd = [...back, `${today},CH-7,DELTA,B2PB-B1D,,1,BOM DONE (USE IN PANEL),ASHA`];
+    expect(await upload(owner, sheet(odd))).toMatchObject({ body: { toChoose: 1, sorted: { ask: 1 } } });
+    const [group] = (await owner.api.challans.toChoose.query()).groups;
+    expect(group).toMatchObject({ remark: "BOM DONE (USE IN PANEL)", hint: "other", goods: "left", challans: [{ number: "CH-7" }] });
+    expect(await onHand()).toBe(1);
+    expect(await member.api.challans.choose.mutate({ ids: [group!.challans[0]!.id], remark: group!.remark, kind: "other", goods: "stay", note: "Used in our own panel later" })).toBe(1);
+    expect(await onHand()).toBe(1);
+    expect((await owner.api.challans.toChoose.query()).challans).toBe(0);
 
     // A date corrected in the register comes in as a new challan. The upload says so, and the owner removes the old one.
     const earlier = new Date(Date.now() - 9 * 86_400_000).toISOString().slice(0, 10);
     const typed = earlier.split("-").reverse().join("-");
-    const wrongDate = [...back, `${typed},CH-6,SIGMA,B2PB-B1D,,1,BILL DONE,ASHA`];
+    const wrongDate = [...back, `${typed},CH-6,SIGMA,B2PB-B1D,,1,FOR TRIAL,ASHA`];
     await upload(owner, sheet(wrongDate));
-    wrongDate[wrongDate.length - 1] = `${today},CH-6,SIGMA,B2PB-B1D,,1,BILL DONE,ASHA`;
+    wrongDate[wrongDate.length - 1] = `${today},CH-6,SIGMA,B2PB-B1D,,1,FOR TRIAL,ASHA`;
     expect((await upload(owner, sheet(wrongDate))).body.problems).toEqual([expect.stringContaining(`Challan CH-6 is new with the date ${today}, and one dated ${typed} is still in Stockroom.`)]);
     const old6 = (await owner.api.challans.list.query()).challans.find((c) => c.number === "CH-6" && c.date === earlier)!.id;
     await expect(member.api.challans.remove.mutate({ id: old6 })).rejects.toThrow(/Only the team owner/);
@@ -437,7 +446,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     }
     const onHand = async () => Object.fromEntries((await owner.api.stock.list.query()).products.map((p) => [p.code, p.onHand]));
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split("-").reverse().join("-");
-    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},D-1,ACME,B2PB-B1D,,5,BILL DONE,RAVI`, `${today},D-1,ACME,TCN4S-24R,,2,BILL DONE,RAVI`].join("\n");
+    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},D-1,ACME,B2PB-B1D,,5,FOR TRIAL,RAVI`, `${today},D-1,ACME,TCN4S-24R,,2,FOR TRIAL,RAVI`].join("\n");
     expect((await owner.request(`${base}/api/challans/register`, { method: "POST", body: csv, headers: { "x-file-name": "r.csv" } })).status).toBe(200);
     const challanId = (await owner.api.challans.list.query()).challans[0]!.id;
     const [button, controller] = (await owner.api.challans.get.query({ id: challanId })).lines;
@@ -485,12 +494,12 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     expect(slip.status).toBe(200);
     expect(slip.headers.get("content-disposition")).toContain("Packing slip D-1.pdf");
     const slipDoc = await PDFDocument.load(new Uint8Array(await slip.arrayBuffer()));
-    expect(slipDoc.getTitle()).toBe("Packing slip D-1");
+    expect(slipDoc.getTitle()).toBe("Packing slip: Challan D-1");
     expect((await fetch(`${base}/api/dispatch/${challanId}/slip.pdf`)).status).toBe(401);
     expect((await (await signUp()).request(`${base}/api/dispatch/${challanId}/slip.pdf`)).status).toBe(404);
     d = await owner.api.dispatch.get.query({ challanId });
     expect(d).toMatchObject({ state: "dispatched", ready: false, confirmed: { name: expect.any(String) } });
-    expect((await owner.api.challans.get.query({ id: challanId })).lines.map((l) => l.stock)).toEqual(["out", "out"]);
+    expect((await owner.api.challans.get.query({ id: challanId })).lines.map((l) => l.stock)).toEqual(["on-trial", "on-trial"]);
     await expect(owner.api.dispatch.confirm.mutate({ challanId })).rejects.toThrow(/already dispatched/);
     await expect(owner.api.dispatch.addBox.mutate({ challanId, photoId })).rejects.toThrow(/already dispatched/);
     expect(await owner.api.stock.check.query()).toMatchObject({ ok: true });
@@ -528,7 +537,7 @@ describe.skipIf(!mongo)("API on a real MongoDB", () => {
     const owner = await signUp();
     await confirmedInvoice(owner, "LEGACY-1");
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10).split("-").reverse().join("-");
-    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},L-1,ACME,B2PB-B1D,,1,BILL DONE,RAVI`].join("\n");
+    const csv = ["DATE,CHALLAN NO,COMPANY NAME,MODAL NO,LOT NO / S/N.: ,QTY,STATUS,SALES TEAM NAME", `${today},L-1,ACME,B2PB-B1D,,1,FOR TRIAL,RAVI`].join("\n");
     await owner.request(`${base}/api/challans/register`, { method: "POST", body: csv, headers: { "x-file-name": "r.csv" } });
     const challanId = (await owner.api.challans.list.query()).challans[0]!.id;
     // As if it had been uploaded by the version before dispatch.

@@ -7,21 +7,27 @@ import { Nameplate } from "../components/Nameplate";
 import { toast } from "../components/toast";
 import { formatDay } from "../rules/dates";
 import { productPath } from "../links";
+import { TRIAL } from "../components/trials";
 import { LoadError, Loading, show, when } from "../components/ui";
 
 const units = (n: number) => `${show(n)} ${Math.abs(n) === 1 ? "unit" : "units"}`;
 
-const MOVE_TITLE = {
+const MOVE_TITLE: Record<ProductStock["moves"][number]["kind"], string> = {
   received: "Received",
   receipt_voided: "Receipt undone",
+  trial_out: "Sent out on trial",
   sent_out: "Sent out",
-  sent_out_changed: "Challan changed in the register",
+  sent_out_changed: "Challan changed",
+  trial_back: "Came back from trial",
+  trial_back_undone: "Return undone",
+  bill_out: "Sold and dispatched",
+  bill_undone: "Dispatch undone",
   dispatch_undone: "Dispatch undone",
   challan_removed: "Challan removed",
-} as const;
+};
 
-/** The views of stock: what's here, what went out on challans, and what's out on trial. */
-export function StockTabs({ current }: { current: "stock" | "challans" | "trials" }) {
+/** The views of stock: what's here, and the challans that goods leave on. */
+export function StockTabs({ current }: { current: "stock" | "challans" }) {
   return (
     <nav className="tabs" aria-label="Stock">
       <Link href="/stock" aria-current={current === "stock" ? "page" : undefined}>
@@ -29,9 +35,6 @@ export function StockTabs({ current }: { current: "stock" | "challans" | "trials
       </Link>
       <Link href="/stock/challans" aria-current={current === "challans" ? "page" : undefined}>
         Challans
-      </Link>
-      <Link href="/stock/trials" aria-current={current === "trials" ? "page" : undefined}>
-        On trial
       </Link>
     </nav>
   );
@@ -59,7 +62,7 @@ export function StockPage() {
         <h1>Stock</h1>
       </div>
       <StockTabs current="stock" />
-      <p className="quiet stock-note">What's confirmed in receiving, less what went out on challans uploaded under Challans. Goods out for trial still count.</p>
+      <p className="quiet stock-note">What's in the store: everything confirmed in receiving, less what went out on challans and bills. Goods out on trial aren't counted here until they come back.</p>
       {me.data?.role === "owner" && <StockCheck />}
       {list.isPending && <Loading what="stock" />}
       {list.isError && <LoadError error={list.error} retry={() => void list.refetch()} />}
@@ -96,7 +99,7 @@ export function StockPage() {
                         <strong className="code">{p.code || p.name}</strong>
                         {p.code && p.name && <span>{p.name}</span>}
                         {p.onHand < 0 && <span className="short-note">More sent out than received. A receipt may be missing.</span>}
-                        {p.onTrial > 0 && <span className="trial-note">{show(p.onTrial)} of these out on trial</span>}
+                        {p.onTrial > 0 && <span className="trial-note">{show(p.onTrial)} more out with customers</span>}
                       </span>
                       <span className="stock-qty">
                         <strong>{show(p.onHand)}</strong>
@@ -204,8 +207,8 @@ function ProductDetail({ p }: { p: ProductStock }) {
 
       {p.trials.length > 0 && (
         <section className="block">
-          <h2>Out on trial</h2>
-          <p>Counted in stock above. Taken out when the register shows it billed.</p>
+          <h2>Out with customers</h2>
+          <p>Not in the stock above. They go back into it when they are returned.</p>
           <ul className="rows">
             {p.trials.map((t) => (
               <li key={t.id}>
@@ -213,9 +216,9 @@ function ProductDetail({ p }: { p: ProductStock }) {
                   <span className="row-main">
                     <strong>{t.company || "Company not written"}</strong>
                     <span>
-                      Challan <span className="code">{t.number}</span>, {formatDay(t.date)}
+                      Challan <span className="code">{t.number}</span>, sent {formatDay(t.since)}
                     </span>
-                    {t.status && <span>{t.status}</span>}
+                    <span>{TRIAL[t.state].label}</span>
                   </span>
                   <span className="stock-qty">
                     <strong>{show(t.qty)}</strong>
@@ -255,12 +258,18 @@ function ProductDetail({ p }: { p: ProductStock }) {
                 {m.challan && (
                   <span>
                     Challan {m.challan.id ? <Link href={`/stock/challans/${m.challan.id}`} className="code">{m.challan.number || "?"}</Link> : <span className="code">{m.challan.number || "?"}</span>}
-                    {m.day && `, ${formatDay(m.day)}`} to {m.party}
+                    {m.day && `, ${formatDay(m.day)}`} {m.kind.startsWith("trial_back") ? "from" : "to"} {m.party}
+                  </span>
+                )}
+                {m.bill && (
+                  <span>
+                    Bill {m.bill.id ? <Link href={`/dispatch/bills/${m.bill.id}`} className="code">{m.bill.number || "?"}</Link> : <span className="code">?</span>}
+                    {m.day && `, ${formatDay(m.day)}`} to {m.party || "a customer"}
                   </span>
                 )}
                 {m.reason && <span>Reason: {m.reason}</span>}
                 <span>
-                  {m.challan ? "Recorded by " : ""}
+                  {m.challan || m.bill ? "Recorded by " : ""}
                   {m.at.name}, {when(m.at.at)}
                 </span>
               </span>

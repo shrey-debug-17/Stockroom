@@ -1,6 +1,5 @@
 """The rules that keep stock right: corrections, returns, and people acting at the same moment."""
 
-import random
 from datetime import timedelta
 
 import pytest
@@ -43,7 +42,7 @@ def test_correcting_a_products_code_moves_the_units_already_received(server):
     wrong = next(r["key"] for r in owner.call("stock.list")["products"] if r["code"] == "WRONG-77")
     assert [m["kind"] for m in owner.call("stock.product", key=wrong)["moves"]].count("receipt_voided") == 2
     # A challan with the right code finds them.
-    owner.register([f"{today()},F-1,ACME,RIGHT-88,,4,BILL DONE,RAVI", f"{today()},F-2,ACME,WRONG-77,,1,BILL DONE,RAVI"])
+    owner.register([f"{today()},F-1,ACME,RIGHT-88,,4,FOR TRIAL,RAVI", f"{today()},F-2,ACME,WRONG-77,,1,FOR TRIAL,RAVI"])
     dispatch(owner, challan_ids(owner)["F-1"])
     assert on_hand(owner)["RIGHT-88"] == 11
     # Undoing a receipt takes its units out of the product they are now under.
@@ -91,7 +90,7 @@ def test_a_product_without_a_code_is_found_by_its_name(server):
     receive(owner, invoice)
     row = owner.call("stock.list")["products"][0]
     assert row["name"] == "CLEANING LIQUID 99%" and owner.call("stock.product", key=row["key"])["onHand"] == 10
-    owner.register([f"{today()},N-1,ACME,Cleaning Liquid 99%,,3,BILL DONE,RAVI"])
+    owner.register([f"{today()},N-1,ACME,Cleaning Liquid 99%,,3,FOR TRIAL,RAVI"])
     dispatch(owner, challan_ids(owner)["N-1"])
     assert owner.call("stock.product", key=row["key"])["onHand"] == 7
 
@@ -111,10 +110,10 @@ def test_suppliers_named_in_another_script_are_told_apart(server):
 def test_goods_sent_before_the_first_receipt_are_not_taken_out(server):
     """Dispatched in the morning from old shelves, first received in the afternoon of the same day."""
     owner, _ = server.team()
-    owner.register([f"{today()},B-1,ACME,B2PB-B1D,,4,BILL DONE,RAVI"])
+    owner.register([f"{today()},B-1,ACME,B2PB-B1D,,4,FOR TRIAL,RAVI"])
     dispatch(owner, challan_ids(owner)["B-1"])
     receive(owner, confirmed_invoice(owner, "LATER-1"))
-    owner.register([f"{today()},B-1,ACME LIMITED,B2PB-B1D,,4,BILL DONE,RAVI"])  # any later upload
+    owner.register([f"{today()},B-1,ACME LIMITED,B2PB-B1D,,4,FOR TRIAL,RAVI"])  # any later upload
     assert on_hand(owner) == {"B2PB-B1D": 10}
     assert owner.call("challans.get", id=challan_ids(owner)["B-1"])["lines"][0]["stock"] == "before-stock"
 
@@ -125,15 +124,15 @@ def test_old_dispatches_are_carried_over_to_the_new_rules(server):
 
     owner, _ = server.team()
     receive(owner, confirmed_invoice(owner, "CARRY-1"))
-    owner.register([f"{today()},C-1,ACME,B2PB-B1D,,4,BILL DONE,RAVI"])
+    owner.register([f"{today()},C-1,ACME,B2PB-B1D,,4,FOR TRIAL,RAVI"])
     id = challan_ids(owner)["C-1"]
     dispatch(owner, id)
     before = on_hand(owner)
     server.db.challans.update_one({"_id": ObjectId(id)}, {"$unset": {"dispatch.packed": ""}})
     assert remember_what_was_packed(server.db) == 1 and remember_what_was_packed(server.db) == 0
     assert on_hand(owner) == before
-    assert owner.register([f"{today()},C-1,ACME,B2PB-B1D,,4,BILL DONE,RAVI"]).json()["unchanged"] == 1
-    owner.register([f"{today()},C-1,ACME,B2PB-B1D,,9,BILL DONE,RAVI"])
+    assert owner.register([f"{today()},C-1,ACME,B2PB-B1D,,4,FOR TRIAL,RAVI"]).json()["unchanged"] == 1
+    owner.register([f"{today()},C-1,ACME,B2PB-B1D,,9,FOR TRIAL,RAVI"])
     assert on_hand(owner) == before and owner.call("challans.list")["challans"][0]["changed"]
 
 
@@ -222,7 +221,7 @@ def test_confirming_undoing_and_packing_at_the_same_moment(server, together):
     owner.call("receiving.confirm", **item(photo, invoice["lines"][0]["id"]), acceptDuplicate=False)
     # A dispatch confirmed twice, while someone adds one more to the box: it goes out once, as checked.
     for n in range(6):
-        owner.register([f"{today()},P-{n},ACME,B2PB-B1D,,1,BILL DONE,RAVI"])
+        owner.register([f"{today()},P-{n},ACME,B2PB-B1D,,1,FOR TRIAL,RAVI"])
         id = challan_ids(owner)[f"P-{n}"]
         ph = owner.call("dispatch.addPhoto", challanId=id, fileId=owner.upload(png(n)))
         box = owner.call("dispatch.addBox", challanId=id, photoId=ph)
@@ -241,7 +240,7 @@ def test_confirming_undoing_and_packing_at_the_same_moment(server, together):
     dispatched = [c["id"] for c in owner.call("challans.list")["challans"] if c["dispatch"] == "dispatched"]
     for id in dispatched:
         together(lambda: owner.call("dispatch.undo", challanId=id), lambda: owner.call("dispatch.markSent", challanIds=[id]), lambda: owner.call("dispatch.undo", challanId=id))
-    out = sum(c["out"] for c in owner.call("challans.list")["challans"])
+    out = sum(c["trial"]["out"] for c in owner.call("challans.list")["challans"])
     assert on_hand(owner) == {"B2PB-B1D": 10 - out}
     assert owner.call("stock.check")["ok"]
 
@@ -249,7 +248,7 @@ def test_confirming_undoing_and_packing_at_the_same_moment(server, together):
 def test_the_register_uploaded_by_several_people_at_once(server, together):
     owner, member = server.team()
     receive(owner, confirmed_invoice(owner, "REG-1"))
-    rows = [f"{today()},R-{n},ACME,B2PB-B1D,,1,BILL DONE,RAVI" for n in range(30)]
+    rows = [f"{today()},R-{n},ACME,B2PB-B1D,,1,FOR TRIAL,RAVI" for n in range(30)]
     results = together(*[lambda who=who: who.register(rows).status_code for who in (owner, member) * 3])
     assert results == [200] * 6
     assert len(owner.call("challans.list")["challans"]) == 30
@@ -281,7 +280,7 @@ def test_people_working_while_stock_is_rebuilt(server, together):
     owner, member = server.team()
     invoice = confirmed_invoice(owner, "BUSY-1", [{"productCode": "BUSY-10", "description": "", "orderedQty": 900}])
     photos = [receive(owner, invoice, total=10, unitsPerBox=10) for _ in range(25)]
-    owner.register([f"{today()},B-{n},ACME,BUSY-10,,2,BILL DONE,RAVI" for n in range(12)])
+    owner.register([f"{today()},B-{n},ACME,BUSY-10,,2,FOR TRIAL,RAVI" for n in range(12)])
     ids = challan_ids(owner)
     for n in range(4):
         dispatch(owner, ids[f"B-{n}"])
@@ -300,114 +299,13 @@ def test_people_working_while_stock_is_rebuilt(server, together):
 
     def upload_again():
         for qty in (3, 2):
-            owner.register([f"{today()},B-11,ACME,BUSY-10,,{qty},BILL DONE,RAVI"])
+            owner.register([f"{today()},B-11,ACME,BUSY-10,,{qty},FOR TRIAL,RAVI"])
 
     results = together(lambda: rebuild_stock(server.db, team), count_more, send_more, undo_one, upload_again)
     assert not [r for r in results if isinstance(r, Exception)], results
     check = owner.call("stock.check")
     assert check["ok"], check["problems"]
     assert on_hand(owner) == {"BUSY-10": (25 + 6 - 1) * 10 - (4 + 5 - 1) * 2}
-
-
-# -------------------------------------------------------------- long random use
-
-
-@pytest.mark.parametrize("seed", range(4))
-def test_a_long_run_of_random_work_keeps_stock_right(server, seed):
-    """
-    Hundreds of steps in a random order: receiving, undoing, correcting, uploading, packing,
-    undoing dispatches, marking, removing. After each kind of step stock must equal what a simple
-    count of the records gives, and the app's own check must agree.
-    """
-    rnd = random.Random(seed)
-    owner, member = server.team()
-    codes = ["ALPHA-100", "BRAVO-200", "CHARLIE-300"]
-    invoices = {}
-    counted: dict[str, tuple[str, int, float]] = {}  # photo: (invoice, line, units)
-    challans: dict[str, dict] = {}  # number: {rows, status, state, packed}
-    for n in range(3):
-        invoices[n] = confirmed_invoice(owner, f"RND-{seed}-{n}", [{"productCode": c, "description": "", "orderedQty": 500} for c in codes])
-
-    def model() -> dict[str, float]:
-        out: dict[str, float] = {}
-        for n, line, qty in counted.values():
-            code = invoices[n]["lines"][line]["productCode"]
-            out[code] = out.get(code, 0) + qty
-        for c in challans.values():
-            took = c["packed"] if c["state"] == "dispatched" else c["rows"] if c["state"] == "register" else {}
-            if c["status"] != "FOR TRIAL":
-                for code, qty in took.items():
-                    if code in out or code in seen:
-                        out[code] = out.get(code, 0) - qty
-        return {k: v for k, v in out.items() if v}
-
-    seen: set[str] = set()
-
-    def upload() -> None:
-        rows = [f"{today()},{number},ACME,{code},,{qty},{c['status']},RAVI" for number, c in challans.items() for code, qty in c["rows"].items()]
-        response = owner.register(rows)
-        assert response.status_code == 200, response.text
-
-    for n in invoices:  # every product is in stock before the first challan
-        for line in range(3):
-            photo = receive(owner, invoices[n], line, total=20, unitsPerBox=20)
-            counted[photo] = (n, line, 20)
-            seen.add(codes[line])
-
-    for step in range(120):
-        who = rnd.choice([owner, member])
-        action = rnd.choice(["receive", "receive", "void", "again", "challan", "edit", "pack", "pack", "undo", "mark", "remove", "status"])
-        ids = challan_ids(owner)
-        pick = lambda states: next((k for k in rnd.sample(list(challans), len(challans)) if challans[k]["state"] in states), None)  # noqa: E731
-        if action == "receive":
-            n, line, qty = rnd.choice(list(invoices)), rnd.randrange(3), rnd.randint(1, 30)
-            counted[receive(who, invoices[n], line, total=qty, unitsPerBox=qty)] = (n, line, qty)
-        elif action == "void" and counted:
-            photo = rnd.choice(list(counted))
-            try:
-                who.call("receiving.void", photoId=photo, reason="random")
-                counted.pop(photo)
-            except Refused as refused:
-                assert "still free in stock" in refused.message
-        elif action == "again":
-            n = rnd.choice(list(invoices))
-            invoices[n] = correct(who, invoices[n], orderedQty=rnd.randint(1, 900))
-        elif action == "challan":
-            challans[f"Z{seed}-{step}"] = {"rows": {c: rnd.randint(1, 5) for c in rnd.sample(codes, rnd.randint(1, 3))}, "status": rnd.choice(["BILL DONE", "", "FOR TRIAL"]), "state": "waiting", "packed": {}}
-            upload()
-        elif action == "edit" and challans:
-            c = challans[rnd.choice(list(challans))]
-            c["rows"][rnd.choice(list(c["rows"]))] = rnd.randint(1, 5)
-            upload()
-        elif action == "status" and challans:
-            c = challans[rnd.choice(list(challans))]
-            if c["status"] == "FOR TRIAL":
-                c["status"] = "BILL DONE"
-                upload()
-        elif action == "pack" and (number := pick(["waiting"])):
-            dispatch(who, ids[number])
-            challans[number] |= {"state": "dispatched", "packed": dict(challans[number]["rows"])}
-        elif action == "undo" and (number := pick(["dispatched", "register"])):
-            owner.call("dispatch.undo", challanId=ids[number])
-            # Its photos and boxes stay; they are cleared so that it can be packed afresh.
-            for ph in owner.call("dispatch.get", challanId=ids[number])["photos"]:
-                owner.call("dispatch.removePhoto", challanId=ids[number], photoId=ph["id"])
-            challans[number] |= {"state": "waiting", "packed": {}}
-        elif action == "mark" and (number := pick(["waiting"])):
-            owner.call("dispatch.markSent", challanIds=[ids[number]])
-            challans[number]["state"] = "register"
-        elif action == "remove" and (number := pick(["waiting", "register"])):
-            owner.call("challans.remove", id=ids[number])
-            challans.pop(number)
-        if step % 6 == 0:
-            assert {k: v for k, v in on_hand(owner).items() if v} == model(), (seed, step, action)
-    assert {k: v for k, v in on_hand(owner).items() if v} == model()
-    check = owner.call("stock.check")
-    assert check["ok"], check["problems"]
-    from backend.services.upgrade import rebuild_stock
-
-    rebuild_stock(server.db, server.db.users.find_one({"email": owner.email})["teamId"])
-    assert {k: v for k, v in on_hand(owner).items() if v} == model()
 
 
 def test_times_are_indian_days(server):

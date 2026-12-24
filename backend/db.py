@@ -29,6 +29,7 @@ COLLECTIONS = {
     "challans": "challans",
     "challan_imports": "challanImports",
     "dispatches": "dispatches",
+    "bills": "bills",
     "activity": "activity",
     "signins": "signins",
 }
@@ -113,6 +114,16 @@ def create_indexes(c: Any) -> None:
     # One dispatch per challan, so two phones packing the same challan add to the same one.
     c.dispatches.create_index([("teamId", ASCENDING), ("challanId", ASCENDING)], unique=True, name="one_dispatch_per_challan")
     c.dispatches.create_index([("status", ASCENDING), ("photos.fileId", ASCENDING)])
+    # The trials still out, those to be billed, and the challans a person has to tell apart.
+    c.challans.create_index([("teamId", ASCENDING), ("trial.state", ASCENDING)], partialFilterExpression={"trial.state": {"$exists": True}})
+    c.challans.create_index([("teamId", ASCENDING), ("ask", ASCENDING)], partialFilterExpression={"ask": True})
+    # The guarantee behind "a bill's goods go out once": the same number in the same year is one bill.
+    c.bills.create_index([("teamId", ASCENDING), ("identity", ASCENDING)], unique=True, partialFilterExpression={"identity": {"$type": "string"}}, name="one_copy_per_bill")
+    c.bills.create_index([("teamId", ASCENDING), ("sha256", ASCENDING)])
+    c.bills.create_index([("teamId", ASCENDING), ("kind", ASCENDING), ("_id", DESCENDING)])
+    c.bills.create_index([("fileId", ASCENDING)])
+    c.bills.create_index([("packing.photos.fileId", ASCENDING)], partialFilterExpression={"packing.started": {"$exists": True}})
+    c.stock_moves.create_index([("teamId", ASCENDING), ("source.dispatchId", ASCENDING)], partialFilterExpression={"source.dispatchId": {"$exists": True}})
     # The owner's logs, deleted by MongoDB once they're old, to keep the free database small.
     c.activity.create_index([("teamId", ASCENDING), ("_id", DESCENDING)])
     c.activity.create_index([("teamId", ASCENDING), ("userId", ASCENDING), ("_id", DESCENDING)])

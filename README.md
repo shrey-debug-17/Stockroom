@@ -10,9 +10,14 @@ found, upload a logo instead.
 Box counts come from the labels found in a photo. If one is missed or extra, tap Fix the box
 count and tap the photo to add or remove boxes.
 
+Goods go out in two ways. Finance's challan register says what went on trial, what came back (RTS) and what
+was billed; a remark that isn't plain is asked about. And a bill (PDF, from Tally or another program) is
+dispatched from the store: photograph the goods, the phone reads their labels and counts them against the bill, and
+confirming takes them out of stock. A bill for goods already on trial closes that trial without touching stock.
+
 Box photos are made smaller on the phone before upload (about 300 KB), and invoice photos too (up to about 1 MB). To keep the free 512 MB
 database from filling up, each box photo is deleted 72 hours after upload, or once its item is
-confirmed or removed, whichever is later. What was counted from it stays. Invoice files are
+confirmed or removed, whichever is later. What was counted from it stays. Invoice and bill files are
 never deleted. The server checks for old photos when it starts and then every hour.
 
 Invoices can arrive by email. On the Team page the owner makes an email key and copies a
@@ -101,8 +106,8 @@ anyone who finds the address can start a team. If the server's disk doesn't surv
 
 | Folder | What it holds |
 | --- | --- |
-| `backend/rules/` | Reading invoices, labels and challan registers; one rule per supplier in `supplier_rules.py` |
-| `backend/services/` | Invoices, receiving, stock, challans, reports, sign-in |
+| `backend/rules/` | Reading invoices, bills, labels and challan registers; one rule per supplier in `supplier_rules.py` |
+| `backend/services/` | Invoices, receiving, stock, challans, trials, bills, reports, sign-in |
 | `backend/api/` | The API: `procedures.py` lists every call, `check.py` checks what comes in, `contract.py` says what goes out |
 | `client/src/` | The screens. `rpc.ts` calls the API, typed from `api-contract.ts`, which is made from `contract.py`. `awake.ts` waits for a sleeping server and sends the request again |
 | `client/src/ocr/` | Reading photos and PDFs on the phone |

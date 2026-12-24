@@ -71,6 +71,11 @@ svg { width: 1.25rem; height: 1.25rem; flex: none; }
 .top nav a::before { content: ""; position: absolute; top: 0.3rem; left: calc(50% + 0.85rem); width: 0.4rem; height: 0.4rem; border-radius: 50%; background: transparent; transition: background 0.2s, box-shadow 0.2s; }
 .top nav a[aria-current] { color: #fff; }
 .top nav a[aria-current]::before { background: var(--run-lamp); box-shadow: 0 0 8px 1px rgb(47 165 94 / 0.7); }
+/* How many things wait there for somebody. */
+.waiting { display: inline-grid; place-items: center; min-width: 1.35rem; padding: 0.1rem 0.35rem; border-radius: 1rem; background: var(--mark); color: var(--ink); font-size: 0.8125rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.waiting .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.top nav .waiting { position: absolute; top: 0.25rem; left: calc(50% + 0.35rem); box-shadow: 0 0 0 2px var(--frame); }
+.top nav a:has(.waiting)::before { display: none; }
 .page { max-width: 74rem; margin: 0 auto; padding: 1.25rem 1rem 7rem; overflow-x: clip; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-bottom: 1.1rem; }
 .page-head:has(> .actions, > .button) h1 { flex: 1 1 100%; }
@@ -391,6 +396,7 @@ summary::before { content: ""; width: 0.5rem; height: 0.5rem; border-right: 2px 
 .challan-line:hover { background: none; }
 .challan-line::before { display: none; }
 .challan-line a { display: inline-block; padding-block: 0.6rem; margin-block: -0.6rem; }
+.challan-line { grid-template-columns: minmax(0, 1fr) auto; }
 .challan-line.is-unclear { background: var(--amber-wash); }
 .line-note { color: var(--amber-ink) !important; font-weight: 600; }
 .status-text { font-size: 1.0625rem !important; font-weight: 600 !important; }
@@ -631,6 +637,7 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
   .top nav a:hover { background: var(--frame-2); color: #fff; }
   .top nav a[aria-current] { background: var(--frame-2); }
   .top nav a::before { position: static; order: 3; margin-left: auto; }
+  .top nav .waiting { position: static; margin-left: auto; box-shadow: none; }
   .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
   .split-file { position: sticky; top: 1rem; }
   .split-file .viewer { --tall: calc(100dvh - 12.5rem); }
@@ -681,12 +688,6 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 .dispatch-for { display: grid; gap: 0.2rem; margin-bottom: 1rem; }
 .dispatch-link { align-items: center; }
 .dispatch-link span { flex: 1 1 12rem; }
-.trial-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.trial-head h2 { margin: 0; }
-.trial-line { overflow-wrap: anywhere; }
-.trial-challan .ledger-qty { font-size: 1rem; white-space: nowrap; }
-.trial-challan .row-main > a { display: inline-flex; align-items: center; min-height: 2.75rem; margin: -0.5rem 0; justify-self: start; }
-.trial-customer { display: grid; gap: 0.75rem; }
 @media (max-width: 29.99rem) { .top nav a { font-size: 0.75rem; } }
 
 /* Owner: members, activity and sign-ins */
@@ -711,3 +712,141 @@ table.numbers { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 .serials summary { cursor: pointer; min-height: 2.25rem; display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; color: var(--ink-soft); font-weight: 600; }
 .serials ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
 .serials-warn { color: var(--amber-ink); font-weight: 650; }
+
+/* Trials, returns and bills (Trials.tsx, Bills.tsx, Challans.tsx) */
+.trial-readout { margin-bottom: 1rem; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+.trial-readout .is-due dd { color: var(--amber-ink); }
+@media (max-width: 39.99rem) {
+  .trial-readout { grid-template-columns: 1fr 1fr; }
+  .trial-readout > :last-child { grid-column: 1 / -1; }
+}
+.chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 1rem; }
+.chips button { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; padding: 0 0.85rem; background: var(--plate); border: 1.5px solid var(--line-strong); border-radius: 999px; font-weight: 650; }
+.chips button:hover { border-color: var(--ink); }
+.chips button span { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.chips button[aria-pressed="true"] { background: var(--frame); border-color: var(--frame); color: #fff; }
+.chips button[aria-pressed="true"] span { color: var(--frame-ink); }
+/* The whole row opens the challan; the bill's link and the upload button lie above that. */
+.trial-item .cover { color: inherit; font-size: 1.0625rem; text-decoration: none; }
+.trial-item .cover::after { content: ""; position: absolute; inset: 0; }
+.trial-item .cover:focus-visible { outline: 0; }
+.trial-item .cover:focus-visible::after { outline: 3px solid var(--signal); outline-offset: -3px; }
+.trial-state > .link, .trial-state .upload-bill { position: relative; z-index: 1; }
+.trial-cols { align-items: start; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "no state" "to to" "what what" "figures figures"; }
+.trial-no { grid-area: no; }
+.trial-to { grid-area: to; }
+.trial-what { grid-area: what; }
+.trial-state { grid-area: state; display: grid; gap: 0.35rem; justify-items: end; }
+.trial-state .link { min-height: 2.25rem; }
+.trial-no, .trial-to, .trial-what { display: grid; gap: 0.1rem; overflow-wrap: anywhere; }
+.trial-no > span, .trial-to > span { color: var(--ink-soft); }
+.trial-no > .is-late { color: var(--amber-ink); font-weight: 650; }
+.trial-figures { grid-area: figures; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.trial-figures > div { display: grid; padding: 0.3rem 0.6rem; background: var(--plate); }
+.trial-figures dt { color: var(--ink-soft); font-size: 0.875rem; }
+.trial-figures dd { font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.trial-figures .is-none dd { color: var(--ink-soft); font-weight: 400; }
+@media (min-width: 48rem) {
+  .trial-cols { grid-template-columns: 9rem minmax(0, 1fr) minmax(0, 1.25fr) 15rem 11.5rem; grid-template-areas: "no to what figures state"; }
+  .list-head.trial-cols { grid-template-columns: 9rem minmax(0, 1fr) minmax(0, 1.25fr) repeat(4, 3rem) 11.5rem; grid-template-areas: none; }
+  .trial-figures { grid-template-columns: repeat(4, 3rem); gap: 1rem; background: none; border: 0; border-radius: 0; overflow: visible; }
+  .trial-figures > div { padding: 0; background: none; }
+  .trial-figures dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .trial-figures dd { text-align: right; }
+  .trial-state { justify-items: start; }
+}
+.close-old { margin-bottom: 1rem; }
+.upload-bill { display: grid; gap: 0.5rem; justify-items: start; }
+.trial-state .upload-bill { justify-items: end; }
+.upload-bill .form-error { margin: 0; max-width: 34rem; text-align: left; }
+@media (min-width: 48rem) { .trial-state .upload-bill { justify-items: start; } }
+
+/* Sorting challans whose remark isn't plain: a sheet from the bottom on a phone, a window on a desk. */
+.sorter { width: 100%; max-width: 40rem; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 14px 14px 0 0; background: var(--panel); color: inherit; overflow: hidden; }
+.sorter[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: rise 0.25s var(--ease); }
+.sorter::backdrop { background: rgb(20 24 28 / 0.72); }
+.sorter-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 0.6rem 0.6rem 1rem; background: var(--plate); border-bottom: 1px solid var(--line); }
+.sorter-body { display: grid; gap: 1rem; align-content: start; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+.sorter-foot { padding: 0.6rem 1rem max(0.6rem, env(safe-area-inset-bottom)); background: var(--plate); border-top: 1px solid var(--line); }
+.sort-group { display: grid; gap: 0.75rem; padding: 1rem; background: var(--plate); border: 1px solid var(--line); border-radius: 10px; }
+.sort-remark { font: 680 1.1875rem/1.3 var(--plate-face); overflow-wrap: anywhere; }
+.sort-challans { display: grid; gap: 0.35rem; padding: 0.6rem 0.75rem; background: var(--panel); border-radius: 8px; max-height: 15rem; overflow-y: auto; }
+.sort-challans .quiet { display: block; }
+.sort-challans .check { align-items: flex-start; padding-block: 0.35rem; }
+.sort-group legend { margin-bottom: 0.5rem; font-size: 1.0625rem; }
+.sort-group .line-choice { grid-template-columns: auto 1fr; }
+.sort-group .line-choice .quiet { display: block; }
+.sort-group .field { margin: 0; }
+@media (min-width: 48rem) { .sorter { margin: auto; border-radius: 14px; } }
+
+.next-step { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+.next-step .actions { align-items: flex-start; }
+.return-form { max-width: 36rem; }
+.return-lines { display: grid; gap: 0.5rem; }
+.return-lines label { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; align-items: center; gap: 0.75rem; }
+.return-lines label > span { display: grid; }
+.pick { display: grid; gap: 0.25rem; min-width: 0; margin-bottom: 0.9rem; font-weight: 650; }
+.ask .pick, .goods-found .pick, .sold-rows .pick { margin: 0; }
+.pick select { width: 100%; min-width: 0; min-height: 2.9rem; padding: 0.4rem 0.6rem; background: var(--plate); border: 1.5px solid var(--line-strong); border-radius: 6px; font: inherit; font-weight: 400; color: inherit; text-overflow: ellipsis; }
+.pick select:focus-visible { border-color: var(--signal); }
+.stock-facts .status-text .quiet { display: block; margin-top: 0.2rem; font-size: 0.9375rem; font-weight: 400; }
+.block + .block, .stock-facts + .block { margin-top: 1rem; }
+.line-figures { display: flex; flex-wrap: wrap; gap: 0 1rem; color: var(--ink) !important; font-variant-numeric: tabular-nums; }
+
+/* What happened to a challan's goods, the latest first. */
+.timeline { display: grid; margin-top: 0.75rem; }
+.timeline > li { position: relative; display: grid; gap: 0.1rem; justify-items: start; padding: 0 0 1.1rem 1.5rem; overflow-wrap: anywhere; }
+.timeline > li::before { content: ""; position: absolute; left: 0; top: 0.4rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--signal); }
+.timeline > li:not(:last-child)::after { content: ""; position: absolute; left: 0.3rem; top: 1.35rem; bottom: -0.15rem; width: 2px; background: var(--line); }
+.timeline > li:last-child { padding-bottom: 0; }
+.timeline > .is-undone::before { background: var(--off); }
+.timeline > .is-undone > strong, .timeline > .is-undone > span:not(.quiet) { text-decoration: line-through; color: var(--ink-soft); }
+
+/* A bill, and the goods going out on it */
+.split-form > .quiet { margin-bottom: 0.9rem; }
+.dispatch-for .link { justify-self: start; }
+.bill-names { overflow-wrap: anywhere; }
+.bill-work { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.bill-work > .block { margin: 0; }
+.bill-work + .block { margin-top: 1rem; }
+.bill-delete { margin-top: 1rem; }
+.done-mark { vertical-align: -0.25em; color: var(--run); }
+.on-trial-too { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+.on-trial-too li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; }
+.compare { margin-top: 0.75rem; }
+.compare .row { grid-template-columns: minmax(0, 1fr) auto; }
+.compare .line-figures { grid-row: 2; grid-column: 1 / -1; }
+.compare .line-figures b { font-size: 1.125rem; }
+.goods, .send { display: grid; gap: 0.9rem; }
+.goods h2, .send h2 { margin: 0; }
+.goods .shoot { margin: 0; }
+.goods-photo { background: var(--panel); }
+.goods-body { display: grid; gap: 1rem; min-width: 0; }
+.goods-body .viewer { --tall: 46dvh; }
+.goods-found { display: grid; gap: 0.75rem; align-content: start; min-width: 0; }
+.goods-items { display: grid; gap: 0.5rem; }
+.goods-items li { display: grid; grid-template-columns: minmax(0, 1fr) 9.5rem; align-items: center; gap: 0.75rem; padding: 0.5rem 0.5rem 0.5rem 0.75rem; background: var(--plate); border-radius: 8px; }
+.goods-items li > span:first-child { display: grid; }
+.unsure { display: grid; gap: 0.6rem; margin: 0; }
+.unsure .button { justify-self: start; }
+.going { display: grid; gap: 0.2rem; font-size: 1.0625rem; }
+.send > .button-main { justify-self: start; }
+.sold-rows { display: grid; gap: 0.75rem; margin-block: 0.9rem; }
+.sold-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: 0.6rem 0.75rem; align-items: end; padding: 0.85rem; background: var(--panel); border-radius: 8px; }
+.sold-what { grid-column: 1 / -1; display: grid; }
+.sold-rows > li > p { grid-column: 1 / -1; margin: 0; }
+.sold-qty { display: grid; gap: 0.25rem; font-weight: 650; }
+.close-trial > .warn { margin-block: 0.75rem; }
+.close-trial > .button-main { margin-block: 0.25rem 0.75rem; }
+.rest > div { flex: 1 1 16rem; }
+.rest p { flex: none; }
+@media (max-width: 39.99rem) {
+  .send > .button-main, .close-trial > .button-main { width: 100%; }
+  .stock-facts { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 48rem) {
+  .goods-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+}
+@media (min-width: 60rem) {
+  .split .goods-body { grid-template-columns: minmax(0, 1fr); }
+}

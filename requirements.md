@@ -39,6 +39,7 @@ references are never returned as the invoice number. The original invoice image 
 
 - A Reports page lists what needs attention: invoices to review, deliveries with items not counted, deliveries waiting for an invoice, invoices with excess, and invoices still waiting for goods.
 - Each confirmed invoice shows ordered against received per product, as bars on one scale.
+- Needs attention also lists challans to sort and trials whose bill isn't uploaded.
 - Each invoice downloads as a PDF (summary, chart, lines, receipts, the invoice itself and the product photos) or as Excel (summary, products, lines, receipts with photo thumbnails, and the invoice image).
 - A By product table totals every product across confirmed invoices, and downloads with every invoice as one Excel file.
 - Photos are shrunk inside reports, and at most 80 are included per report.
@@ -63,25 +64,49 @@ references are never returned as the invoice number. The original invoice image 
 - The owner can download a backup of every record. Photos, documents, passwords and keys are left out. It is put back with `python -m backend.restore`.
 - No secrets or customer data in source control, browser code, logs or tests.
 
-## Dispatch
+## Challans
 
-- A challan from the register waits for dispatch. Its goods stay in stock until the dispatch is confirmed.
-- Once dispatched, stock follows what was packed. If the register changes later, the challan shows what differs, and the owner can undo the dispatch to pack it again.
-- The owner can mark a challan as already sent when its goods left without being packed here, one at a time or everything older than two weeks. Stock then follows the register. This can be undone.
-- The owner can remove a challan entered by mistake. Units it took out go back in.
-- A challan that went for trial and is then marked returned is back in stock and isn't packed again. A return that was never a trial ("material return") goes out, so it is packed like any other.
-- On the challan, the worker photographs what is going out. For each photo: add a box, add products from the challan and their quantities, add more boxes; then another photo, until confirmed.
-- Only the challan's products can be packed. Each product shows how many are packed against the challan.
-- Confirming is blocked until every product's packed quantity matches the challan exactly, every box has products and every photo has boxes.
-- Confirming takes the challan's quantities out of stock once. Trial challans stay counted until billed.
-- Challans uploaded before dispatch existed keep the stock change they already made and need no dispatch.
-- The team owner can undo a confirmed dispatch: the goods go back into stock and the packing opens again to fix and confirm. Each undo is kept and shows in stock history.
-- The Dispatch tab lists challans to pack (being packed first, then oldest) and recently dispatched ones. Each opens on its own packing screen.
+- Finance's register is uploaded whenever it changes, as Excel or CSV. Uploading it again applies only what changed.
+- Each challan is a trial, a return (RTS) or bill done, from its remark. Spelling slips and other wordings are understood.
+- A remark that isn't plain, or is missing, is never guessed. The person who uploads is asked in a pop-up: trial, return, bill done, or something else with a description. Challans with the same remark are asked about together. Nothing is done with their goods until somebody confirms. The answer and the description are kept.
+- What waits shows as a number on Dispatch in the menu, on the pages for challans, trials and packing, and under Needs attention.
+- The owner can change a settled answer, and stock follows. The owner can remove a challan entered by mistake: units it took out go back in.
+
+| What happens | Stock | On trial |
+| --- | --- | --- |
+| Trial packed and confirmed | goes down | goes up |
+| Return (RTS) | goes up by what came back | goes down by the same |
+| Bill done for a trial | stays | goes down by what is sold |
+| Bill dispatched from the store | goes down once verified | stays |
+
+Regression case: 10 sent for trial, 4 returned and 6 billed puts 4 back in stock, sells 6 and leaves none on trial, however often the register or the bill is uploaded.
+
+## Packing a trial
+
+- A trial from the register waits to be packed. Its goods stay in stock until that is confirmed.
+- The worker photographs what is going out. For each photo: add a box, add products from the challan and their quantities, add more boxes; then another photo, until confirmed.
+- Only the challan's products can be packed. Confirming is blocked until every product's packed quantity matches the challan exactly, every box has products and every photo has boxes.
+- Once dispatched, stock follows what was packed. If the register's quantity changes later, the challan shows what differs, and the owner can undo the dispatch to pack it again.
+- The owner can mark a challan as already sent when its goods left without being packed here, one at a time or everything older than two weeks. This can be undone.
 - After confirming, a packing slip PDF lists the products, what is in each box, the photos, and lines to sign for packed by and received by.
 
-## On trial
+## Trials
 
-- Stock, On trial lists everything out on trial by customer, longest out first, with days out (from dispatch, or the challan date before dispatch existed). Past 15 days is marked amber, past 30 red.
+- Dispatch, Trials lists every trial with its customer, products, quantities sent, returned, sold and still out, the date it left, its state and its bills. Those out longest come first, and 30 days or more stands out.
+- States: to pack, active trial, partly returned, returned (RTS), bill done without its bill, partly sold, sold.
+- A return can be written down here for a part of the goods, or come with the register. Never more than is out.
+- For bill done, the bill is uploaded as PDF against the trial. Its products are matched to the trial's, and a person confirms how many are sold. Stock doesn't change. What the bill has more than the trial can be dispatched on the bill.
+- The owner can close trials as sold without a bill, and undo a return or a sale.
+
+## Bills dispatched from the store
+
+- A bill is uploaded as PDF. Its number, date, customer, products and quantities are read. Prices and GST are not used. A bill that wasn't read with certainty is checked by a person first.
+- Bills have their own page, apart from trials. Each shows what is on it, what has gone out and what is left.
+- The goods are photographed. Several products can be on one photo. The products and how many of each are recognised by their labels and barcodes, and held against the bill. Every quantity can be corrected.
+- A label that reads one character away from a product on the bill, or names something that isn't on it, is asked about and never counted by itself.
+- Confirming takes exactly the verified quantities out of stock. More than the bill has can't go out. Less goes out as a part, when the person says so.
+- The same bill can't be uploaded or dispatched twice. When its goods may be out on trial with that customer, the page says so.
+- The owner can undo a dispatch: the goods go back into stock.
 
 ## Team owner
 

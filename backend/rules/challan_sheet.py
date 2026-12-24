@@ -136,11 +136,26 @@ def status_kind(status: str) -> StatusKind:
     return "other"
 
 
+def _own_remarks(groups: list[list[dict]]) -> list[str]:
+    """The remark written beside each quantity of a challan."""
+    return [next((r["own"] for r in group if r["own"]), "") for group in groups]
+
+
+def _on_every_row(challans: list[list[list[dict]]]) -> bool:
+    """
+    Whether this sheet repeats the remark on each row of a challan, or only writes it on the first.
+    It decides what an empty remark under a written one means: nothing was written about those
+    goods, or the same as above.
+    """
+    return any(len(own) > 1 and all(own) for own in map(_own_remarks, challans))
+
+
 def parse_register(rows: list[dict]) -> dict:
     """
     `rows` are the sheet's rows in order: {n, cells}. Returns {challans, problems}, where each
     challan is {number, date, company, status, statusKind, salesPerson, lines} and each line
-    {key, model, qty, serials, rows, note}.
+    {key, model, qty, serials, rows, note}. On a challan whose rows have different remarks (some
+    returned, some billed), each line also has said: [{remark, qty}].
     """
     problems: list[str] = []
     header_at = next(
@@ -223,7 +238,7 @@ def parse_register(rows: list[dict]) -> dict:
                 "_groups": [],
             }
             challans[key] = challan
-        row = {"n": n, "model": model, "key": model_key(model), "lots": lots_of(cell_text(at(cells, "lot"))[:2000]), "qty": qty}
+        row = {"n": n, "model": model, "key": model_key(model), "lots": lots_of(cell_text(at(cells, "lot"))[:2000]), "qty": qty, "own": cell_text(at(cells, "status"))[:MAX_TEXT]}
         groups = challan["_groups"]
         if qty is None and groups:
             groups[-1].append(row)
@@ -231,21 +246,35 @@ def parse_register(rows: list[dict]) -> dict:
             groups.append([row])
 
     result = []
+    on_every_row = _on_every_row([c["_groups"] for c in challans.values()])
     for challan in challans.values():
         lines: dict[str, dict] = {}
+        groups = challan.pop("_groups")
+        remarks = _own_remarks(groups)
+        if remarks[0] and not any(remarks[1:]) and not on_every_row:
+            remarks = [remarks[0]] * len(remarks)
+        differ = len(set(remarks)) > 1
 
         def add(row: dict, qty: float | None, note: str) -> None:
             line = lines.get(row["key"])
             serials = [l["lot"] for l in row["lots"]]
             if line is None:
-                lines[row["key"]] = {"key": row["key"], "model": row["model"], "qty": qty, "serials": serials, "rows": [row["n"]], "note": note}
-                return
-            line["qty"] = None if line["qty"] is None or qty is None else _whole(line["qty"] + qty)
-            line["serials"] = list(dict.fromkeys([*line["serials"], *serials]))
-            line["rows"].append(row["n"])
-            line["note"] = " ".join(x for x in (line["note"], note) if x)
+                line = lines[row["key"]] = {"key": row["key"], "model": row["model"], "qty": qty, "serials": serials, "rows": [row["n"]], "note": note}
+                if differ:
+                    line["said"] = []
+            else:
+                line["qty"] = None if line["qty"] is None or qty is None else _whole(line["qty"] + qty)
+                line["serials"] = list(dict.fromkeys([*line["serials"], *serials]))
+                line["rows"].append(row["n"])
+                line["note"] = " ".join(x for x in (line["note"], note) if x)
+            if differ and qty != 0:
+                same = next((s for s in line["said"] if s["remark"] == remark), None)
+                if same is None:
+                    line["said"].append({"remark": remark, "qty": qty})
+                else:
+                    same["qty"] = None if same["qty"] is None or qty is None else _whole(same["qty"] + qty)
 
-        for group in challan.pop("_groups"):
+        for group, remark in zip(groups, remarks):
             qty = group[0]["qty"]
             models = list(dict.fromkeys(r["key"] for r in group))
             if len(models) == 1:

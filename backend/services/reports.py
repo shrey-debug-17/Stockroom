@@ -46,9 +46,18 @@ def overview(db, actor: Actor) -> dict:
         "waitingForInvoice": pick(
             [{"id": str(b["_id"]), "name": b["name"], "items": items_by_batch[str(b["_id"])]} for b in waiting if str(b["_id"]) in items_by_batch]
         ),
+        "toSort": db.challans.count_documents({"teamId": actor.team_id, "ask": True}),
+        "toBill": _to_bill(db, actor),
         "excess": pick([ref(i) for i in confirmed if i["progress"] == "excess"]),
         "pending": pick([ref(i) for i in confirmed if i["progress"] in ("partial", "not-started")]),
     }
+
+
+def _to_bill(db, actor: Actor) -> dict:
+    """Trials the register shows as billed, whose bill nobody has uploaded yet."""
+    mine = {"teamId": actor.team_id, "trial.state": "bill"}
+    shown = db.challans.find(mine, {"number": 1, "company": 1}).sort([("trial.since", 1), ("_id", 1)]).limit(SHOWN)
+    return {"count": db.challans.count_documents(mine), "shown": [{"id": str(c["_id"]), "number": c["number"], "company": c["company"]} for c in shown]}
 
 
 def products(db, actor: Actor) -> list[dict]:

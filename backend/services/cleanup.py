@@ -1,9 +1,9 @@
 """
 Box photos are only needed while an item is being counted, so their contents are deleted to keep
 the free database under its size limit. A photo goes 72 hours after upload, or once its item is
-confirmed or removed, whichever is later. Dispatch photos are kept while their challan is being
-packed, then follow the same 72 hours. Invoice files are kept: they are the record of what was
-billed. Uploads nothing refers to (such as an uploaded logo's original) go after 72 hours too.
+confirmed or removed, whichever is later. Dispatch photos are kept while their challan or bill is
+being packed, then follow the same 72 hours. Invoices and bills are kept: they are the record of
+what was billed. Uploads nothing refers to (such as an uploaded logo's original) go after 72 hours too.
 
 Only the contents are deleted. The file record stays, so the duplicate-photo check and the history
 still work, and the app shows that the photo was deleted rather than a broken image.
@@ -54,9 +54,13 @@ def _remove(db, store: FileStore, old: list[dict], now: datetime) -> int:
     photos = list(db.photos.find({"fileId": {"$in": ids}}, {"_id": 1, "fileId": 1, "state": 1, "seedKey": 1, "boxesSeen.by": 1}))
     confirmed = {str(r["photoId"]) for r in db.receipts.find({"photoId": {"$in": [p["_id"] for p in photos]}, "status": "confirmed"}, {"photoId": 1})}
     keep = {str(i["fileId"]) for i in invoices if i.get("fileId")}
-    # Dispatch photos are kept while the challan is being packed, then go like box photos.
+    # Dispatch photos are kept while the challan or bill is being packed, then go like box photos.
     for d in db.dispatches.find({"status": "packing", "photos.fileId": {"$in": ids}}, {"photos.fileId": 1}):
         keep.update(str(p["fileId"]) for p in d["photos"])
+    for b in db.bills.find({"status": {"$ne": "discarded"}, "fileId": {"$in": ids}}, {"fileId": 1}):
+        keep.add(str(b["fileId"]))
+    for b in db.bills.find({"status": {"$ne": "discarded"}, "packing.photos.fileId": {"$in": ids}}, {"packing.photos.fileId": 1}):
+        keep.update(str(p["fileId"]) for p in b["packing"]["photos"])
     for p in photos:
         done = p["state"] == "discarded" or str(p["_id"]) in confirmed
         corrected = KEEP_CORRECTED_PHOTOS and ((p.get("boxesSeen") or {}).get("by") == "marked") and p["state"] != "discarded"

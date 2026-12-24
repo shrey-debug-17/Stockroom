@@ -14,8 +14,8 @@ rpc.ts  /api/rpc/<name>              services/   rules and queries -> MongoDB (P
 
 | Folder | Contents |
 | --- | --- |
-| `backend/rules/` | Pure functions: invoice and label reading, supplier rules, quantities, dates, balances, challan registers |
-| `backend/services/` | Sign-in, invoices, receiving, stock, challans, dispatch, reports, files, backups, clean-up |
+| `backend/rules/` | Pure functions: invoice, bill and label reading, supplier rules, quantities, dates, balances, challan registers, what a remark means, which products a photo shows |
+| `backend/services/` | Sign-in, invoices, receiving, stock, challans, dispatch, trials, bills, reports, files, backups, clean-up |
 | `backend/api/` | Every API call (`procedures.py`), input checks (`check.py`), output shapes (`contract.py`) |
 | `client/` | Screens, the API client, and the in-browser OCR |
 | `tests/` | `backend/tests` (pytest) for the server; `tests/unit` for the phone's photo reading; `tests/integration` for the API on a real MongoDB |
@@ -53,8 +53,10 @@ It was built new from the project brief, because the earlier repository wasn't a
 | `stockMoves` | The stock ledger: every change to stock, only ever added to | **one entry per event** (team + source key) |
 | `products` | Each product in stock: codes it was received under, suppliers, units on hand and reserved | unique team + product key |
 | `stock` | Units of a product in one place (no place yet until bins exist) | unique team + product + place |
-| `challans` | Delivery challans from finance's Excel register, each line with what it did to stock | unique team + challan number and date |
+| `challans` | Delivery challans from finance's Excel register: what each is (trial, return, billed), how its goods left, what came back, what was billed, and what each line did to stock | unique team + challan number and date |
 | `challanImports` | Each upload of the register, with the file as sent | team + time |
+| `dispatches` | The packing of one challan: photos, boxes and what is in them | **one dispatch per challan** |
+| `bills` | The company's own bills: what was read, the trials each closed, and what went out on it with its photos | **one copy per bill** (team + number in its financial year) |
 
 Quantities are numbers with a `unit` field that is always `units`. Lines saved by the first version can hold
 another unit: they can't be received against until someone reopens the invoice and enters the quantity in units. Invoice dates are `YYYY-MM-DD` text, since they are
@@ -85,18 +87,39 @@ product is one stock item by its code with look-alike characters folded, whichev
 invoice it came on. Receipts confirmed before stock was kept are added when the server starts,
 once each.
 
-**Challans come from finance's register, after the goods have left.** Goods go out with a
-handwritten challan; finance types it into an Excel register later. Uploading the register (any
-member, .xlsx or CSV) adds each challan once, matched by number and date, and takes its units out
-of stock. Uploading it again applies only what changed: each line's stock entries are brought to
-what the sheet now says, so a corrected quantity moves only the difference. A line takes units out
-only if the product was received through Stockroom on or before the challan's date, because goods
-sent earlier came from stock Stockroom never counted. A challan whose status says the goods went
-for trial or will come back ("for trial", "will get back", on loan; not "returnable", which means returnable if faulty) takes nothing out:
-those units stay counted and show as on trial, until the register shows the challan billed. "1 is in X and 1 is in Y" (units placed at a customer) also counts as trial. A quantity written once for two different
-models, with no lot counts to split it, is left unclear and takes nothing out until the sheet is
-fixed. Merged cells in the .xlsx count once. Stock can go below zero, which is shown as a likely
-missing receipt rather than hidden.
+**What a challan is comes from its remark, or from a person.** Finance's register (Excel or CSV) has a
+hand-typed STATUS column. `rules/remark.py` reads it as a trial, a return (RTS) or bill done, allowing for
+spelling slips and other wordings, and only when it is plain. Any other remark, and an empty one, waits: the
+person who uploaded the register is asked in a pop-up, and nothing is done with those goods until somebody
+has answered. The answer and its note are kept on the challan and hold for as long as the register says the
+same.
+
+**Stock moves when goods do, not when they are sold.** A trial leaves stock when the store confirms it is
+packed. A return puts back what came back. A bill for goods on trial closes the trial and moves nothing,
+since they had left already. A bill for goods still in the store takes them out once its photos are
+confirmed. A challan first seen as billed or returned has left without being packed here, so it goes out on
+the register's word, once, and comes back if it was returned. Goods sent before a product's first receipt
+came from stock Stockroom never counted, so they take nothing out.
+
+**A challan is worked out again every time, and stock follows by the difference** (`_work_out` and `_settle` in
+`services/challans.py`). The register, the packing, the returns and the bills are the records. From them comes
+what should have left stock and come back, and the ledger gets only the difference to what it has. So
+uploading the register again, tapping twice, or two people at once can't move anything a second time, and a
+corrected quantity moves only what changed. Each unit counts once, whichever of the three ways its return is
+told: written down by a person, marked in the register, or on a challan of its own.
+
+**Each unit on a bill is used once** (`services/bills.py`): to close a trial, or sent on the bill itself. A bill can
+do some of both, and go out in parts. The same bill can't be there twice: it is known by its file and by its
+number in the financial year. When goods on a new bill are still out on trial with that customer, the page
+says so before they are dispatched a second time.
+
+**Goods on a photo are held against the bill, and a person confirms.** The phone finds the labels, reads their
+barcodes, and reads all labels together as one sheet, each turned upright and with its barcodes painted over,
+because print beside a barcode is misread (`client/src/ocr/products.ts`, `printedCodes.ts`). The server says
+which product of the bill each label is (`rules/identify.py`): by its code, or by a product number in its
+barcode that is known from receiving or from another label on the photo. A code one character off is another
+product as often as a misreading, so it is asked about and never counted by itself. Goods that aren't on
+the bill, labels that couldn't be read and anything too many block confirming until somebody has looked.
 
 **Confirming is idempotent in the database.** A unique index allows one active receipt per photo, so
 double taps, retries and two people confirming at once still produce one receipt.
@@ -111,17 +134,14 @@ Another team's record looks the same as one that doesn't exist.
 that wipe their disk on restart. Switching does not move existing files. Either way they are served only
 through the signed-in, team-checked route.
 
-**Challans leave stock at dispatch.** Uploading the register adds challans as "waiting for dispatch";
-their goods stay counted. In the store, the worker opens the challan, photographs what is going out,
-and adds the boxes in each photo and the products and quantities in each box (`services/dispatch.py`,
-one `dispatches` document per challan, every tap saved at once). Confirming is blocked until the
-packed quantities match the challan exactly, product by product; then the challan's lines leave stock
+**Trials are packed before they leave stock.** In the store, the worker opens the challan, photographs what is
+going out, and adds the boxes in each photo and the products and quantities in each box
+(`services/dispatch.py`, one `dispatches` document per challan, every tap saved at once). Confirming is
+blocked until the packed quantities match the challan exactly, product by product; then its goods leave stock
 in one transaction. What was packed is kept on the challan, and stock follows it from then on: a
-later change in the register is shown as a difference, never applied by itself. A challan whose goods
-left without being packed here is marked as sent by the owner, and follows the register. Trial
-challans are dispatched too, but stay counted until billed. Challans uploaded before dispatch existed
-are marked `{"by": "register"}`: their stock already went out on upload, so they need no dispatch.
-The packing slip (`documents.packing_slip`) is built on request from the confirmed dispatch.
+later change of quantity in the register is shown as a difference, never applied by itself. A challan whose
+goods left without being packed here is marked as sent by the owner, and follows the register.
+The packing slip (`documents.packing_slip`, `bill_slip`) is built on request from the confirmed dispatch.
 
 **Public addresses need a setup code.** With `SIGNUP_CODE` set, starting a team needs that code, while
 teammates join with their invite code.
@@ -135,9 +155,10 @@ confirming a receipt touches its delivery, and so on (`usedAt`, `countedAt`), so
 both at the same moment conflict and one is retried, instead of leaving a receipt on a deleted invoice.
 
 **Stock rules have a version** (`STOCK_VERSION` in `services/stock.py`), kept on each team from the
-moment it is made. Raising it rebuilds every team's stock once, at the next start, from its receipts
-and challans. Raise it only when the rules for working stock out change: the rebuild drops undone
-moves from the history, and numbers are incomplete while it runs.
+moment it is made. Raising it brings every team's stock up to date once, at the next start
+(`services/upgrade.py`). Version 3 works every challan out again where it stands and adds the difference to the
+ledger, so no history is lost. Teams from before version 2 are built anew from their receipts, challans and
+bills. Raise it only when the rules for working stock out change.
 
 **Password checks are limited in number.** Each takes 32 MB on purpose. Two run at once and ten wait;
 more are asked to try again. `main.py` tells the C library to give that memory back straight away,
@@ -179,6 +200,7 @@ of the three counts wins.
 
 - The limits on wrong passwords and codes are per visitor address. Behind a proxy that address comes from its forwarded header (`TRUST_PROXY`). They are also kept in memory, so they are per server process.
 - There is no password reset by email, because no mail service is set up. The owner gives a member a one-time code instead, and an owner uses `python -m backend.reset_password` on the server.
+- Goods on a photo are told by what their labels say. There is no trained model that knows a product by its looks, so a product without a readable label or barcode is picked by hand.
 - Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
 - Totals, reports and Needs attention cover the 5,000 most recently changed invoices. The challan list shows the newest 1,000, plus up to 1,000 older ones still waiting.
 - A live scan (`client/src/live/`) reads on the phone and asks the server what the text says with `invoices.tryReading`, which saves nothing. `follow.ts` tracks the paper between pictures, `flat.ts` levels folds, `words.ts` settles each word from all the readings, and `reader.ts` decides what to read next. Its speed depends on the phone, and its sharpness on the live picture the browser gives: many browsers give less than the camera app does, so "Take photo" stays.

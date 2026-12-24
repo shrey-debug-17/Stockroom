@@ -11,6 +11,12 @@ export type Batch = Out<"receiving.batch">;
 export type Item = Batch["items"][number];
 export type ProductStock = Out<"stock.product">;
 export type ChallanImport = NonNullable<Out<"challans.list">["lastImport"]>;
+export type Challan = Out<"challans.get">;
+export type ChallanRow = Out<"challans.list">["challans"][number];
+export type TrialRow = Out<"challans.trials">["trials"][number];
+export type ChoiceGroup = Out<"challans.toChoose">["groups"][number];
+export type Bill = Out<"bills.get">;
+export type RegisterImport = import("./api-contract").RegisterImport;
 
 /** The API, with React Query hooks: trpc.invoices.get.useQuery({ id }). The name stayed from the TypeScript server. */
 export const trpc = createRpc(awakeFetch);
@@ -84,15 +90,33 @@ export async function fetchFile(id: string): Promise<Blob> {
   return response.blob();
 }
 
+/** Uploads one of the company's own bills: to close a trial, or without one to be dispatched on its own. */
+export async function uploadBill(file: File, trial?: string): Promise<{ id: string; existing: boolean }> {
+  refuseLarge(file, 25);
+  const response = await awakeFetch(trial ? `/api/bills?trial=${trial}` : "/api/bills", {
+    method: "POST",
+    body: file,
+    headers: { "content-type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name) },
+  });
+  const body = (await response.json().catch(() => {
+    throw new Error(UNREACHABLE);
+  })) as { id: string; existing: boolean; message?: string };
+  if (!response.ok) throw new Error(body.message ?? "The bill wasn't uploaded. Try again.");
+  return body;
+}
+
 /**
  * Call after any change. Screens in view reload; cached copies of other screens are dropped,
  * so an old status or quantity never shows, even for a moment.
  */
 export async function refreshAll(): Promise<void> {
   await Promise.all(
-    [["invoices"], ["receiving"], ["suppliers"], ["reports"], ["stock"], ["challans"], ["dispatch"]].map((scope) => {
+    [["invoices"], ["receiving"], ["suppliers"], ["reports"], ["stock"], ["challans"], ["dispatch"], ["bills"]].map((scope) => {
       queryClient.removeQueries({ queryKey: [scope], type: "inactive" });
       return queryClient.invalidateQueries({ queryKey: [scope] });
     }),
   );
 }
+
+/** What waits for somebody on the dispatch pages, for the numbers in the menu. Without them the menu still works. */
+export const useWaiting = () => trpc.challans.waiting.useQuery(undefined, { staleTime: 60_000, retry: false });
