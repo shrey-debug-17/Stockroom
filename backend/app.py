@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -412,11 +412,11 @@ def create_app(
             return message(401, "Sign in to continue.")
         if actor.role != "owner":
             return message(403, "Only the team owner can download the training data.")
-        path, count = await build(training.training_zip, db, file_store, actor)
-        if count == 0:
-            Path(path).unlink(missing_ok=True)
+        parts = await run_in_threadpool(training.training_zip, db, file_store, actor)
+        if parts is None:
             return message(404, "No photo with a hand-corrected box count is stored yet.")
-        return _sent_file(path, f"stockroom-box-training-{_today()}.zip")
+        name = f"stockroom-box-training-{_today()}.zip"
+        return StreamingResponse(parts, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
     @guarded
     async def download_backup(request: Request) -> Response:

@@ -289,6 +289,52 @@ def test_text_that_looks_like_a_formula_stays_text(server):
     assert "'=1+1" in packed.read("photos.csv").decode()
 
 
+def test_training_data_is_sent_photo_by_photo(server):
+    from PIL import Image
+
+    from backend.core import Actor
+    from backend.services.training import training_zip
+
+    owner, member = server.team()
+    assert owner.send("GET", "/api/training/boxes.zip").status_code == 404
+    batch = owner.call("receiving.createBatch", name="Dock", invoiceId=None)
+    turned = Image.Exif()
+    turned[0x0112] = 6
+    sideways = io.BytesIO()
+    Image.new("RGB", (80, 40), "brown").save(sideways, "JPEG", exif=turned)
+    photos = [jpeg((60, 40)), sideways.getvalue(), jpeg((2400, 100))]
+    ids = []
+    for data in photos:
+        photo = owner.call("receiving.addItem", batchId=batch, fileId=owner.upload(data))
+        owner.call("receiving.saveItem", **item(photo, None, marks=[{"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.4}]))
+        ids.append(photo)
+
+    response = owner.send("GET", "/api/training/boxes.zip")
+    assert response.status_code == 200 and re.fullmatch(r'attachment; filename="stockroom-box-training-[\d-]+\.zip"', response.headers["content-disposition"])
+    packed = zipfile.ZipFile(io.BytesIO(response.content))
+    assert packed.testzip() is None and all(not i.flag_bits & 0x08 for i in packed.infolist())  # sizes stand in front of each file, for any unzip program
+    assert len(packed.read("photos.csv").decode().splitlines()) == 4 and packed.read(f"labels/{ids[0]}.txt") == b"0 0.200000 0.400000 0.200000 0.400000\n"
+    # As the phone sent it, but upright and no larger than the phones send.
+    assert packed.read(f"images/{ids[0]}.jpg") == photos[0]
+    sizes = [Image.open(io.BytesIO(packed.read(f"images/{id}.jpg"))).size for id in ids]
+    assert sizes[1] == (40, 80) and max(sizes[2]) == 2000
+    assert member.send("GET", "/api/training/boxes.zip").status_code == 403
+
+    # The first bytes leave before any photo is fetched, and a photo that can't be read is left out.
+    class Slow:
+        asked = 0
+
+        def get(self, key):
+            self.asked += 1
+            raise OSError("gone")
+
+    store, user = Slow(), server.db.users.find_one({"email": owner.email})
+    parts = training_zip(server.db, store, Actor(user_id=user["_id"], team_id=user["teamId"], name="", role="owner"))
+    first = next(parts)
+    assert first and store.asked == 0
+    assert "images/" not in " ".join(zipfile.ZipFile(io.BytesIO(first + b"".join(parts))).namelist())
+
+
 def test_reports_keep_their_photos_and_print_on_one_page_width(server):
     from pypdf import PdfReader
 
