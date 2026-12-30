@@ -318,3 +318,19 @@ def test_times_are_indian_days(server):
     assert indian_day(datetime(2026, 12, 21, 18, 29, tzinfo=timezone.utc)) == "2026-12-21"
     assert indian_day(datetime(2026, 12, 21, 18, 30)) == "2026-12-22"
     assert now() - now() < timedelta(seconds=1)
+
+
+def test_a_count_by_the_model_is_kept_for_the_receiver(server):
+    owner, _ = server.team()
+    invoice = confirmed_invoice(owner, "COUNT-1")
+    batch = owner.call("receiving.createBatch", name="Dock", invoiceId=invoice["id"])
+    photo = owner.call("receiving.addItem", batchId=batch, fileId=owner.upload(png(7)))
+    spots = [{"x": n / 10, "y": 0.1, "w": 0.08, "h": 0.05} for n in range(4)]
+    seen = {"count": 4, "by": "model", "spots": spots, "turns": 0}
+    owner.call("receiving.applyReading", photoId=photo, text="Model B2PB-B1D", barcode="", boxesSeen=seen)
+    read = owner.call("receiving.batch", id=batch)["items"][0]
+    shown = read["boxesSeen"]
+    assert read["boxes"] == 4
+    assert (shown["count"], shown["by"], len(shown["spots"])) == (4, "model", 4)
+    with pytest.raises(Refused):
+        owner.call("receiving.applyReading", photoId=photo, text="", barcode="", boxesSeen={**seen, "by": "guess"})

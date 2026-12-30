@@ -176,6 +176,10 @@ def test_counting_a_photo():
     three = seen(["E5CC-QX2ASM-800", "smudge", "E5CC-QX2ASM-800"])
     assert three["items"] == [{"id": "a", "boxes": 3, "perBox": 1, "perBoxFrom": "assumed", "qty": 3}] and three["unread"] == 1 and three["counted"]
     assert seen(["E5CC-QX2ASM-800"], boxes=6)["items"][0]["qty"] == 6
+    # The model sees a box with two stickers as one.
+    stickers = {"text": "", "labels": [{"text": "E5CC-QX2ASM-800", "codes": []}, {"text": "smudge", "codes": []}, {"text": "E5CC-QX2ASM-800", "codes": []}], "codes": [], "boxes": 2}
+    assert identify({**stickers, "sure": True}, GOODS, OTHERS)["items"][0]["qty"] == 2
+    assert identify(stickers, GOODS, OTHERS)["items"][0]["qty"] == 3
     # With two products in it they don't.
     two = seen(["E5CC-QX2ASM-800", "smudge", "S8VK-C12024"], boxes=6)
     assert [(i["id"], i["qty"]) for i in two["items"]] == [("a", 1), ("b", 1)] and two["unread"] == 1 and not two["counted"]

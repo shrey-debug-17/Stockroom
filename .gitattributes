@@ -1,0 +1,2 @@
+# The counting model is not text: changed line endings would break it.
+*.bin binary

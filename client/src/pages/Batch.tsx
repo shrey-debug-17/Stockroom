@@ -1,5 +1,5 @@
 import { Images } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, messageOf, refreshAll, trpc, type Batch } from "../api";
 import { uploadPhoto } from "../photos";
@@ -7,12 +7,14 @@ import { CameraButton } from "../components/CameraButton";
 import { ItemCard } from "../components/ItemCard";
 import { toast } from "../components/toast";
 import { LoadError, Loading, when } from "../components/ui";
+import { warmUp } from "../ocr/counter";
 import { startLabelReading } from "../readings";
 
 export function BatchPage({ id }: { id: string }) {
   const query = trpc.receiving.batch.useQuery({ id });
   const gallery = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(0);
+  useEffect(warmUp, []);
   const addByHand = trpc.receiving.addItem.useMutation({ onSuccess: refreshAll });
 
   const add = async (files: File[]) => {

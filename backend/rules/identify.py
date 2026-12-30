@@ -219,7 +219,10 @@ def identify(reading: dict, goods: list[dict], others: dict[str, str]) -> dict:
     only_one = len(seen) == 1 and not unsure and not any(own and not own & read for match, own in zip(matches, numbers) if not match.how)
     items = []
     for id, texts in seen.items():
-        boxes = max(len(texts), reading.get("boxes") or 0, len(labels)) if only_one else len(texts)
+        boxes = len(texts)
+        if only_one:
+            # The model and the codes count a box with two stickers once. The other ways count labels.
+            boxes = reading["boxes"] if reading.get("sure") else max(boxes, reading.get("boxes") or 0, len(labels))
         per_box, source = _per_box(texts, boxes, of[id].get("perBox"), of[id].get("left", 0))
         items.append({"id": id, "boxes": boxes, "perBox": per_box, "perBoxFrom": source, "qty": round_qty(boxes * per_box)})
     order = {g["id"]: n for n, g in enumerate(goods)}

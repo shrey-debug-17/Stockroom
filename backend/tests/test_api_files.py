@@ -528,3 +528,29 @@ def test_the_email_key_only_adds_invoices(server):
         assert visitor.send("GET", path, headers={"authorization": f"Bearer {key}"}).status_code == 401
     owner.call("auth.createEmailKey")
     assert send(key).status_code == 401  # a new key ends the old one
+
+
+# ------------------------------------------------------- the built screens
+
+
+def test_the_counting_program_is_sent_packed(tmp_path):
+    import gzip
+
+    from fastapi.testclient import TestClient
+    from starlette.applications import Starlette
+
+    from backend.app import _client_routes
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("the app")
+    program = b"\0asm" + b"count " * 500
+    (tmp_path / "assets" / "run-1.wasm").write_bytes(program)
+    (tmp_path / "assets" / "run-1.wasm.gz").write_bytes(gzip.compress(program))
+    (tmp_path / "assets" / "other-1.wasm").write_bytes(program)
+    screens = TestClient(Starlette(routes=_client_routes(tmp_path)))
+    for name, accepts, sent in (("run", "gzip, br", "gzip"), ("run", "identity", None), ("other", "gzip", None)):
+        got = screens.get(f"/assets/{name}-1.wasm", headers={"accept-encoding": accepts})
+        assert got.content == program and got.headers["content-type"] == "application/wasm"
+        assert got.headers.get("content-encoding") == sent and "immutable" in got.headers["cache-control"]
+        assert int(got.headers["content-length"]) < len(program) / 10 if sent else int(got.headers["content-length"]) == len(program)
+    assert screens.get("/assets/none-1.wasm").status_code == 404

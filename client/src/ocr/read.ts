@@ -1,6 +1,7 @@
 import { hasText, headingFromOcrLines } from "./pdfText";
 import type { Procedures } from "../api-contract";
-import { boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "./boxCount";
+import { best, boxesSeen, countCodeMentions, countLabels, shapesHoldCodes, type Found, type Spot } from "./boxCount";
+import { countItems } from "./counter";
 import { focusMap, subjectArea } from "./focus";
 import { findLabels, type LabelRect } from "./labelFinder";
 import { parseLabel } from "../rules/labels";
@@ -115,6 +116,7 @@ export async function readInvoice(blob: Blob, quarterTurns: number, onStep: OnSt
 
 export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ text: string; barcode: string; boxesSeen: Found | null }> {
   const image = await openImage(blob, quarterTurns);
+  const items = countItems(image); // on a thread of its own, while the text is read
   const small = crop(image, WHOLE, 900);
   const pixels = small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data;
   const shapes = findLabels(pixels, small.width, small.height);
@@ -139,10 +141,9 @@ export async function readLabel(blob: Blob, quarterTurns: number): Promise<{ tex
   const mentions = closeUpOfOne ? 0 : Math.max(countCodeMentions(first, code), countCodeMentions(second, code));
   // On a close-up of one bag or box, the patches found are other things and the code is printed
   // on more than one sticker, so the codes read are the count.
-  if (!shapesHoldCodes(shapes, codes.spots, image.width, image.height)) {
-    return { text, barcode: codes.barcode, boxesSeen: boxesSeen([], countLabels(codes.spots), 0, quarterTurns) };
-  }
-  return { text, barcode: codes.barcode, boxesSeen: boxesSeen(shapes, countLabels(codes.spots), mentions, quarterTurns) };
+  const coded = countLabels(codes.spots);
+  const rules = shapesHoldCodes(shapes, codes.spots, image.width, image.height) ? boxesSeen(shapes, coded, mentions, quarterTurns) : boxesSeen([], coded, 0, quarterTurns);
+  return { text, barcode: codes.barcode, boxesSeen: best(await items, coded, rules, closeUpOfOne, quarterTurns) };
 }
 
 /** The area in focus, widened to take in every label found, or the whole photo. */

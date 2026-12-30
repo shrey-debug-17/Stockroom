@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { boxesSeen, countCodeMentions, countLabels, onPhoto, shapesHoldCodes, type Spot } from "../../client/src/ocr/boxCount";
+import { best, boxesSeen, countCodeMentions, countLabels, onPhoto, shapesHoldCodes, type Spot } from "../../client/src/ocr/boxCount";
+import { closer, closeViews, fitted, inRows, itemsIn, maybePallet, onceEach, SIDE, upFront, type Item } from "../../client/src/ocr/detections";
 import { focusMap, subjectArea } from "../../client/src/ocr/focus";
 import { findLabels } from "../../client/src/ocr/labelFinder";
 import { findPrintedCodes, runsSideways } from "../../client/src/ocr/printedCodes";
@@ -243,5 +244,90 @@ describe("barcodes on a label of goods going out", () => {
   it("reads product numbers as the server does", () => {
     expect(productNumbers(["4006381333931", "(01)04006381333931(21)ABC", "5901234123457 04826K        26080412000266023"])).toEqual(["4006381333931", "5901234123457"]);
     expect(productNumbers(["4006381333932", "26080412000266023", "SN 012824161", ""])).toEqual([]);
+  });
+});
+
+describe("counting with the trained model", () => {
+  /** The model's answer for these boxes (centre x, y, width, height in its square, how sure), among empty places. */
+  const answer = (...boxes: [number, number, number, number, number][]) => {
+    const places = 8400;
+    const out = new Float32Array(5 * places);
+    boxes.forEach((b, i) => b.forEach((v, row) => (out[row * places + 7 * i] = v)));
+    return out;
+  };
+  const WHOLE = { x: 0, y: 0, w: 1200, h: 1600 };
+
+  it("fits a photo in the middle of the square, whichever way it is held", () => {
+    expect(fitted(1200, 1600)).toEqual({ scale: 0.4, left: 80, top: 0 });
+    expect(fitted(1600, 1200)).toEqual({ scale: 0.4, left: 0, top: 80 });
+    expect(fitted(SIDE, SIDE)).toEqual({ scale: 1, left: 0, top: 0 });
+  });
+  it("gives each item once, as shares of the photo, and leaves out what it isn't sure of", () => {
+    const seen = itemsIn(answer([200, 160, 96, 64, 0.8], [203, 162, 96, 64, 0.9], [440, 480, 48, 32, 0.7], [300, 300, 50, 50, 0.1]), WHOLE, 1200, 1600);
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.x).toBeCloseTo((203 - 48 - 80) / 480, 5);
+    expect(seen[0]!.y).toBeCloseTo((162 - 32) / 640, 5);
+    expect(seen[1]!.w).toBeCloseTo(48 / 480, 5);
+    expect(seen[1]!.h).toBeCloseTo(32 / 640, 5);
+  });
+  it("keeps items that only touch, and cuts off what lies outside the photo", () => {
+    const [a, b] = itemsIn(answer([120, 100, 100, 60, 0.9], [120, 155, 100, 60, 0.8]), WHOLE, 1200, 1600);
+    expect(b).toBeDefined();
+    expect(a!.x).toBe(0); // its left edge is over the bar beside the photo
+    expect(a!.w).toBeCloseTo(90 / 480, 5);
+  });
+  it("looks closer at a stack whose labels are tiny, and counts a label in two views once", () => {
+    const views = closeViews(1200, 1600);
+    expect(views).toHaveLength(12);
+    for (let y = 0; y <= 1600; y += 50) for (let x = 0; x <= 1200; x += 50) expect(views.some((v) => x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h)).toBe(true);
+    // One label at (600, 100), 40 x 24, in the middle of the photo: both top views show it whole.
+    const [left, right] = [views[0]!, views[1]!];
+    const seen = [left, right].flatMap((v) => itemsIn(answer([600 - v.x, 100, 40, 24, 0.9]), v, 1200, 1600));
+    expect(seen).toHaveLength(2);
+    expect(onceEach(seen)).toHaveLength(1);
+    expect(seen[1]!.x).toBeCloseTo(580 / 1200, 5);
+    // Cut by the edge of the first view, it is left to the second.
+    expect(itemsIn(answer([630, 100, 40, 24, 0.9]), left, 1200, 1600)).toEqual([]);
+  });
+  it("takes the closer count only for a pallet, not for small things behind a product", () => {
+    const some = (n: number, size: number, sure: number): Item[] => Array.from({ length: n }, (_, i) => ({ x: (i % 10) / 10, y: Math.floor(i / 10) / 10, w: size, h: size, sure }));
+    const [product, labels] = [some(1, 0.4, 0.9), some(20, 0.03, 0.8)];
+    expect(maybePallet(product, 1200, 1600)).toBe(false);
+    expect(maybePallet([...product, ...some(4, 0.03, 0.2)], 1200, 1600)).toBe(true);
+    expect(maybePallet([], 1200, 1600)).toBe(true);
+    expect(closer(product, labels, 1200, 1600)).toEqual(labels);
+    expect(closer([], labels, 1200, 1600)).toEqual(labels);
+    expect(closer(product, [...product, ...some(4, 0.03, 0.8)], 1200, 1600)).toEqual(product);
+    expect(closer(some(19, 0.03, 0.5), labels, 1200, 1600)).toHaveLength(19); // hardly more: the whole photo is seen better
+  });
+  it("leaves out the labels of other stock behind the goods", () => {
+    const at = (size: number, sure: number): Item => ({ x: size, y: 0, w: size, h: size, sure });
+    expect(upFront([at(0.4, 0.9), at(0.07, 0.7)], 1200, 1600)).toEqual([at(0.4, 0.9)]);
+    expect(upFront([at(0.2, 0.9), at(0.21, 0.9), at(0.15, 0.7), at(0.05, 0.9)], 1200, 1600)).toHaveLength(3);
+    expect(upFront([], 1200, 1600)).toEqual([]);
+  });
+  it("numbers the items row by row", () => {
+    const at = (x: number, y: number): Item => ({ x, y, w: 0.2, h: 0.2, sure: 0.9 });
+    expect(inRows([at(0.5, 0.52), at(0, 0.5), at(0.5, 0.1), at(0.25, 0.49), at(0, 0.12)])).toEqual([at(0, 0.12), at(0.5, 0.1), at(0, 0.5), at(0.25, 0.49), at(0.5, 0.52)]);
+  });
+  it("goes before the fixed rules, which count when the model sees nothing or couldn't look", () => {
+    const at = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i / 10, y: 0, w: 0.05, h: 0.05 }));
+    const rules = boxesSeen(at(6), 0, 0);
+    expect(best(at(4), 4, rules, false, 1)).toEqual({ count: 4, by: "model", spots: at(4), turns: 1 });
+    expect(best(at(1), 1, rules)).toBeNull(); // one box, with stickers the rules took for more
+    expect(best([], 0, rules)).toBe(rules);
+    expect(best(null, 3, rules)).toBe(rules);
+  });
+  it("takes two stickers on one box in focus for one box", () => {
+    const at = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i / 10, y: 0, w: 0.05, h: 0.05 }));
+    expect(best(at(2), 1, null, true)).toBeNull();
+    expect(best(at(2), 2, null, true)).toMatchObject({ count: 2 }); // two boxes in a hand
+    expect(best(at(6), 0, null, true)).toMatchObject({ count: 6 });
+    expect(best(at(2), 1, null)).toMatchObject({ count: 2 });
+  });
+  it("lets the codes raise the model's count, on goods it hasn't learned", () => {
+    const at = (n: number) => Array.from({ length: n }, (_, i) => ({ x: i / 10, y: 0, w: 0.05, h: 0.05 }));
+    expect(best(at(2), 5, boxesSeen(at(9), 5, 0))).toEqual({ count: 5, by: "qr", spots: [], turns: 0 });
+    expect(best(at(7), 5, boxesSeen(at(9), 5, 0))).toMatchObject({ count: 7, by: "model" });
   });
 });

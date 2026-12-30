@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { api, messageOf, refreshAll, trpc, type Bill } from "../api";
 import { onPhoto } from "../ocr/boxCount";
+import { warmUp } from "../ocr/counter";
 import type { Wanted } from "../ocr/products";
 import { uploadPhoto } from "../photos";
 import { productPath } from "../links";
@@ -39,6 +40,7 @@ const STATE = {
 /** Photographs what is going out on a bill, holds it against the bill, and sends it. */
 export function SendBill({ b }: { b: Bill }) {
   const [uploading, setUploading] = useState(0);
+  useEffect(warmUp, []);
   const gallery = useRef<HTMLInputElement>(null);
   // Changes to quantities still on their way: nothing is confirmed before they are saved.
   const waiting = useRef(0);

@@ -188,7 +188,18 @@ signed-in team and never cached.
 **Labels are measured at their own angle**, so tilted or skewed labels are still found. On a stack, the three
 largest labels are also read up close, straightened and turned until their text reads best.
 
-**Boxes are counted by their labels.** `client/src/ocr/labelFinder.ts` keeps only white, colourless spots in a
+**Boxes are counted by a model trained on the team's own photos.** It is a YOLOv8n with one class, "item": the
+printed face of a carton, the sticker on a brown box, or a bagged part. It runs on the phone
+(`client/src/ocr/counter.ts`, in a worker of its own, with onnxruntime-web), so no photo leaves the phone for it and
+the small server has no extra work. The phone downloads the model and the program that runs it once, about 10 MB,
+when a photo screen is first opened. `training/` holds the scripts that train, test and install the next one.
+
+**A pallet from afar is looked at in closer, overlapping views**, as its labels are only a few pixels wide in the
+whole photo (`client/src/ocr/detections.ts`). **The codes can raise the model's count**: QR codes and barcodes that
+were read on more places than the model saw items are the count (`best` in `client/src/ocr/boxCount.ts`).
+
+**The fixed rules count when the model can't.** They take over when the model sees nothing, fails or takes over 45
+seconds. `client/src/ocr/labelFinder.ts` keeps only white, colourless spots in a
 900-pixel copy of the photo and counts those shaped and sized like labels, with plain image processing and no
 model. "White" is judged five ways: bright against the whole photo, bright against the nearby area, and three
 cuts on whiteness (brightness minus colour), which finds labels in shade where they are barely brighter than
@@ -200,8 +211,8 @@ of the three counts wins.
 
 - The limits on wrong passwords and codes are per visitor address. Behind a proxy that address comes from its forwarded header (`TRUST_PROXY`). They are also kept in memory, so they are per server process.
 - There is no password reset by email, because no mail service is set up. The owner gives a member a one-time code instead, and an owner uses `python -m backend.reset_password` on the server.
-- Goods on a photo are told by what their labels say. There is no trained model that knows a product by its looks, so a product without a readable label or barcode is picked by hand.
-- Box counting assumes white labels on darker boxes. White boxes, or labels that aren't white, are not found by shape.
+- Goods on a photo are told by what their labels say. The trained model finds and counts items but doesn't know which product they are, so a product without a readable label or barcode is picked by hand.
+- The counting model learned from 109 photos, most of them of white cartons. It can be wrong on goods it has hardly seen, so the receiver still checks every count. The fixed rules behind it assume white labels on darker boxes.
 - Totals, reports and Needs attention cover the 5,000 most recently changed invoices. The challan list shows the newest 1,000, plus up to 1,000 older ones still waiting.
 - A live scan (`client/src/live/`) reads on the phone and asks the server what the text says with `invoices.tryReading`, which saves nothing. `follow.ts` tracks the paper between pictures, `flat.ts` levels folds, `words.ts` settles each word from all the readings, and `reader.ts` decides what to read next. Its speed depends on the phone, and its sharpness on the live picture the browser gives: many browsers give less than the camera app does, so "Take photo" stays.
 - The boxes on an invoice are worked out in the browser (`client/src/ocr/locate.ts`) by matching the read values to the words' positions. They are not stored: after the app is reloaded, a photo shows them again only once "Read again" is used. A digital PDF always shows them.

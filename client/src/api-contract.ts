@@ -223,7 +223,7 @@ export interface BillUse {
 
 export interface BoxesSeen {
   count: number;
-  by: "labels" | "qr" | "text" | "marked";
+  by: "model" | "labels" | "qr" | "text" | "marked";
   spots: LabelRect[];
   turns: number;
 }
@@ -914,7 +914,7 @@ export interface Procedures {
   "bills.dispatchRest": { kind: "mutation"; input: { id: string }; output: null };
   "bills.get": { kind: "query"; input: { id: string; challanId?: string | null }; output: Bill };
   "bills.list": { kind: "query"; input: { search: string }; output: BillList };
-  "bills.readPhoto": { kind: "mutation"; input: { id: string; photoId: string; text: string; labels: { text: string; codes: string[] }[]; codes: string[]; boxesSeen?: { count: number; by: "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
+  "bills.readPhoto": { kind: "mutation"; input: { id: string; photoId: string; text: string; labels: { text: string; codes: string[] }[]; codes: string[]; boxesSeen?: { count: number; by: "model" | "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
   "bills.removePhoto": { kind: "mutation"; input: { id: string; photoId: string }; output: null };
   "bills.save": { kind: "mutation"; input: { id: string; version: number; number: string; date: string | null; customer: string; lines: ({ id?: string | null; code: string; description: string; qty: number | null; productKey: string | null; chosen: boolean })[] }; output: null };
   "bills.setPhoto": { kind: "mutation"; input: { id: string; photoId: string; items: { line: string; qty: number }[] }; output: null };
@@ -952,7 +952,7 @@ export interface Procedures {
   "invoices.save": { kind: "mutation"; input: { id: string; version: number; supplier: string; invoiceNumber: string; invoiceDate: string | null; lines: ({ id?: string; productCode: string; description: string; orderedQty: number | null })[] }; output: null };
   "invoices.tryReading": { kind: "mutation"; input: { text: { full: string; header?: string; items?: string; codes?: string; heading?: string } }; output: Found };
   "receiving.addItem": { kind: "mutation"; input: { batchId: string; fileId: string | null }; output: string };
-  "receiving.applyReading": { kind: "mutation"; input: { photoId: string; text: string; barcode: string; boxesSeen?: { count: number; by: "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
+  "receiving.applyReading": { kind: "mutation"; input: { photoId: string; text: string; barcode: string; boxesSeen?: { count: number; by: "model" | "labels" | "qr" | "text"; spots?: { x: number; y: number; w: number; h: number }[]; turns?: number } | null }; output: null };
   "receiving.batch": { kind: "query"; input: { id: string }; output: Batch };
   "receiving.batches": { kind: "query"; input: { invoiceId: string | null }; output: BatchRow[] };
   "receiving.confirm": { kind: "mutation"; input: { photoId: string; invoiceLineId: string | null; productCode: string; productName: string; manufacturer: string; batchCode: string; barcode: string; unitsPerBox: number; perBoxSource: "printed" | "assumed" | "entered"; boxes: number; total: number; marks?: { x: number; y: number; w: number; h: number }[] | null; acceptDuplicate: boolean }; output: Confirmed };

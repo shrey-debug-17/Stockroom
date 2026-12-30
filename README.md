@@ -7,8 +7,9 @@ Invoices are grouped by supplier. Open a supplier and enter its website once: th
 fetches the company's icon through Google's public favicon service and keeps it. If none is
 found, upload a logo instead.
 
-Box counts come from the labels found in a photo. If one is missed or extra, tap Fix the box
-count and tap the photo to add or remove boxes.
+Box counts come from a model trained on the team's own photos, which runs on the phone. If a box is
+missed or extra, tap Fix the box count and tap the photo to add or remove boxes. Those corrections
+train the next model (training/README.md).
 
 Goods go out in two ways. Finance's challan register says what went on trial, what came back (RTS) and what
 was billed; a remark that isn't plain is asked about. And a bill (PDF, from Tally or another program) is

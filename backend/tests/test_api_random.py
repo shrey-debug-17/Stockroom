@@ -270,7 +270,8 @@ def test_everybody_at_once(server, together):
                 elif action == 4:
                     member.call("bills.useForTrial", id=bill, challanId=id)
                     b = member.call("bills.get", id=bill, challanId=id)
-                    member.call("bills.closeTrial", id=bill, version=b["version"], challanId=id, items=[{"key": r["key"], "line": r["line"], "qty": min(r["qty"], 2)} for r in b["trial"]["rows"] if r["line"]])
+                    rows = b["trial"]["rows"] if b["trial"] else []  # someone else may have changed the bill's trial by now
+                    member.call("bills.closeTrial", id=bill, version=b["version"], challanId=id, items=[{"key": r["key"], "line": r["line"], "qty": min(r["qty"], 2)} for r in rows if r["line"]])
                 elif action == 5 and (e := [e for e in c["history"] if e["what"] == "sold" and not e["undone"]]):
                     owner.call("challans.undoSale", id=id, saleId=rnd.choice(e)["id"])
                 elif action == 6:

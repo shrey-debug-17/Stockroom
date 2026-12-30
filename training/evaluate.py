@@ -26,15 +26,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default="models/boxes-yolov8n.pt")
     parser.add_argument("--dataset", default="dataset")
-    parser.add_argument("--conf", type=float, default=0.35, help="lowest confidence counted as a label (default 0.35)")
-    parser.add_argument("--imgsz", type=int, default=1024)
+    parser.add_argument("--conf", type=float, default=0.5, help="lowest confidence counted as an item (default 0.5)")
+    parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--all", action="store_true", help="use every photo, not only those kept back (flatters the model)")
     args = parser.parse_args()
 
     root = Path(args.dataset)
     rows = {r["photo_id"]: r for r in csv.DictReader((root / "photos.csv").open(encoding="utf-8"))}
     splits = ("train", "val") if args.all else ("val",)
-    images = sorted(p for s in splits for p in (root / "images" / s).glob("*.jpg"))
+    images = sorted(p for s in splits for p in (root / "images" / s).glob("*.jpg") if not p.stem.endswith("-changed"))
     if not images:
         raise SystemExit("No checking photos. Run prepare.py first, with at least 2 photos.")
 
@@ -44,7 +44,7 @@ def main() -> None:
     for image in images:
         row = rows[image.stem]
         truth = int(row["boxes_marked"])
-        found = len(model.predict(str(image), conf=args.conf, imgsz=args.imgsz, verbose=False)[0].boxes)
+        found = len(model.predict(str(image), conf=args.conf, iou=0.45, imgsz=args.imgsz, verbose=False)[0].boxes)
         model_errors.append(found - truth)
         app = row["boxes_found_by_app"]
         if app != "":

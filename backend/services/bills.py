@@ -460,7 +460,8 @@ def read_photo(db, actor: Actor, id: ObjectId, photo_id: ObjectId, reading: dict
         g["left"] = round_qty(sum(max(left[line] - elsewhere.get(line, 0), 0) for line in g["lines"]))
     own = {c for g in goods for c in g["codes"]}
     others = {c: p["code"] or p["name"] for p in products if not p["key"].startswith("name:") for c in p["codes"] if c not in own}
-    seen = identify({**reading, "boxes": (reading["boxesSeen"] or {}).get("count", 0)}, goods, others)
+    counted = reading["boxesSeen"] or {}
+    seen = identify({**reading, "boxes": counted.get("count", 0), "sure": counted.get("by") in ("model", "qr")}, goods, others)
 
     # Two lines of one product look the same on a photo: the first is filled up, then the next.
     lines_of = {g["id"]: g["lines"] for g in goods}

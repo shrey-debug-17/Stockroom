@@ -105,7 +105,7 @@ ITEM_INPUT = Obj(
 
 BOXES_SEEN = Obj(
     count=Num(whole="Check the values and try again.", minimum=(2, "Check the values and try again."), maximum=(500, "Check the values and try again.")),
-    by=OneOf("labels", "qr", "text"),
+    by=OneOf("model", "labels", "qr", "text"),
     spots=Optional(List(SPOT, max=(500, "Check the values and try again.")), list),
     turns=Optional(Num(whole="Check the values and try again.", minimum=(0, "Check the values and try again."), maximum=(3, "Check the values and try again.")), 0),
 )

@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -595,7 +596,15 @@ class _Assets(StaticFiles):
     """Built files with a content hash in their name never change, so browsers keep them a year."""
 
     async def get_response(self, path: str, scope) -> Response:
-        response = await super().get_response(path, scope)
+        # Large files are packed when the app is built (vite.config.ts).
+        accepted = Headers(scope=scope).get("accept-encoding", "")
+        packed = path.endswith(".wasm") and "gzip" in accepted and self.lookup_path(f"{path}.gz")[1] is not None
+        response = await super().get_response(f"{path}.gz" if packed else path, scope)
+        if path.endswith(".wasm"):
+            response.headers["Vary"] = "Accept-Encoding"
+        if packed and response.status_code in (200, 304):
+            response.headers["Content-Encoding"] = "gzip"
+            response.headers["Content-Type"] = "application/wasm"
         if response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response

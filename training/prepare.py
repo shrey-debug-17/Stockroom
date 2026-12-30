@@ -6,13 +6,14 @@ Makes dataset/ with a train and a validation split (80/20, the same split every 
 same photos) and dataset/data.yaml for train.py.
 
 Boxes added by tapping are a fixed size, not fitted to the label, so each mark is first fitted
-to the white label under it (see snap.py). Check dataset/preview/: grey is the mark as drawn,
+to what it stands on: the box the current model sees there (--model), or else the white label
+under it (see snap.py). Photos of one stack stay on the same side of the split, and every
+training photo gets a changed copy (see photos.py). Check dataset/preview/: grey is the mark as drawn,
 yellow is what training uses.
 """
 import argparse
 import csv
 import io
-import random
 import shutil
 import sys
 import zipfile
@@ -21,7 +22,23 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from photos import add_changed_copies, folds
 from snap import draw, snap
+
+
+def by_model(model, image: np.ndarray, boxes: list) -> list | None:
+    """Each mark as the box the model sees under it. None unless every mark has one of its own."""
+    h, w = image.shape[:2]
+    seen = [(x / w, y / h, a / w, b / h) for x, y, a, b in model.predict(image, imgsz=640, conf=0.25, iou=0.45, verbose=False)[0].boxes.xywh.tolist()]
+    out = []
+    for box in boxes:
+        under = [s for s in seen if abs(s[0] - box[0]) <= s[2] / 2 and abs(s[1] - box[1]) <= s[3] / 2]
+        if not under:
+            return None
+        nearest = min(under, key=lambda s: (s[0] - box[0]) ** 2 + (s[1] - box[1]) ** 2)
+        seen.remove(nearest)
+        out.append((nearest, True))
+    return out
 
 
 def main() -> None:
@@ -30,7 +47,13 @@ def main() -> None:
     parser.add_argument("--out", default="dataset", help="folder to create (default: dataset)")
     parser.add_argument("--val", type=float, default=0.2, help="share of photos kept back for checking (default: 0.2)")
     parser.add_argument("--no-snap", action="store_true", help="train on the marks exactly as drawn")
+    parser.add_argument("--model", help="the model in use (boxes-yolov8n.pt), to fit the marks with")
     args = parser.parse_args()
+    model = None
+    if args.model:
+        from ultralytics import YOLO
+
+        model = YOLO(args.model)
 
     out = Path(args.out)
     if out.exists():
@@ -40,9 +63,8 @@ def main() -> None:
         if not rows:
             sys.exit("The export has no photos.")
         ids = sorted(r["photo_id"] for r in rows)
-        random.Random(0).shuffle(ids)
-        n_val = max(1, round(len(ids) * args.val)) if len(ids) >= 2 else 0
-        val = set(ids[:n_val])
+        val = folds(ids, max(2, round(1 / args.val)))[0] if len(ids) >= 2 and args.val else set()
+        n_val = len(val)
         for split in ("train", "val"):
             (out / "images" / split).mkdir(parents=True)
             (out / "labels" / split).mkdir(parents=True)
@@ -56,7 +78,7 @@ def main() -> None:
             result = [(b, False) for b in boxes]
             if boxes and not args.no_snap:
                 image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
-                result = snap(image, boxes)
+                result = (by_model(model, image, boxes) if model else None) or snap(image, boxes)
                 preview = draw(image, boxes, result)
                 scale = 1200 / max(preview.shape[:2])
                 cv2.imwrite(str(out / "preview" / f"{photo_id}.jpg"), cv2.resize(preview, None, fx=scale, fy=scale))
@@ -64,6 +86,7 @@ def main() -> None:
             total += len(result)
             lines = [f"0 {cx:.6f} {cy:.6f} {w:.6f} {h:.6f}" for (cx, cy, w, h), _ in result]
             (out / "labels" / split / f"{photo_id}.txt").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        add_changed_copies(out / "images" / "train", out / "labels" / "train")
         (out / "photos.csv").write_bytes(zf.read("photos.csv"))
 
     (out / "data.yaml").write_text(

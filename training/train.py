@@ -1,10 +1,9 @@
 """Trains YOLOv8n to find carton labels, starting from the pretrained yolov8n.pt.
 
-    python train.py                     # 100 rounds, GPU if there is one
-    python train.py --epochs 30 --imgsz 640   # quicker, for a first try on a laptop
+    python train.py                     # 24 rounds, GPU if there is one
     python train.py --all               # learn from every photo, after checking with crossval.py
 
-The best model is saved as models/boxes-yolov8n.pt, plus an ONNX copy that a browser can run.
+The best model is saved as models/boxes-yolov8n.pt.
 """
 import argparse
 import shutil
@@ -16,9 +15,9 @@ from ultralytics import YOLO
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", default="dataset/data.yaml")
-    parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument("--epochs", type=int, default=24)
     parser.add_argument(
-        "--imgsz", type=int, default=1024, help="labels on a tall stack are small, so photos are trained large (default 1024)"
+        "--imgsz", type=int, default=640, help="the size the phone counts at (default 640)"
     )
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--device", default=None, help="for example 0 for the first GPU, or cpu. Default: GPU if there is one")
@@ -46,26 +45,22 @@ def main() -> None:
         name="boxes",
         exist_ok=True,
         # Warehouse photos: stacks seen a little tilted, in shade or yellow light, from either side.
-        degrees=10,
+        degrees=8,
         fliplr=0.5,
+        flipud=0.3,
         hsv_h=0.02,
         hsv_s=0.6,
         hsv_v=0.5,
         mosaic=1.0,
-        close_mosaic=10,
+        close_mosaic=5,
         plots=True,
     )
-    best = Path(model.trainer.best)
+    best = Path(model.trainer.last if args.all else model.trainer.best)
     Path("models").mkdir(exist_ok=True)
     target = Path("models/boxes-yolov8n.pt")
     shutil.copy(best, target)
     print(f"Model saved: {target}")
-    try:
-        onnx = YOLO(target).export(format="onnx", imgsz=args.imgsz, simplify=False)
-        print(f"Browser copy saved: {onnx}")
-    except Exception as error:  # the trained model above is still fine
-        print(f"The ONNX copy wasn't made ({error}). Run: pip install onnx, then train again or export by hand.")
-    print("Next: python evaluate.py, to compare it with Stockroom's own count.")
+    print("Next: python evaluate.py, to compare it with Stockroom's own count. If it wins: python for_phone.py " + str(target))
 
 
 if __name__ == "__main__":

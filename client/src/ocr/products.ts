@@ -1,6 +1,7 @@
 import type { Procedures } from "../api-contract";
 import { looseCode } from "../rules/lines";
-import { boxesSeen, countLabels, shapesHoldCodes } from "./boxCount";
+import { best, boxesSeen, countLabels, shapesHoldCodes } from "./boxCount";
+import { countItems } from "./counter";
 import { MODE, recognise } from "./engine";
 import { focusMap, subjectArea } from "./focus";
 import { clean, crop, openImage, straighten, turn, type Region } from "./image";
@@ -60,6 +61,7 @@ const regionOf = ({ x, y, w, h }: LabelRect, margin = 0): Region => ({
 export async function readGoods(blob: Blob, wanted: Wanted[], onStep: (step: string) => void): Promise<GoodsRead> {
   onStep("Looking for labels");
   const image = await openImage(blob);
+  const items = countItems(image); // on a thread of its own, while the labels are read
   const small = crop(image, WHOLE, 900);
   const pixels = small.getContext("2d")!.getImageData(0, 0, small.width, small.height).data;
   const first = findLabels(pixels, small.width, small.height);
@@ -146,7 +148,7 @@ export async function readGoods(blob: Blob, wanted: Wanted[], onStep: (step: str
     text: [text, ...all.map((l) => l.text)].join("\n").slice(0, 100_000),
     labels: all,
     codes: [...new Set(spots.map((s) => s.text))].slice(0, 500),
-    boxesSeen: boxesSeen(labels.map((l) => l.shape), countLabels(spots), all.length),
+    boxesSeen: best(await items, countLabels(spots), boxesSeen(labels.map((l) => l.shape), countLabels(spots), all.length), closeUpOfOne),
   };
 }
 

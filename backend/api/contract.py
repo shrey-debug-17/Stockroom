@@ -603,7 +603,7 @@ class LabelRect(TypedDict):
 
 class BoxesSeen(TypedDict):
     count: int
-    by: Literal["labels", "qr", "text", "marked"]
+    by: Literal["model", "labels", "qr", "text", "marked"]
     spots: list[LabelRect]
     turns: int
 

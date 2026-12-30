@@ -1,8 +1,9 @@
 # Training a box-count model (YOLOv8n)
 
-Stockroom counts boxes with fixed rules: it finds the white labels. Every time someone uses
-**Fix the box count**, the photo and the boxes they marked are kept as training data. This
-folder trains a YOLOv8n detection model on that data and checks whether it counts better.
+Stockroom counts boxes with a YOLOv8n model trained on the team's own photos, and with fixed
+rules where the model sees nothing or can't run. Every time someone uses **Fix the box count**,
+the photo and the boxes they marked are kept as training data. This folder trains the next model
+on that data, checks whether it counts better, and puts it into the app.
 
 It runs on your own computer, not on the server. A GPU is much faster; Google Colab's free GPU
 works too.
@@ -18,22 +19,22 @@ works too.
    ```
 3. **Make the dataset:**
    ```
-   python prepare.py path\to\stockroom-box-training-YYYY-MM-DD.zip
+   python prepare.py path\to\stockroom-box-training-YYYY-MM-DD.zip --model models\boxes-yolov8n.pt
    ```
-   Boxes added by tapping are a fixed size, not fitted to the label, so each one is fitted to
-   the white label under it. Look through `dataset/preview/`: grey is the mark as drawn, yellow
+   Boxes added by tapping are a fixed size, so each one is fitted to the item that the current
+   model sees there, or else to the white label under it. Photos of one stack stay together, and
+   every training photo gets a changed copy (turned, darker, blurred). Look through `dataset/preview/`: grey is the mark as drawn, yellow
    is what the model learns from.
 4. **Train:**
    ```
    python train.py
    ```
-   On a laptop without a GPU, try `python train.py --epochs 30 --imgsz 640` first.
-   Results go to `runs/boxes/`, and the best model to `models/boxes-yolov8n.pt` and `.onnx`.
-5. **With under about 100 photos**, check it this way instead of step 4 and 6:
+   Results go to `runs/boxes/`, and the best model to `models/boxes-yolov8n.pt`.
+5. **With under about 300 photos**, check it this way instead of step 4 and 6:
    ```
    python crossval.py
    ```
-   It trains 3 models, each checked on the photos it didn't see, so every photo counts once.
+   It trains 4 models, each checked on the photos it didn't see, so every photo counts once.
    Then `python train.py --all` makes the final model from every photo.
 6. **Compare with the app:**
    ```
@@ -41,6 +42,11 @@ works too.
    ```
    It prints, for the photos kept back from training, how often the model and the app get the
    exact count.
+7. **If the model wins, put it into the app:**
+   ```
+   python for_phone.py models\boxes-yolov8n.pt
+   ```
+   It writes `client/src/ocr/items-model.bin`. Commit and push that file to deploy it.
 
 ## How much data
 
@@ -50,11 +56,10 @@ works too.
 - Cover every kind of photo the team takes: tall stacks, a single box up close, and boxes
   seen end-on inside an open carton. The model can't count a kind it never saw.
 
-## When the model wins
+## Licence
 
-If the model is clearly more accurate, the next step is running `models/boxes-yolov8n.onnx` in
-the phone's browser (onnxruntime-web) in place of the label finder, keeping the app's rules as
-a fallback. That is a change to the app, not part of this folder.
+YOLOv8 is made by Ultralytics under AGPL-3.0, and so are models trained with it. Using them in
+software whose source isn't open needs an Enterprise licence from Ultralytics.
 
 ## Storage
 

@@ -1,7 +1,7 @@
 """Honest numbers from few photos: trains k models, each tested on photos it never saw.
 
-    python crossval.py                  # 3 folds
-    python crossval.py --folds 5 --epochs 60
+    python crossval.py                  # 4 folds
+    python crossval.py --folds 5 --epochs 30
 
 With a few dozen photos, one train/check split leaves too few photos to judge by. Here every
 photo is checked once, by a model trained on the others, and the counts are compared with what
@@ -9,21 +9,22 @@ a person marked and what Stockroom found by itself. Run prepare.py first.
 """
 import argparse
 import csv
-import random
 import shutil
 from pathlib import Path
 
 from ultralytics import YOLO
 
-CONFS = (0.25, 0.35, 0.5)
+from photos import add_changed_copies, folds
+
+CONFS = (0.4, 0.5, 0.6)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dataset", default="dataset")
-    parser.add_argument("--folds", type=int, default=3)
-    parser.add_argument("--epochs", type=int, default=40)
-    parser.add_argument("--imgsz", type=int, default=800)
+    parser.add_argument("--folds", type=int, default=4)
+    parser.add_argument("--epochs", type=int, default=18)
+    parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--device", default=None)
     args = parser.parse_args()
@@ -31,13 +32,14 @@ def main() -> None:
     root = Path(args.dataset)
     rows = {r["photo_id"]: r for r in csv.DictReader((root / "photos.csv").open(encoding="utf-8"))}
     images = sorted(root.glob("images/*/*.jpg"))
-    random.Random(1).shuffle(images)
+    images = [i for i in images if not i.stem.endswith("-changed")]
+    sides = folds([i.stem for i in images], args.folds)
     work = Path("crossval")
     shutil.rmtree(work, ignore_errors=True)
     counts: dict[str, dict[float, int]] = {}
 
     for k in range(args.folds):
-        held = images[k :: args.folds]
+        held = [i for i in images if i.stem in sides[k]]
         fold = work / f"fold{k + 1}"
         for image in images:
             split = "val" if image in held else "train"
@@ -45,17 +47,18 @@ def main() -> None:
                 target = fold / kind / split / path.name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(path, target)
+        add_changed_copies(fold / "images" / "train", fold / "labels" / "train", seed=k)
         (fold / "data.yaml").write_text(f"path: {fold.resolve().as_posix()}\ntrain: images/train\nval: images/val\nnames:\n  0: label\n", encoding="utf-8")
         print(f"\nFold {k + 1} of {args.folds}: training on {len(images) - len(held)} photos, checking {len(held)}.")
         model = YOLO("yolov8n.pt")
         model.train(
             data=str(fold / "data.yaml"), epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, device=args.device,
             project=str(work / "runs"), name=f"fold{k + 1}", exist_ok=True, plots=False, verbose=False,
-            degrees=10, fliplr=0.5, hsv_h=0.02, hsv_s=0.6, hsv_v=0.5, mosaic=1.0, close_mosaic=10,
+            degrees=8, fliplr=0.5, flipud=0.3, hsv_h=0.02, hsv_s=0.6, hsv_v=0.5, mosaic=1.0, close_mosaic=5, val=False,
         )
-        best = YOLO(model.trainer.best)
+        best = YOLO(model.trainer.last)  # not the best on the photos it is tested with
         for image in held:
-            boxes = best.predict(str(image), conf=min(CONFS), imgsz=args.imgsz, verbose=False)[0].boxes
+            boxes = best.predict(str(image), conf=min(CONFS), iou=0.45, imgsz=args.imgsz, verbose=False)[0].boxes
             scores = boxes.conf.tolist()
             counts[image.stem] = {c: sum(s >= c for s in scores) for c in CONFS}
 

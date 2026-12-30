@@ -343,7 +343,7 @@ function ItemForm({ item, batch, marks }: { item: Item; batch: Batch; marks: Lab
         ) : (
           item.boxesSeen && (
             <p className="assumed">
-              Counted {amount(item.boxesSeen.count, "boxes")} from their {item.boxesSeen.by === "qr" ? "codes" : "labels"} in the photo. Wrong? Tap Fix the box count.
+              Counted {amount(item.boxesSeen.count, "boxes")} {item.boxesSeen.by === "model" ? "in the photo" : `from their ${item.boxesSeen.by === "qr" ? "codes" : "labels"} in the photo`}. Wrong? Tap Fix the box count.
             </p>
           )
         )}

@@ -16,18 +16,18 @@ export interface Spot {
 export interface BoxesSeen {
   count: number;
   /**
-   * How the labels were found. "labels": by their shape. "qr": by their QR codes or barcodes.
+   * How they were found. "model": by the model trained on the team's own photos. "labels": by the labels' shape. "qr": by their QR codes or barcodes.
    * "text": by the product code being read once per label. "marked": a person marked them.
    */
-  by: "labels" | "qr" | "text" | "marked";
-  /** Where the labels are, to outline them on the photo. Only when found by shape. */
+  by: "model" | "labels" | "qr" | "text" | "marked";
+  /** Where the labels are, to outline them on the photo. Only when found by the model or by shape. */
   spots: LabelRect[];
   /** Quarter turns the photo was read at, so outlines are only drawn on the same view. */
   turns: number;
 }
 
 /** What reading a photo can find on its own, before anyone corrects it. */
-export type Found = BoxesSeen & { by: "labels" | "qr" | "text" };
+export type Found = BoxesSeen & { by: "model" | "labels" | "qr" | "text" };
 
 /**
  * Label outlines found on a turned copy of the photo, moved back onto the photo as it was taken,
@@ -110,4 +110,18 @@ export function boxesSeen(shapes: LabelRect[], codes: number, mentions: number, 
   if (count < 2) return null;
   const by = shapes.length === count ? "labels" : codes === count ? "qr" : "text";
   return { count: Math.min(count, 500), by, spots: by === "labels" ? shapes.slice(0, 500) : [], turns };
+}
+
+/**
+ * The model's count goes before the fixed rules', which count a second sticker as a second box and miss
+ * white labels on white boxes. Only the codes may raise it: on 36 photos that people corrected they never
+ * counted too many, and they are there on goods the model has not learned. Where the model sees nothing,
+ * or couldn't look, the rules count. With one product in focus, two or three "items" that share one code
+ * are the maker's label and the importer's on one box.
+ */
+export function best(items: LabelRect[] | null, codes: number, rules: Found | null, closeUpOfOne = false, turns = 0): Found | null {
+  if (!items || items.length === 0) return rules;
+  if (closeUpOfOne && codes < 2 && items.length < 4) return null;
+  if (codes > items.length) return codes < 2 ? null : { count: Math.min(codes, 500), by: "qr", spots: [], turns };
+  return items.length < 2 ? null : { count: Math.min(items.length, 500), by: "model", spots: items.slice(0, 500), turns };
 }
